@@ -72,6 +72,8 @@ Use `theilSenRegression(startAt, endAt, bars)` for a median-slope fit and its me
 
 Use `parabolicSar(bars)` to calculate one row per observed bar. Active `up` and `down` levels are exact price ticks returned as `bigint`. Both fields are `null` on the first observation, and each subsequent row has one active field. [Parabolic SAR](../../docs/chart-workspace.md#parabolic-sar)
 
+Use `rollingCloseMedianAbsoluteDeviation(period, bars)` for the unscaled median absolute deviation of each complete trailing close window. It returns exact `bigint` ticks and a `null` prefix during warm-up. [Close Median Absolute Deviation](../../docs/chart-workspace.md#close-median-absolute-deviation)
+
 For point-in-time universe screening, call `universeScreen` with the membership CSV, prices CSV and exact baseline, effective and known UTC times. The ordered rows contain their selected close observations and exact `bigint` return units. [Universe screening](../../docs/research-universe-screen.md). Call `universeScreenReport` with the same inputs to include exact advancing, declining, unchanged and missing counts with the ranked rows. [Market breadth report](../../docs/research-universe-screen.md#market-breadth-report). Use `marketBreadthSeries` with an explicit UTC grid to return per-interval counts and cumulative net advances. [Cumulative market breadth](../../docs/research-universe-screen.md#cumulative-market-breadth).
 
 Use `compareUniverseRanks` with a shared baseline and separate effective and known cutoffs to compare ranks. The result carries both snapshots’ membership and close evidence, exact `bigint` values and rank movement. [Rank comparison example](../../docs/research-universe-screen.md#compare-rank-snapshots).

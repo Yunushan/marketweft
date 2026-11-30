@@ -632,6 +632,14 @@ A close-to-close return connects adjacent observed closes, including across a mi
 
 With a two-observation window, the bundled example ends at 2.612214%, 2.651254%, 2.60951% and 3.269979% respectively. The analysis columns are `parkinson_2`, `yang_zhang_2`, `realized_volatility_2` and `bipower_volatility_2`. Workspace backups that contain these studies use version 96. [Synthetic fixture](../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv)
 
+### Close Median Absolute Deviation
+
+Enable **Close Median Absolute Deviation** in **Indicators**. Each pane sets its own period from 1 to 100,000 observed closes. The study takes the median of the absolute differences from the exact median close in each complete window. The unscaled result uses price units. It retains half ticks throughout the calculation and rounds the final value to the nearest price millionth. [NIST definition](https://www.itl.nist.gov/div898/software/dataplot/refman2/auxillar/mad.htm)
+
+The study has a separate price scale and exports `close_mad_<period>` in analysis CSV. Early windows stay blank. Tied values can produce a genuine zero. Each complete window includes the latest observed close and crosses missing UTC intervals using only observed prices.
+
+Import `close-mad.csv` and use a four-bar period. The first full window contains an outlier of 100 and reports 2. The repeated −1 closes produce zero. The study shows 1.5 at 14:10 UTC and 3 at 14:11 UTC on June 3, 2025. The final window rounds to 3.000001. A five-bar period for that same cutoff reports 3. Workspace version 118 stores each pane’s period. [Generated fixture](../crates/core/tests/fixtures/synthetic-close-mad.csv) · [Workspace backup](workspace-backup.md)
+
 ### Rolling Median and Close Percentile Rank
 
 **Rolling Median** overlays the middle close in the sorted trailing window. An even window averages its two middle closes. The average rounds once to the nearest millionth with half ticks rounded away from zero.

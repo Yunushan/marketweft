@@ -251,6 +251,17 @@ test('Theil–Sen regression keeps exact signed endpoints and median close resid
   assert.throws(() => engine.theilSenRegression(tooLong[0].time, tooLong[512].time, tooLong), /512 observed closes/)
 })
 
+test('rolling close MAD keeps exact half-tick rounding, warm-up and genuine zero', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-close-mad.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const run = source => engine.rollingCloseMedianAbsoluteDeviation(4, source)
+  const expected = [null, null, null, 2000000n, 1000000n, 0n, 0n, 0n, 1500000n, 3000000n, 3000001n]
+  assert.deepEqual(run(bars), expected)
+  assert.deepEqual(run(bars.slice(0, 9)), expected.slice(0, 9))
+  assert.deepEqual(engine.rollingCloseMedianAbsoluteDeviation(1, bars), Array(bars.length).fill(0n))
+})
+
 test('Parabolic SAR keeps the capped stop and observed reversals in exact ticks', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-parabolic-sar.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

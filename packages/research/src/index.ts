@@ -87,6 +87,7 @@ export interface MarketResearch {
   recordedPriceProfile: MarketCore['recordedPriceProfile']
   rollingCloseStandardDeviation: MarketCore['rollingCloseStandardDeviation']
   rollingCloseOrderStatistics: MarketCore['rollingCloseOrderStatistics']
+  rollingCloseMedianAbsoluteDeviation: MarketCore['rollingCloseMedianAbsoluteDeviation']
   ulcerIndex: MarketCore['ulcerIndex']
   observedDrawdownEpisodes: MarketCore['observedDrawdownEpisodes']
   observedReturnLagCorrelation: MarketCore['observedReturnLagCorrelation']
@@ -182,6 +183,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     recordedPriceProfile: core.recordedPriceProfile,
     rollingCloseStandardDeviation: core.rollingCloseStandardDeviation,
     rollingCloseOrderStatistics: core.rollingCloseOrderStatistics,
+    rollingCloseMedianAbsoluteDeviation: core.rollingCloseMedianAbsoluteDeviation,
     ulcerIndex: core.ulcerIndex,
     observedNormalQq: core.observedNormalQq,
     observedReturnEcdf: core.observedReturnEcdf,

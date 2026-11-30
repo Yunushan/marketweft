@@ -135,14 +135,94 @@ pub fn rolling_close_order_statistics(
     if period < 2 {
         return Err("Close order statistics require at least two bars.".into());
     }
+    let lower_position = period.div_ceil(2);
+    let upper_position = period / 2 + 1;
+    let rank_scale = i128::from(100 * SCALE);
+    let rank_divisor = 2 * (period as i128 - 1);
+    Ok(rolling_price_windows(
+        period,
+        closes,
+        |window, ordered, current_rank| {
+            let price_at = |position| ordered[window.rank_at(position as i128)];
+            let below = window.prefix(current_rank).0;
+            let through = window.prefix(current_rank + 1).0;
+            CloseOrderStatistic {
+                median_ticks: rounded_div(price_at(lower_position) + price_at(upper_position), 2)
+                    as i64,
+                percentile_rank: rounded_div((below + through - 1) * rank_scale, rank_divisor)
+                    as i64,
+            }
+        },
+    ))
+}
+
+/// Return the unscaled median absolute deviation of each complete rolling
+/// close window in price ticks. Retain the exact window median through both
+/// rank selections, then round the final result once.
+pub fn rolling_close_median_absolute_deviation(
+    period: usize,
+    closes: &[i64],
+) -> Result<Vec<Option<i64>>, String> {
+    validate_closes(period, closes)?;
+    let left_count = period.div_ceil(2);
+    let right_count = period - left_count;
+    let upper_position = period / 2 + 1;
+    Ok(rolling_price_windows(
+        period,
+        closes,
+        |window, ordered, _| {
+            let price_at = |position| ordered[window.rank_at(position as i128)];
+            let doubled_center = price_at(left_count) + price_at(upper_position);
+            // Read each side of the price median outward to produce two sorted
+            // sequences of doubled absolute deviations, including all tied prices.
+            let left = |index| doubled_center - 2 * price_at(left_count - index);
+            let right = |index| 2 * price_at(left_count + index + 1) - doubled_center;
+            let lower = merged_rank(left_count, right_count, left_count, left, right);
+            let upper = if left_count == upper_position {
+                lower
+            } else {
+                merged_rank(left_count, right_count, upper_position, left, right)
+            };
+            rounded_div(lower + upper, 4) as i64
+        },
+    ))
+}
+
+fn merged_rank(
+    left_count: usize,
+    right_count: usize,
+    position: usize,
+    left: impl Fn(usize) -> i128,
+    right: impl Fn(usize) -> i128,
+) -> i128 {
+    let mut low = position.saturating_sub(right_count);
+    let mut high = position.min(left_count);
+    // Find the first prefix split whose last selected right element is no
+    // greater than the next left element. All earlier splits need more left values.
+    while low < high {
+        let count = (low + high) / 2;
+        let from_right = position - count;
+        if from_right > 0 && right(from_right - 1) > left(count) {
+            low = count + 1;
+        } else {
+            high = count;
+        }
+    }
+    let from_right = position - low;
+    let left_max = low.checked_sub(1).map_or(0, left);
+    let right_max = from_right.checked_sub(1).map_or(0, right);
+    left_max.max(right_max)
+}
+
+fn rolling_price_windows<T>(
+    period: usize,
+    closes: &[i64],
+    mut summarize: impl FnMut(&PriceWindow, &[i128], usize) -> T,
+) -> Vec<Option<T>> {
     let prices: Vec<_> = closes.iter().map(|&close| i128::from(close)).collect();
     let (ordered, ranks) = compressed_ranks(&prices);
     let mut window = PriceWindow::new(ordered.len());
-    let lower_position = period.div_ceil(2) as i128;
-    let upper_position = (period / 2 + 1) as i128;
-    let rank_scale = i128::from(100 * SCALE);
-    let rank_divisor = 2 * (period as i128 - 1);
-    Ok(prices
+    prices
         .iter()
         .enumerate()
         .map(|(index, &price)| {
@@ -151,19 +231,9 @@ pub fn rolling_close_order_statistics(
             if let Some(expired) = index.checked_sub(period) {
                 window.update(ranks[expired], prices[expired], -1);
             }
-            (index + 1 >= period).then(|| {
-                let lower = ordered[window.rank_at(lower_position)];
-                let upper = ordered[window.rank_at(upper_position)];
-                let below = window.prefix(current_rank).0;
-                let through = window.prefix(current_rank + 1).0;
-                CloseOrderStatistic {
-                    median_ticks: rounded_div(lower + upper, 2) as i64,
-                    percentile_rank: rounded_div((below + through - 1) * rank_scale, rank_divisor)
-                        as i64,
-                }
-            })
+            (index + 1 >= period).then(|| summarize(&window, &ordered, current_rank))
         })
-        .collect())
+        .collect()
 }
 
 /// The percentage change from the signed close exactly one lookback ago.

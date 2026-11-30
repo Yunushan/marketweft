@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.350.0 · Close Median Absolute Deviation
+
+- Native Rust verifies the rolling rank algorithm against an independent sorted-distance calculation, the 100,000-close test, exact half ticks, signed extrema and existing close statistics.
+- Wasm, TypeScript and offline Chromium reproduce the signed fixture and distinguish the blank warm-up from genuine zero. Chromium verifies independent periods, exact cutoff rewind and workspace version 118 restoration.
+
 ## 0.349.0 · Parabolic SAR
 
 - Native Rust verifies the acceleration cap, exact touch reversal, genuine zero, signed prices and every observed prefix on the generated history.

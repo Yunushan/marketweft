@@ -17,6 +17,8 @@ export const STUDIES = {
   bb: { name: 'Bollinger Bands', label: 'Bollinger Bands', minPeriod: 1, defaultPeriod: 20 },
   close_stddev: { name: 'Close Standard Deviation', label: 'Close Standard Deviation',
     minPeriod: 1, defaultPeriod: 20, color: '#acbdf0' },
+  close_mad: { name: 'Close Median Absolute Deviation', label: 'Close Median Absolute Deviation',
+    minPeriod: 1, defaultPeriod: 20, color: '#d0abde' },
   ulcer_index: { name: 'Ulcer Index', label: 'Ulcer Index', minPeriod: 1, defaultPeriod: 14, color: '#b4ca86' },
   garman_klass: { name: 'Garman–Klass Volatility', label: 'Garman–Klass Volatility',
     minPeriod: 1, defaultPeriod: 20, color: '#92cbd6' },
@@ -350,6 +352,9 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
     if (kind === 'bb') return [priceBands(kind, [period], core.bollingerBands(period, bars))]
     if (kind === 'close_stddev') return [{ kind, periods: [period], unit: 'price', zeroLine: true, lines: [
       { color: STUDIES[kind].color, series: core.rollingCloseStandardDeviation(period, bars) },
+    ] }]
+    if (kind === 'close_mad') return [{ kind, periods: [period], unit: 'price', zeroLine: true, lines: [
+      { color: STUDIES[kind].color, series: core.rollingCloseMedianAbsoluteDeviation(period, bars) },
     ] }]
     if (kind === 'ulcer_index') return [{ kind, periods: [period], zeroLine: true, lines: [
       { color: STUDIES[kind].color, series: core.ulcerIndex(period, bars) },
