@@ -5,7 +5,7 @@ Evaluate local OHLCV formulas with the native MarketWeft Rust engine. The Python
 Download the wheel from `python-research-sdk-attempt-N` and the engine executable for your OS and architecture from a matching `python-research-engine-*` artifact. Extract both archives. On Linux and macOS, run `chmod +x marketweft-research` after extraction. [GitHub Actions](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml).
 
 ```sh
-python -m pip install --no-index --no-deps ./marketweft_research-0.53.0-py3-none-any.whl
+python -m pip install --no-index --no-deps ./marketweft_research-0.54.0-py3-none-any.whl
 ```
 
 To use a source checkout, build the engine and install the Python client with Python 3.10 or later.
@@ -73,6 +73,8 @@ print(report.sessions[-1].trading_date)  # 2025-03-24
 ```
 
 The summary has seven rows from local Monday through Sunday. A completed session includes both close observations when available, its actual closing second and the local trading date. Prices use integer millionths and returns use integer millionths of a percentage point. Missing observations and returns are `None`. [Report semantics and native process format](../../docs/historical-replay.md#native-and-python-session-weekday-returns)
+
+The read-only MCP tool `session_weekday_returns` exposes the same calculation with paged completed-session evidence. The weekday summary stays complete on every page. [MCP arguments and paging](../../docs/local-mcp-research.md#session-returns-by-weekday)
 
 ## Session relative volume
 

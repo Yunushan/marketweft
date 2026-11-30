@@ -74,7 +74,8 @@ class McpTest(unittest.TestCase):
                           mcp.PORTFOLIO_ALLOCATION_TOOL_NAME, mcp.NOTIONAL_BARS_TOOL_NAME,
                           mcp.LISTING_DOWNSIDE_RISK_TOOL_NAME, mcp.RECORDED_TRADE_PRINTS_TOOL_NAME,
                           mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
-                          mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
+                          mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.SESSION_WEEKDAY_RETURNS_TOOL_NAME,
+                          mcp.BREADTH_SERIES_TOOL_NAME,
                           mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, mcp.RETURN_DISTRIBUTION_TOOL_NAME,
                           mcp.CANDLE_PATTERN_TOOL_NAME, mcp.SECTOR_HEATMAP_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
@@ -970,6 +971,62 @@ class McpTest(unittest.TestCase):
         self.assertTrue(all(row["relative_ticks"] is None for row in tail["rows"]))
         self.assertEqual(replies["invalid"]["error"]["code"], -32602)
         self.assertEqual(replies["rewind"]["result"]["structuredContent"], first)
+
+    def test_session_weekday_returns_pages_keep_the_whole_cutoff_and_close_evidence(self):
+        fixtures = ROOT / "crates/core/tests/fixtures"
+        params = {
+            "calendar_csv": (fixtures / "synthetic-weekday-sessions.csv").read_text(encoding="utf-8"),
+            "bars_csv": (fixtures / "synthetic-weekday-bars.csv").read_text(encoding="utf-8"),
+            "known_at": "2025-03-23T23:56:30Z", "interval_seconds": 60, "offset": 0, "limit": 3,
+        }
+
+        def query(request_id, **changes):
+            return rpc("tools/call", request_id, {
+                "name": mcp.SESSION_WEEKDAY_RETURNS_TOOL_NAME, "arguments": params | changes,
+            })
+
+        early = "2025-03-10T13:31:29Z"
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", "init", INITIALIZE), rpc("notifications/initialized"),
+                       rpc("tools/list", "tools"),
+                       query("empty", known_at="2025-03-07T14:31:29Z"),
+                       query("early", known_at=early), query("exact", known_at="2025-03-10T13:31:30Z"),
+                       query("first"), query("second", offset=3), query("tail", offset=6),
+                       query("rewind", known_at=early), query("invalid", interval_seconds=True),
+                       query("unexpected", calendar_path="ignored.csv")),
+            capture_output=True, check=True, timeout=15,
+        )
+        replies = {item["id"]: item for item in map(json.loads, process.stdout.splitlines())}
+        tool = next(item for item in replies["tools"]["result"]["tools"]
+                    if item["name"] == mcp.SESSION_WEEKDAY_RETURNS_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+
+        def page(key):
+            result = replies[key]["result"]
+            self.assertEqual(json.loads(result["content"][0]["text"]), result["structuredContent"])
+            return result["structuredContent"]
+
+        self.assertEqual(page("empty")["rows"], [])
+        self.assertEqual(page("empty")["weekdays"][0]["pending"], 3)
+        self.assertEqual(page("early")["total_rows"], 1)
+        self.assertEqual(page("exact")["rows"][1]["percent"], "30000000")
+        self.assertEqual(page("exact")["rows"][1]["prior"], page("early")["rows"][0]["current"])
+        first, second, tail = page("first"), page("second"), page("tail")
+        self.assertEqual((first["next_offset"], second["next_offset"], tail["next_offset"]), (3, 6, None))
+        self.assertIsNone(first["rows"][2]["current"])
+        self.assertIsNone(second["rows"][0]["prior"])
+        self.assertEqual([row["percent"] for row in second["rows"]], [None, "-10000000", "0"])
+        self.assertEqual(tail["rows"][0]["trading_date"], "2025-03-24")
+        self.assertEqual(tail["rows"][0]["weekday"], 1)
+        self.assertEqual(tail["rows"][0]["percent"], "25000000")
+        self.assertEqual(first["weekdays"], second["weekdays"])
+        self.assertEqual(first["weekdays"], tail["weekdays"])
+        self.assertEqual(tail["weekdays"][0]["distribution"]["median"], "25000000")
+        self.assertEqual(page("rewind"), page("early"))
+        self.assertEqual(replies["invalid"]["error"]["code"], -32602)
+        self.assertEqual(replies["unexpected"]["error"]["code"], -32602)
 
     def test_listing_downside_risk_pages_preserve_losses_and_rewind(self):
         fixtures = ROOT / "crates/core/tests/fixtures"

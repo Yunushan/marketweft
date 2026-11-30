@@ -20,7 +20,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.29.0"
+SERVER_VERSION = "0.30.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -46,6 +46,7 @@ RECORDED_PRICE_PROFILE_TOOL_NAME = "recorded_price_profile"
 RECORDED_TRADE_MARKOUTS_TOOL_NAME = "recorded_trade_markouts"
 DIVIDEND_LEDGER_TOOL_NAME = "dividend_ledger"
 SESSION_RELATIVE_VOLUME_TOOL_NAME = "session_relative_volume"
+SESSION_WEEKDAY_RETURNS_TOOL_NAME = "session_weekday_returns"
 PORTFOLIO_FX_TOOL_NAME = "portfolio_fx_as_of"
 EQUITY_CONCENTRATION_TOOL_NAME = "equity_concentration_as_of"
 EQUITY_TARGET_TOOL_NAME = "equity_target_drift_as_of"
@@ -1082,7 +1083,7 @@ DIVIDEND_LEDGER_TOOL = {
 
 _SESSION_VOLUME_INTERVAL = {"type": "integer", "minimum": 1, "maximum": 86_400}
 _SESSION_VOLUME_LOOKBACK = {"type": "integer", "minimum": 1, "maximum": 10_000}
-_SESSION_VOLUME_CSV_FIELDS = ("calendar_csv", "bars_csv", "known_at")
+_SESSION_CALENDAR_FIELDS = ("calendar_csv", "bars_csv", "known_at")
 SESSION_RELATIVE_VOLUME_INPUT = _object_schema({
     "calendar_csv": {"type": "string", "minLength": 1, "maxLength": 1024 * 1024},
     "bars_csv": {"type": "string", "minLength": 1, "maxLength": 8 * 1024 * 1024},
@@ -1118,6 +1119,45 @@ SESSION_RELATIVE_VOLUME_TOOL = {
     "annotations": TOOL["annotations"],
     "inputSchema": SESSION_RELATIVE_VOLUME_INPUT,
     "outputSchema": SESSION_RELATIVE_VOLUME_OUTPUT,
+}
+
+
+_WEEKDAY_COUNT = {"type": "integer", "minimum": 0, "maximum": 10_000}
+_ISO_WEEKDAY = {"type": "integer", "minimum": 1, "maximum": 7}
+_WEEKDAY_DISTRIBUTION_FIELDS = ("minimum", "lower_quartile", "median", "upper_quartile", "maximum")
+_SESSION_CLOSE = _object_schema({"observed_at": _TIME_SCHEMA, "ticks": _TICKS_SCHEMA}, nullable=True)
+SESSION_WEEKDAY_RETURNS_INPUT = _object_schema({
+    **{key: SESSION_RELATIVE_VOLUME_INPUT["properties"][key]
+       for key in (*_SESSION_CALENDAR_FIELDS, "interval_seconds", "limit")},
+    "offset": _WEEKDAY_COUNT,
+}, optional=("offset", "limit"))
+SESSION_WEEKDAY_RETURNS_OUTPUT = _object_schema({
+    "known_at": _UTC_SCHEMA,
+    "interval_seconds": _SESSION_VOLUME_INTERVAL,
+    "total_rows": _WEEKDAY_COUNT,
+    "offset": _WEEKDAY_COUNT,
+    "next_offset": {**_WEEKDAY_COUNT, "type": ["integer", "null"]},
+    "weekdays": {"type": "array", "minItems": 7, "maxItems": 7, "items": _object_schema({
+        "weekday": _ISO_WEEKDAY,
+        **dict.fromkeys(("observed", "unavailable", "pending", "positive", "negative", "unchanged"), _WEEKDAY_COUNT),
+        "distribution": _object_schema(dict.fromkeys(_WEEKDAY_DISTRIBUTION_FIELDS, _TICKS_SCHEMA), nullable=True),
+    })},
+    "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
+        "trading_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "closed_at": _TIME_SCHEMA,
+        "weekday": _ISO_WEEKDAY,
+        "early_close": {"type": "boolean"},
+        "prior": _SESSION_CLOSE,
+        "current": _SESSION_CLOSE,
+        "percent": _OPTIONAL_TICKS_SCHEMA,
+    })},
+})
+SESSION_WEEKDAY_RETURNS_TOOL = {
+    "name": SESSION_WEEKDAY_RETURNS_TOOL_NAME,
+    "description": "Summarize completed raw session returns by local trading weekday at a UTC cutoff.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": SESSION_WEEKDAY_RETURNS_INPUT,
+    "outputSchema": SESSION_WEEKDAY_RETURNS_OUTPUT,
 }
 
 
@@ -1259,6 +1299,7 @@ class ResearchServer:
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
+                              SESSION_WEEKDAY_RETURNS_TOOL,
                               BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL,
                               CANDLE_PATTERN_TOOL, SECTOR_HEATMAP_TOOL]}
         if method == "tools/call":
@@ -1300,6 +1341,8 @@ class ResearchServer:
                 return self._dividend_ledger(arguments)
             if name == SESSION_RELATIVE_VOLUME_TOOL_NAME:
                 return self._session_relative_volume(arguments)
+            if name == SESSION_WEEKDAY_RETURNS_TOOL_NAME:
+                return self._session_weekday_returns(arguments)
             if name == RECORDED_PRICE_PROFILE_TOOL_NAME:
                 return self._recorded_price_profile(arguments)
             if name == RECORDED_TRADE_MARKOUTS_TOOL_NAME:
@@ -1615,7 +1658,7 @@ class ResearchServer:
         if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
                 or set(schema["required"]) - arguments.keys()):
             raise RequestError(-32602, "Supply the documented session relative volume arguments.")
-        fields = {name: arguments[name] for name in _SESSION_VOLUME_CSV_FIELDS}
+        fields = {name: arguments[name] for name in _SESSION_CALENDAR_FIELDS}
         if not all(isinstance(value, str) and value for value in fields.values()):
             raise RequestError(-32602, "Supply calendar CSV, OHLCV CSV and a UTC cutoff as text.")
         interval = _integer(arguments, "interval_seconds", 0, 1, 86_400)
@@ -1636,6 +1679,40 @@ class ResearchServer:
             "next_offset": end if end < len(report.rows) else None,
             "rows": [_fixed_fields(row, "volume_ticks", "baseline_sum_ticks", "average_ticks", "relative_ticks")
                      for row in page],
+        })
+
+    def _session_weekday_returns(self, arguments) -> dict:
+        schema = SESSION_WEEKDAY_RETURNS_INPUT
+        if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
+                or set(schema["required"]) - arguments.keys()):
+            raise RequestError(-32602, "Supply the documented session weekday return arguments.")
+        fields = {name: arguments[name] for name in _SESSION_CALENDAR_FIELDS}
+        if not all(isinstance(value, str) and value for value in fields.values()):
+            raise RequestError(-32602, "Supply calendar CSV, OHLCV CSV and a UTC cutoff as text.")
+        interval = _integer(arguments, "interval_seconds", 0, 1, 86_400)
+        offset = _integer(arguments, "offset", 0, 0, 10_000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.session_weekday_returns(**fields, interval_seconds=interval)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        weekdays = [
+            {**asdict(day), "distribution": _fixed_fields(day.distribution, *_WEEKDAY_DISTRIBUTION_FIELDS)}
+            for day in report.weekdays
+        ]
+        rows = []
+        for row in report.sessions[offset:offset + limit]:
+            payload = _fixed_fields(row, "percent")
+            payload["trading_date"] = row.trading_date.isoformat()
+            for name, close in (("prior", row.prior), ("current", row.current)):
+                payload[name] = None if close is None else {"observed_at": close.at, "ticks": str(close.ticks)}
+            rows.append(payload)
+        end = offset + len(rows)
+        return _structured({
+            "known_at": fields["known_at"], "interval_seconds": interval,
+            "total_rows": len(report.sessions), "offset": offset,
+            "next_offset": end if end < len(report.sessions) else None,
+            "weekdays": weekdays, "rows": rows,
         })
 
     def _listing_downside_risk(self, arguments) -> dict:

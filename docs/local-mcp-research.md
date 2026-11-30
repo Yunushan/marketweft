@@ -123,6 +123,12 @@ Call the read-only `dividend_ledger` tool with `instrument`, `dividends_csv` and
 
 Balances and signed movements are exact decimal strings in millionths. Unknown entitlements and unavailable withholding fields are `null`. Repeating the input and cutoff reproduces the same earlier page after a later currency revision or holdings correction. [Ledger data and examples](cash-dividends.md#reported-withholding) · [Shared service fields](local-rest-research.md#dividend-ledger)
 
+## Session returns by weekday
+
+Call the read-only `session_weekday_returns` tool with authorized `calendar_csv`, raw `bars_csv`, `interval_seconds` and an exact UTC `known_at`. Optional `offset` and `limit` page the completed session rows. The default is 200 rows and the maximum is 1,000. Reuse the same inputs with the returned `next_offset`.
+
+Every page includes all seven ISO weekday summaries for the complete cutoff, including counts when no session has closed yet. Session rows keep the local `YYYY-MM-DD` trading date, actual closing second, early-close flag, and exact prior and current observations when available. Returns and quartiles are strings in millionths of a percentage point. A missing value is null and a flat return is `"0"`. Close prices are decimal strings in integer millionths. [Replay semantics and sample inputs](historical-replay.md#session-returns-by-weekday)
+
 ## Session relative volume
 
 Call `session_relative_volume` with the calendar CSV, OHLCV CSV, whole-second interval, prior-session lookback and exact UTC observation cutoff. The tool accepts the same named fields and pagination as the local REST method. Each page returns the requested settings, row count and continuation offset. Its fixed-point fields are decimal strings, with null for unavailable averages and ratios. It uses the same local read-only engine as the installed Python SDK. [Service and pagination](local-rest-research.md#session-relative-volume) · [Calculation and fixture](historical-replay.md#session-relative-volume)
