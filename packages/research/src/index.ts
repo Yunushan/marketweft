@@ -9,7 +9,7 @@ export type {
   FormulaFunction, FormulaResult, MacroRecord, MacroRelease, MonthlyClose, MonthlyReturn, NotionalBar, OptionAnalytics, OptionCashDividendReport, OptionReport, OptionSnapshot, OptionSource,
   JointScenarioPath, JointScenarioQuery, JointScenarioReport, PortfolioAllocationQuery, PortfolioAllocationReport, PortfolioVarianceQuery, ScenarioAllocation,
   ListingDownsideRiskPoint, ListingRiskQuery, LogVolatility, OhlcVolatility,
-  FxAmount, FxCurrencyValue, FxTranslation, IchimokuLeadingSpans, IchimokuMidpoints,
+  FxAmount, FxCurrencyValue, FxTranslation, IchimokuLaggingPoint, IchimokuLeadingSpans, IchimokuMidpoints,
   PortfolioSnapshot,
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
@@ -91,6 +91,7 @@ export interface MarketResearch {
   candleRanges: MarketCore['candleRanges']
   gapAndBody: MarketCore['gapAndBody']
   rollingCloseForecastErrors: MarketCore['rollingCloseForecastErrors']
+  ichimokuLaggingSpan: MarketCore['ichimokuLaggingSpan']
   ichimokuMidpoints: MarketCore['ichimokuMidpoints']
   ichimokuLeadingSpans: MarketCore['ichimokuLeadingSpans']
   fractalAdaptiveMovingAverage: MarketCore['fractalAdaptiveMovingAverage']
@@ -172,6 +173,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     candleRanges: core.candleRanges,
     gapAndBody: core.gapAndBody,
     rollingCloseForecastErrors: core.rollingCloseForecastErrors,
+    ichimokuLaggingSpan: core.ichimokuLaggingSpan,
     ichimokuMidpoints: core.ichimokuMidpoints,
     ichimokuLeadingSpans: core.ichimokuLeadingSpans,
     fractalAdaptiveMovingAverage: core.fractalAdaptiveMovingAverage,

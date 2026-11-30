@@ -36,6 +36,7 @@ export const STUDIES = {
   donchian: { name: 'Donchian Channels', label: 'Donchian Channels', minPeriod: 1, defaultPeriod: 20 },
   ichimoku_midpoints: { name: 'Ichimoku Conversion and Base', label: 'Ichimoku Conversion and Base',
     minPeriod: 1, defaultPeriod: 9, periodLabel: 'Ichimoku conversion' },
+  ichimoku_lagging: { name: 'Ichimoku Lagging Span', label: 'Ichimoku Lagging Span' },
   ichimoku_cloud: { name: 'Ichimoku Cloud', label: 'Ichimoku Cloud',
     minPeriod: 1, defaultPeriod: 9, periodLabel: 'Ichimoku conversion' },
   acceleration_bands: { name: 'Acceleration Bands', label: 'Acceleration Bands', minPeriod: 2, defaultPeriod: 20 },
@@ -181,7 +182,7 @@ const EXTRA_PERIODS_BY_STUDY: Partial<Record<StudyKind, readonly ExtraStudyPerio
 export function extraStudyPeriods(kind: StudyKind): readonly ExtraStudyPeriod[] {
   return EXTRA_PERIODS_BY_STUDY[kind] ?? []
 }
-export const ICHIMOKU_CLOUD_DISPLACEMENT = 26
+export const ICHIMOKU_DISPLACEMENT_BARS = 26
 export const DEFAULT_T3_FACTOR = 7000
 export function validT3Factor(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10_000
@@ -214,7 +215,7 @@ const PRICE_AVERAGES = {
 } as const
 type PriceAverageKind = keyof typeof PRICE_AVERAGES
 type PriceStudyKind = BandKind | PriceAverageKind | 't3' | 'daily_pivots' | 'rolling_median' |
-  'time_series_forecast' | 'supertrend' | 'chandelier_exit' | 'frama' | 'super_smoother' | 'ichimoku_midpoints' | 'ichimoku_cloud'
+  'time_series_forecast' | 'supertrend' | 'chandelier_exit' | 'frama' | 'super_smoother' | 'ichimoku_midpoints' | 'ichimoku_cloud' | 'ichimoku_lagging'
 function isPriceAverage(kind: StudyKind): kind is PriceAverageKind {
   return Object.hasOwn(PRICE_AVERAGES, kind)
 }
@@ -241,6 +242,8 @@ export type PriceStudy = {
   priceOverlay: true
   lines: StudyLine<bigint | null>[]
   sourceAt?: (number | null)[]
+  displayedAt?: (number | null)[]
+  displayedIndices?: (number | null)[]
 }
 export type StudyValues = PanelStudy | PriceStudy
 const BAND_LINES = [
@@ -307,6 +310,15 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
     if (kind === 'negative_volume_index') return [{ kind, periods: [], unit: 'index', guides: [1000], lines: [
       { color: STUDIES[kind].color, series: core.negativeVolumeIndex(bars) },
     ] }]
+    if (kind === 'ichimoku_lagging') {
+      const values = core.ichimokuLaggingSpan(bars)
+      return [{
+        kind, periods: [ICHIMOKU_DISPLACEMENT_BARS], heading: STUDIES[kind].name, priceOverlay: true,
+        displayedAt: values.map(row => row?.displayedAt ?? null),
+        displayedIndices: values.map(row => row?.displayedIndex ?? null),
+        lines: [{ key: 'source_close', label: 'Source close', color: '#a4a2f0', series: values.map(row => row?.close ?? null) }],
+      }]
+    }
     if (kind === 'bop') return [{ kind, periods: [], unit: 'index', lines: [
       { color: STUDIES.bop.color, series: core.balanceOfPower(bars) },
     ] }]
@@ -664,10 +676,17 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
 }
 
 export function studyOverlays(studies: StudyValues[]): ExportOverlay[] {
-  return studies.flatMap<ExportOverlay>(study => study.lines.map(line => ({
+  return studies.flatMap<ExportOverlay>(study => {
+    const overlays: ExportOverlay[] = study.lines.map(line => ({
       name: [study.kind, ...(line.key ? [line.key] : []), ...study.periods].join('_'),
       series: line.series,
-    })))
+    }))
+    if (isPriceStudy(study) && study.displayedAt) overlays.push({
+      name: [study.kind, 'displayed_utc_seconds', ...study.periods].join('_'),
+      series: study.displayedAt.map(time => time === null ? null : BigInt(time) * 1_000_000n),
+    })
+    return overlays
+  })
 }
 
 export function isStudyKind(key: string): key is StudyKind {

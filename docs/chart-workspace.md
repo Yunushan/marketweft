@@ -420,6 +420,12 @@ Enable **Ichimoku Cloud** in **Indicators**. Its conversion, base and long range
 
 Time-based price charts draw each value 26 bar slots forward and shade the area between the two spans when both are present. The area beyond the latest observed bar is separated by a dashed line. Hovering there does not select a price bar. The legend and analysis CSV report the values at the source bar where they were calculated, leaving missing values blank in the CSV. The three periods persist per pane in workspace backup version 103. [Workspace backup](workspace-backup.md).
 
+### Ichimoku Lagging Span
+
+Enable **Ichimoku Lagging Span** in **Indicators** to display each eligible close 26 observed bar slots earlier. The chart counts bars across any timestamp gaps. The first 26 source bars leave the span unavailable. The latest plotted point uses the latest observed close. [Fidelity’s Ichimoku calculations](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/ichimoku-cloud).
+
+The legend shows the selected bar’s source close and its earlier display time. The analysis CSV leaves the source close on the row where it first became available and exports the earlier display time in a separate UTC seconds column. The sample’s 14:42 UTC close of −2.000001 displays at 14:00 UTC, and the 14:43 UTC close of zero displays at 14:01 UTC. The setting persists per pane in workspace backup version 104. [Generated sample](../crates/core/tests/fixtures/synthetic-ichimoku-lagging.csv) · [Workspace backup](workspace-backup.md).
+
 ### Keltner Channels
 
 Enable **Keltner Channels** in either pane’s indicator settings. The middle line is the close EMA. The outer lines are the EMA plus or minus twice the Wilder ATR. Each pane saves separate EMA and ATR periods from 1 through 100,000 bars. The defaults are 20 bars for EMA and 10 for ATR. [StockCharts’ modern Keltner Channels calculation](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/keltner-channels).

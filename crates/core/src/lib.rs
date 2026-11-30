@@ -155,8 +155,8 @@ pub use dividend::{
     DividendEvent, DividendKind, DividendMovement, DividendPositions, PositionObservation,
 };
 pub use donchian::{
-    donchian_channels, ichimoku_leading_spans, ichimoku_midpoints, IchimokuLeadingSpans,
-    IchimokuMidpoints,
+    donchian_channels, ichimoku_lagging_span, ichimoku_leading_spans, ichimoku_midpoints,
+    IchimokuLaggingPoint, IchimokuLeadingSpans, IchimokuMidpoints,
 };
 pub use drawing::{
     fibonacci_channel_levels, fibonacci_circle_levels, gann_box_levels, gann_fan_levels,

@@ -64,6 +64,8 @@ Call `ichimokuMidpoints(conversionPeriod, basePeriod, bars)` for the exact signe
 
 Use `ichimokuLeadingSpans(conversionPeriod, basePeriod, longPeriod, bars)` for `spanA` and `spanB` at the source bars where they become available. The SDK returns one row for each supplied bar, with no synthetic timestamps. [Ichimoku Cloud](../../docs/chart-workspace.md#ichimoku-cloud).
 
+Call `ichimokuLaggingSpan(bars)` for exact source closes and both UTC timestamps. Each result stays at its source index and includes `displayedIndex`. The first 26 results are `null`. [Ichimoku Lagging Span](../../docs/chart-workspace.md#ichimoku-lagging-span).
+
 For point-in-time universe screening, call `universeScreen` with the membership CSV, prices CSV and exact baseline, effective and known UTC times. The ordered rows contain their selected close observations and exact `bigint` return units. [Universe screening](../../docs/research-universe-screen.md). Call `universeScreenReport` with the same inputs to include exact advancing, declining, unchanged and missing counts with the ranked rows. [Market breadth report](../../docs/research-universe-screen.md#market-breadth-report). Use `marketBreadthSeries` with an explicit UTC grid to return per-interval counts and cumulative net advances. [Cumulative market breadth](../../docs/research-universe-screen.md#cumulative-market-breadth).
 
 Use `compareUniverseRanks` with a shared baseline and separate effective and known cutoffs to compare ranks. The result carries both snapshots’ membership and close evidence, exact `bigint` values and rank movement. [Rank comparison example](../../docs/research-universe-screen.md#compare-rank-snapshots).

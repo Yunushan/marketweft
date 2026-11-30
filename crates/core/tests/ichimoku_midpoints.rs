@@ -1,6 +1,6 @@
 use marketweft_core::{
-    ichimoku_leading_spans, ichimoku_midpoints, parse_csv, Bar, IchimokuLeadingSpans,
-    IchimokuMidpoints, MAX_BARS, MAX_TICKS,
+    ichimoku_lagging_span, ichimoku_leading_spans, ichimoku_midpoints, parse_csv, Bar,
+    IchimokuLeadingSpans, IchimokuMidpoints, MAX_BARS, MAX_TICKS,
 };
 
 #[test]
@@ -114,4 +114,36 @@ fn leading_spans_keep_large_signed_prices_and_round_negative_half_ticks() {
             span_b: Some(-MAX_TICKS)
         },
     );
+}
+
+#[test]
+fn lagging_span_records_the_source_and_target_of_each_available_signed_close() {
+    let bars = parse_csv(include_str!("fixtures/synthetic-ichimoku-lagging.csv")).unwrap();
+    let points = ichimoku_lagging_span(&bars).unwrap();
+    assert_eq!(points.len(), bars.len());
+    assert!(points[..26].iter().all(Option::is_none));
+    let closes: Vec<_> = points[26..].iter().map(|row| row.unwrap().close).collect();
+    assert_eq!(closes, [-2_000_001, 0, 3_000_001, -1_000_001, 2_000_000]);
+    for (source, point) in points.iter().enumerate().skip(26) {
+        let point = point.unwrap();
+        assert_eq!(point.source_at, bars[source].time);
+        assert_eq!(point.displayed_index, source - 26);
+        assert_eq!(point.displayed_at, bars[point.displayed_index].time);
+    }
+    assert_eq!(
+        points[26].unwrap().source_at - points[26].unwrap().displayed_at,
+        42 * 60
+    );
+    for cutoff in 0..=bars.len() {
+        assert_eq!(
+            ichimoku_lagging_span(&bars[..cutoff]).unwrap(),
+            points[..cutoff]
+        );
+    }
+    let mut duplicate = bars.clone();
+    duplicate[30].time = duplicate[29].time;
+    assert!(ichimoku_lagging_span(&duplicate).is_err());
+    let mut invalid = bars;
+    invalid[3].volume = -1;
+    assert!(ichimoku_lagging_span(&invalid).is_err());
 }

@@ -6,7 +6,7 @@ import { ChartAnnotations } from './ChartAnnotations'
 import type { AnnotationPicker } from './ChartAnnotations'
 import { EMPTY_ANNOTATIONS, bezierCurve, cyclicTimeLines, fibonacciExtensions, fibonacciFanLevels, fibonacciRetracements, fibonacciTimeZones, formatAnnotationAnchor, markerColumn, markerTimeWindow, sineLineCurve } from './chart-annotations'
 import type { ChartAnnotation, TimeColumn } from './chart-annotations'
-import { ICHIMOKU_CLOUD_DISPLACEMENT, isPriceStudy, studyOverlays, STUDIES } from './studies'
+import { ICHIMOKU_DISPLACEMENT_BARS, isPriceStudy, studyOverlays, STUDIES } from './studies'
 import type { PanelLine, PanelStudy, StudyValue, StudyValues } from './studies'
 import { kagiLayout, kagiSegmentAt } from './kagi-chart'
 import type { KagiLayout } from './kagi-chart'
@@ -111,7 +111,7 @@ const chartNames: Record<ChartType, string> = {
   kagi: 'Kagi',
   'point-and-figure': 'Point and Figure',
 }
-const CLOUD_CHART_TYPES = new Set<ChartType>([
+const DISPLACED_STUDY_CHART_TYPES = new Set<ChartType>([
   'candles', 'hollow-candles', 'volume-candles', 'line', 'area', 'step-line',
   'baseline', 'high-low-band', 'ohlc', 'heikin-ashi',
 ])
@@ -191,7 +191,16 @@ function drawStudyLine(
   }
 }
 
-function projectStudyLine(series: StudyValue[], sourceIndices: number[] | undefined): Series {
+function projectStudyLine(
+  series: StudyValue[], sourceIndices: number[] | undefined, displayedIndices?: (number | null)[],
+): Series {
+  if (displayedIndices) {
+    const plotted: Series = Array(series.length).fill(null)
+    displayedIndices.forEach((displayedIndex, sourceIndex) => {
+      if (displayedIndex !== null) plotted[displayedIndex] = plotValue(series[sourceIndex])
+    })
+    return plotted
+  }
   return sourceIndices ? sourceIndices.map(index => plotValue(series[index])) : series.map(plotValue)
 }
 
@@ -319,7 +328,7 @@ function draw(
     volTop = top + (bottom - top) * 0.8,
     priceBottom = closeBased || equivolumeOffsets ? bottom : volTop - 13
   const start = view.end - view.count
-  const projectedSlots = cloudLines && view.end === bars.length ? ICHIMOKU_CLOUD_DISPLACEMENT : 0
+  const projectedSlots = cloudLines && view.end === bars.length ? ICHIMOKU_DISPLACEMENT_BARS : 0
   const cloudEnd = view.end + projectedSlots
   let low = derivedAxis ? 0 : Infinity,
     high = derivedAxis ? 0 : -Infinity,
@@ -1478,16 +1487,21 @@ export function Chart({
   const panels = useMemo(() => scatterChart ? [] : studies.filter(study => !isPriceStudy(study)), [studies, scatterChart])
   const priceStudies = useMemo(() => scatterChart ? [] : studies.filter(isPriceStudy), [studies, scatterChart])
   const cloud = priceStudies.find(study => study.kind === 'ichimoku_cloud')
-  const canPlotCloud = CLOUD_CHART_TYPES.has(type) && sourceIndices === undefined
+  const canPlotDisplacedStudies = DISPLACED_STUDY_CHART_TYPES.has(type) && sourceIndices === undefined
   const plottedCloud = useMemo<PlottedPriceLine[] | undefined>(() => {
-    if (!canPlotCloud || !cloud?.lines.some(line => line.series.at(-1) != null)) return
-    const prefix: Series = Array(ICHIMOKU_CLOUD_DISPLACEMENT).fill(null)
+    if (!canPlotDisplacedStudies || !cloud?.lines.some(line => line.series.at(-1) != null)) return
+    const prefix: Series = Array(ICHIMOKU_DISPLACEMENT_BARS).fill(null)
     return cloud.lines.map(line => ({ color: line.color, series: prefix.concat(projectStudyLine(line.series, undefined)) }))
-  }, [canPlotCloud, cloud])
+  }, [canPlotDisplacedStudies, cloud])
   const plottedPriceLines = useMemo(() => [
-    ...priceStudies.filter(study => study.kind !== 'ichimoku_cloud').flatMap(study => study.lines.map(line => ({
-      color: line.color, series: projectStudyLine(line.series, sourceIndices), stepped: line.stepped,
-    }))),
+    ...priceStudies.flatMap(study => {
+      if (study.kind === 'ichimoku_cloud' || (study.displayedIndices && !canPlotDisplacedStudies)) return []
+      return study.lines.map(line => ({
+        color: line.color,
+        series: projectStudyLine(line.series, sourceIndices, study.displayedIndices),
+        stepped: line.stepped,
+      }))
+    }),
     ...(anchoredVwaps ?? []).map(line => ({
       color: '#73d4db', series: projectStudyLine(line.values.map(point => point?.price ?? null), sourceIndices),
     })),
@@ -1503,7 +1517,7 @@ export function Chart({
         color: '#a18e60', series: projectStudyLine(values.map(value => value === null ? null : value + offset), sourceIndices),
       }))]
     }),
-  ], [sourceIndices, priceStudies, anchoredVwaps, anchoredTwaps, regressionDrawings])
+  ], [sourceIndices, priceStudies, canPlotDisplacedStudies, anchoredVwaps, anchoredTwaps, regressionDrawings])
   const plottedStudies = useMemo<PlottedStudy[]>(() => panels.map(study => ({
     ...study,
     lines: study.lines.map(line => ({
@@ -1989,18 +2003,20 @@ export function Chart({
           })}
         </div>
       })}
-      {priceStudies.map(({ kind, heading, periods, lines, sourceAt }) => {
+      {priceStudies.map(({ kind, heading, periods, lines, sourceAt, displayedAt }) => {
         const title = periods.length ? heading + ' ' + periods.join('/') : heading
         const priorCloseAt = sourceAt?.[sourceIndex]
+        const displayTime = displayedAt?.[sourceIndex]
         return <div key={kind} className="ohlc chart-overlay-values" role="group" aria-label={STUDIES[kind].label}>
-          {lines.length > 1 && <span><small>{title}</small></span>}
+          {(lines.length > 1 || displayedAt) && <span><small>{title}</small></span>}
           {lines.map(({ key, label, series }) => {
             const value = series[sourceIndex]
             return <span key={key ?? kind}><small>{label ?? title}</small> {value == null ? '—' : fixed(value, 6)}</span>
           })}
           {kind === 'ichimoku_cloud' && <span><small>
-            {canPlotCloud ? 'Calculated here, plotted ' + ICHIMOKU_CLOUD_DISPLACEMENT + ' bars forward' : 'Calculated here. Cloud draws on time-based price charts.'}
+            {canPlotDisplacedStudies ? 'Calculated here, plotted ' + ICHIMOKU_DISPLACEMENT_BARS + ' bars forward' : 'Calculated here. Cloud draws on time-based price charts.'}
           </small></span>}
+          {displayedAt && <span><small>Displayed at UTC</small> {displayTime == null ? '—' : utc(displayTime)}</span>}
           {sourceAt && <span><small>Prior close UTC</small> {priorCloseAt == null ? '—' : utc(priorCloseAt)}</span>}
         </div>
       })}

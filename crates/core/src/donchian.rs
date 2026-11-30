@@ -99,6 +99,41 @@ pub fn ichimoku_leading_spans(
         .collect())
 }
 
+const ICHIMOKU_DISPLACEMENT_BARS: usize = 26;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IchimokuLaggingPoint {
+    pub close: i64,
+    pub source_at: i64,
+    pub displayed_at: i64,
+    pub displayed_index: usize,
+}
+
+/// One result per source bar. A close can be drawn once its earlier
+/// position exists. Display displacement counts bars, including across UTC gaps.
+pub fn ichimoku_lagging_span(bars: &[Bar]) -> Result<Vec<Option<IchimokuLaggingPoint>>, String> {
+    if bars.len() > MAX_BARS {
+        return Err("Ichimoku Lagging Span supports at most 100,000 bars.".into());
+    }
+    let mut previous_time = None;
+    bars.iter()
+        .enumerate()
+        .map(|(index, bar)| {
+            validate_ohlcv(bar, index)?;
+            validate_bar_time(bar.time, previous_time, index)?;
+            previous_time = Some(bar.time);
+            Ok(index
+                .checked_sub(ICHIMOKU_DISPLACEMENT_BARS)
+                .map(|displayed_index| IchimokuLaggingPoint {
+                    close: bar.close,
+                    source_at: bar.time,
+                    displayed_at: bars[displayed_index].time,
+                    displayed_index,
+                }))
+        })
+        .collect()
+}
+
 fn rolling_range_sums(period: usize, bars: &[Bar]) -> Result<Vec<Option<i64>>, String> {
     rolling_extrema(period, bars, |_, high, low| bars[high].high + bars[low].low)
 }

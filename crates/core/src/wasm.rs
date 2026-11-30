@@ -4392,6 +4392,19 @@ pub extern "C" fn mw_ichimoku_leading_spans(conversion: usize, base: usize, long
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_ichimoku_lagging_span() -> u32 {
+    process(|input| {
+        let rows = crate::ichimoku_lagging_span(&decode_bars(input)?)?;
+        Ok(encode_indicator_pairs(rows.into_iter().map(
+            |point| match point {
+                Some(point) => [Some(point.close), Some(point.displayed_index as i64)],
+                None => [None, None],
+            },
+        )))
+    })
+}
+
 fn encode_indicator_pairs(rows: impl ExactSizeIterator<Item = [Option<i64>; 2]>) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(rows.len() * 16);
     for row in rows {

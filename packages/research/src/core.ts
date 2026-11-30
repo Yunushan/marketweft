@@ -35,6 +35,13 @@ export interface IchimokuLeadingSpans {
   spanB: bigint | null;
 }
 
+export interface IchimokuLaggingPoint {
+  close: bigint;
+  sourceAt: number;
+  displayedAt: number;
+  displayedIndex: number;
+}
+
 function readOptionalTriples<T>(
   out: DataView, make: (first: bigint, second: bigint, third: bigint) => T,
 ): (T | null)[] {
@@ -1497,6 +1504,7 @@ export interface MarketCore {
   roofingFilter(lowPeriod: number, highPeriod: number, bars: readonly Bar[]): (bigint | null)[];
   fractalAdaptiveMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   donchianChannels(period: number, bars: readonly Bar[]): (PriceBand | null)[];
+  ichimokuLaggingSpan(bars: readonly Bar[]): (IchimokuLaggingPoint | null)[];
   ichimokuMidpoints(conversion: number, base: number, bars: readonly Bar[]): IchimokuMidpoints[];
   ichimokuLeadingSpans(conversion: number, base: number, long: number, bars: readonly Bar[]): IchimokuLeadingSpans[];
   accelerationBands(period: number, bars: readonly Bar[]): (PriceBand | null)[];
@@ -1734,6 +1742,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_roofing_filter(lowPeriod: number, highPeriod: number): number;
   mw_fractal_adaptive_moving_average(period: number): number;
   mw_donchian_channels(period: number): number;
+  mw_ichimoku_lagging_span(): number;
   mw_ichimoku_midpoints(conversion: number, base: number): number;
   mw_ichimoku_leading_spans(conversion: number, base: number, long: number): number;
   mw_acceleration_bands(period: number): number;
@@ -3086,6 +3095,20 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       validateIndicatorHistory(period, bars.length);
       putIndicatorBars(bars, 'Donchian Channels');
       return readPriceBands(output(api.mw_donchian_channels(period)));
+    },
+    ichimokuLaggingSpan(bars) {
+      validateIndicatorHistory(1, bars.length);
+      putIndicatorBars(bars, 'Ichimoku Lagging Span');
+      const pairs = readIndicatorPairs(output(api.mw_ichimoku_lagging_span()), bars.length,
+        (close, index) => ({ close, index }));
+      return pairs.map(({ close, index }, sourceIndex) => {
+        if (close === null && index === null) return null;
+        const displayedIndex = Number(index);
+        if (close === null || index === null || !Number.isSafeInteger(displayedIndex) ||
+          displayedIndex < 0 || displayedIndex >= sourceIndex)
+          throw new Error('Invalid Ichimoku Lagging Span evidence.');
+        return { close, sourceAt: bars[sourceIndex].time, displayedAt: bars[displayedIndex].time, displayedIndex };
+      });
     },
     ichimokuMidpoints(conversion, base, bars) {
       validateIndicatorHistory(conversion, bars.length);

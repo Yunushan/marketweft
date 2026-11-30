@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.328.0 · Ichimoku Lagging Span
+
+- Rust, Wasm and TypeScript verify signed closes, observed prefixes and exact source and display positions across 26 observed bars spanning 42 UTC minutes.
+- Offline Chromium verifies the missing prefix, earlier plotted pixels, a genuine zero at its source bar, exact source-aligned CSV with both times and version 104 workspace restore.
+
 ## 0.327.0 · Ichimoku Cloud leading spans
 
 - Native Rust, Wasm and TypeScript verify source-bar availability, exact quarter-tick and half-tick rounding, genuine zero and the 100,000-bar limit.

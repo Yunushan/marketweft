@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Ichimoku Lagging Span uses version 104. The configured pane stores `ichimoku_lagging` with `enabled`. The span displays closes 26 observed bars earlier.
+
 Ichimoku Cloud settings use version 103. Each configured pane stores `ichimoku_cloud` with `enabled`, `period`, `ichimokuBasePeriod` and `ichimokuLongPeriod`. The three windows count observed bars.
 
 Saved Ichimoku Conversion and Base settings use version 102. Each configured pane stores `ichimoku_midpoints` with `enabled`, the conversion `period` and the longer `ichimokuBasePeriod`. Both periods count observed bars.

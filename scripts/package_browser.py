@@ -70,6 +70,8 @@ lower wick, signed body, upper wick and total range values at each cutoff.
 Import ichimoku-midpoints.csv to compare the two Ichimoku lines. Use two
 and three bars in one pane. The final conversion is -2.000001 and the base
 is zero. Export the exact values and save both pane settings in a backup.
+Import ichimoku-lagging.csv and enable Ichimoku Lagging Span to compare
+26 observed bars of displacement across gaps with exact source and display times.
 Import forecast-errors.csv and enable the three regression error studies with
 period three to compare separate warm-ups, signed errors and exact CSV.
 Import gap-and-body.csv and choose Gap and body contributions to compare the
@@ -398,6 +400,7 @@ def main():
     files["candle-range-breakdown.csv"] = (fixture / "synthetic-candle-range-breakdown.csv").read_bytes()
     files["forecast-errors.csv"] = (fixture / "synthetic-forecast-errors.csv").read_bytes()
     files["ichimoku-midpoints.csv"] = (fixture / "synthetic-ichimoku-midpoints.csv").read_bytes()
+    files["ichimoku-lagging.csv"] = (fixture / "synthetic-ichimoku-lagging.csv").read_bytes()
     files["gap-and-body.csv"] = (fixture / "synthetic-gap-and-body.csv").read_bytes()
     files["time-underwater.csv"] = (fixture / "synthetic-time-underwater.csv").read_bytes()
     files["candle-pattern-sessions.csv"] = (fixture / "synthetic-candle-pattern-sessions.csv").read_bytes()

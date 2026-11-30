@@ -9,6 +9,19 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('Ichimoku Lagging Span preserves exact source and displayed UTC evidence', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ichimoku-lagging.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const points = engine.ichimokuLaggingSpan(bars)
+  assert.equal(points.length, 31)
+  assert.ok(points.slice(0, 26).every(point => point === null))
+  assert.deepEqual(points[26], { close: -2000001n, sourceAt: bars[26].time, displayedAt: bars[0].time, displayedIndex: 0 })
+  assert.equal(points[26].sourceAt - points[26].displayedAt, 42 * 60)
+  assert.deepEqual(points[27], { close: 0n, sourceAt: bars[27].time, displayedAt: bars[1].time, displayedIndex: 1 })
+  assert.deepEqual(engine.ichimokuLaggingSpan(bars.slice(0, 28)), points.slice(0, 28))
+})
+
 test('Ichimoku leading spans retain source availability, exact rounding and signed zero', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ichimoku-midpoints.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)
