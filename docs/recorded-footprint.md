@@ -37,3 +37,13 @@ Source-reported buy and sell labels take precedence. For an unknown trade, the c
 Choose **Download classification audit** to retain the evidence and cutoffs. **Plot classified trades** sends the visible capture prefix to the footprint. Load new cutoffs in the classification and plot again to include later-observed rows.
 
 The NVDA demo includes a trade executed at 14:00:04 UTC and observed at 14:00:08 UTC. Rewind knowledge to 14:00:07 UTC and plot the seven observed trades for a cumulative delta of −4.500001. Advance knowledge to 14:00:13 UTC and plot again. The late trade uses the quote observed at 14:00:03 UTC, adding 5 buy units. The footprint reports cumulative delta of 0.499999 and unknown volume of 7.75. [Synthetic trades](../crates/core/tests/fixtures/synthetic-trade-classification.csv)
+
+## Recorded trade markouts
+
+In the same panel, select **Load markout demo** or load your trade and depth CSVs. Enter a **Markout horizon** of 1–86,400 whole seconds and choose **Run trade markouts**. The execution window selects trades and **Classification known through** sets the latest observation the report can use. A trade first appears when its own report arrives.
+
+The horizon is the execution time plus the requested delay. The benchmark uses the latest book observed at or before that exact horizon, and each best quote must meet the maximum age using its source event time. A later quote leaves that horizon's result intact even when the quote reports an earlier event. The status distinguishes a horizon still ahead of the knowledge cutoff, an unknown trade side, and an absent, unsynchronized, incomplete, stale or locked quote.
+
+The report uses the trade's aggressor side. A buy's markout is the horizon bid–ask midpoint minus the execution price. A sell's markout is the execution price minus that midpoint. Values are per unit in the source price's currency. The engine preserves half ticks when the bid and ask sum to an odd tick. [Midpoint benchmark and markout formula](https://www.sec.gov/comments/s7-05-18/s70518-4406380-175663.pdf)
+
+In the demo on June 2, 2025, set the knowledge cutoff to 14:00:02 UTC. The 14:00:01 buy is pending. At 14:00:03 UTC it reports 1.0000005. At 14:00:04 UTC the next buy reports 0.0000005. Advance to 14:00:06 UTC to see the late-ingested sell at −1.5000005 and a different sell at exactly zero. **Download markout audit** exports the trade, the cutoff and horizon, the result status, and the book and quote stamps. It writes empty values for unavailable results and `0` for zero. Rewind to 14:00:04 UTC to recover the original CSV. [Synthetic trades](../crates/core/tests/fixtures/synthetic-trade-markouts.csv) · [Synthetic depth](../crates/core/tests/fixtures/synthetic-trade-markout-depth.csv)

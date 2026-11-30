@@ -14,7 +14,7 @@ export type {
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
-  RecordedTradePrint,
+  RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
   SessionRelativeVolumePoint,
   TimeUnderwaterPoint,
 } from './core.js'
@@ -92,6 +92,7 @@ export interface MarketResearch {
   dividendLedger: MarketCore['dividendLedger']
   dividendPositionLedger: MarketCore['dividendPositionLedger']
   classifyRecordedTrades: MarketCore['classifyRecordedTrades']
+  recordedTradeMarkouts: MarketCore['recordedTradeMarkouts']
   paperDepthIndex: MarketCore['paperDepthIndex']
   paperDepthReplay: MarketCore['paperDepthReplay']
   financialIndex: MarketCore['financialIndex']
@@ -161,6 +162,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     dividendLedger: core.dividendLedger,
     dividendPositionLedger: core.dividendPositionLedger,
     classifyRecordedTrades: core.classifyRecordedTrades,
+    recordedTradeMarkouts: core.recordedTradeMarkouts,
     paperDepthIndex: core.paperDepthIndex,
     paperDepthReplay: core.paperDepthReplay,
     financialIndex: core.financialIndex,

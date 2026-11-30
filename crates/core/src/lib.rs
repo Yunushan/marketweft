@@ -268,7 +268,7 @@ pub use strength_and_volume::{klinger_oscillator, true_strength_index, Oscillato
 pub use tick_bars::{
     AggressorSide, FlowVolume, FootprintBar, FootprintLevel, PriceProfile, ProfileArea,
     ProfileLevel, RecordedTradePrint, TickBar, TradeClassification, TradeClassificationConfig,
-    TradeSideBasis, TradeTape, TradeWindow,
+    TradeMarkout, TradeMarkoutStatus, TradeSideBasis, TradeTape, TradeWindow,
 };
 pub use timeframe::{
     aggregate_session_timeframe, aggregate_timeframe, SessionTimeframeBar, TimeframeBar,

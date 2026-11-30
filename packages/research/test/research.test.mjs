@@ -432,6 +432,25 @@ test('the packaged SDK reports depth sweep cutoffs and exact fixed-point executi
   assert.deepEqual(sweep('2025-06-02T14:00:03Z'), partial)
 })
 
+test('the packaged SDK reports causal markout half ticks and exact matching quote evidence', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-trade-markout' + name + '.csv', import.meta.url), 'utf8')
+  const [trades, depth, engine] = await Promise.all([fixture('s'), fixture('-depth'), createResearchEngine(wasm)])
+  const run = known => engine.recordedTradeMarkouts('NASDAQ:NVDA', trades, depth, {
+    from: '2025-06-02T13:59:57Z', through: '2025-06-02T14:00:15Z', known: '2025-06-02T14:00:' + known + 'Z',
+    maxQuoteAgeSeconds: 4, horizonSeconds: 2,
+  })
+  assert.deepEqual(run('02').slice(1).map(row => row.status), ['pending', 'pending'])
+  const beforeReplacement = run('04')
+  assert.equal(beforeReplacement[2].markoutHalfTicks, 1n)
+  const afterReplacement = run('06')
+  assert.deepEqual(afterReplacement[2], beforeReplacement[2])
+  assert.equal(afterReplacement[3].markoutHalfTicks, 0n)
+  assert.equal(afterReplacement[5].trade.sequence, 9007199254740998n)
+  assert.equal(afterReplacement[5].markoutHalfTicks, -3_000_001n)
+  assert.equal(afterReplacement[5].horizonQuote.ask.priceTicks, 102_000_001n)
+  assert.deepEqual(run('04'), beforeReplacement)
+})
+
 test('the packaged SDK keeps declared and inferred trade sides with their earlier quote evidence', async () => {
   const fixture = name => new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url)
   const [trades, depth, research] = await Promise.all([

@@ -8,7 +8,10 @@ mod footprint;
 pub use footprint::{AggressorSide, FlowVolume, FootprintBar, FootprintLevel, TradeWindow};
 #[path = "trade_classification.rs"]
 mod trade_classification;
-pub use trade_classification::{TradeClassification, TradeClassificationConfig, TradeSideBasis};
+pub use trade_classification::{
+    TradeClassification, TradeClassificationConfig, TradeMarkout, TradeMarkoutStatus,
+    TradeSideBasis,
+};
 #[path = "price_profile.rs"]
 mod price_profile;
 pub use price_profile::{PriceProfile, ProfileArea, ProfileLevel};

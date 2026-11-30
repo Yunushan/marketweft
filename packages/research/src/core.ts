@@ -271,6 +271,10 @@ export interface TradeClassificationQuery {
   maxQuoteAgeSeconds: number;
 }
 
+export interface RecordedTradeMarkoutQuery extends TradeClassificationQuery {
+  horizonSeconds: number;
+}
+
 export interface RecordedTradePrint {
   executedAt: number;
   observedAt: number;
@@ -297,6 +301,20 @@ export interface TradeClassification {
     bid: (DepthStamp & { priceTicks: bigint }) | null;
     ask: (DepthStamp & { priceTicks: bigint }) | null;
   } | null;
+}
+
+export type TradeMarkoutStatus = 'pending' | 'available' | 'unknown-side' |
+  Exclude<TradeSideBasis, 'reported' | 'quote-midpoint' | 'at-midpoint'>;
+
+type TradeMarkoutEvidence = {
+  horizonAt: number;
+  horizonQuote: TradeClassification['quote'];
+  status: TradeMarkoutStatus;
+  markoutHalfTicks: bigint | null;
+};
+
+export interface RecordedTradeMarkout extends TradeMarkoutEvidence {
+  trade: TradeClassification;
 }
 
 export interface SessionTimeframeBar extends TimeframeBar {
@@ -1407,6 +1425,8 @@ export interface MarketCore {
     size: string, limit?: string): DepthSweep;
   classifyRecordedTrades(instrument: string, trades: string, depth: string,
     query: TradeClassificationQuery): TradeClassification[];
+  recordedTradeMarkouts(instrument: string, trades: string, depth: string,
+    query: RecordedTradeMarkoutQuery): RecordedTradeMarkout[];
   aggregateTimeframe(bars: readonly Bar[], sourceSeconds: number, targetSeconds: number): TimeframeBar[];
   aggregateSessionTimeframe(calendar: string, bars: readonly Bar[], sourceSeconds: number,
     targetSeconds: number): SessionTimeframeBar[];
@@ -1621,6 +1641,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_recorded_depth_sweep(): number;
   mw_trade_classification_input(bytes: number): number;
   mw_classify_recorded_trades(tradeBytes: number, maxAge: number): number;
+  mw_recorded_trade_markouts(tradeBytes: number, maxAge: number, horizon: number): number;
   mw_aggregate_timeframe(sourceSeconds: number, targetSeconds: number): number;
   mw_aggregate_session_timeframe(calendarBytes: number, sourceSeconds: number, targetSeconds: number): number;
   mw_measure_drawing(startTime: bigint, startTicks: bigint, endTime: bigint, endTicks: bigint): number;
@@ -2283,6 +2304,61 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     });
   }
 
+  function recordedTradeInput(instrument: string, trades: string, depth: string, query: TradeClassificationQuery): number {
+    const cutoffs = [query.from, query.through, query.known];
+    if (/[\r\n]/.test(instrument) || cutoffs.some(time => time.length !== 20 || /[\r\n]/.test(time))) {
+      throw new Error('Use one instrument and exact UTC trade cutoffs.');
+    }
+    const age = query.maxQuoteAgeSeconds;
+    if (!Number.isInteger(age) || age < 1 || age > 0xffffffff) {
+      throw new Error('Use a positive whole-second maximum quote age.');
+    }
+    const header = encoder.encode([instrument, ...cutoffs, ''].join('\n'));
+    const tradesBytes = encoder.encode(trades);
+    const depthBytes = encoder.encode(depth);
+    if (tradesBytes.length > LIMIT || depthBytes.length > LIMIT) throw new Error('Trade and depth CSVs may each use up to 8 MiB.');
+    const size = header.length + tradesBytes.length + depthBytes.length;
+    const ptr = api.mw_trade_classification_input(size);
+    if (!ptr) throw new Error('The calculation engine could not allocate trade classification input.');
+    const dest = new Uint8Array(api.memory.buffer, ptr, size);
+    dest.set(header);
+    dest.set(tradesBytes, header.length);
+    dest.set(depthBytes, header.length + tradesBytes.length);
+    return tradesBytes.length;
+  }
+
+  function readRecordedTradeRows(out: DataView): { trade: TradeClassification; markout?: TradeMarkoutEvidence }[] {
+    const results: { trade: TradeClassification; markout?: TradeMarkoutEvidence }[] = [];
+    const text = decoder.decode(out);
+    for (const line of text.trimEnd().split('\n').filter(Boolean)) {
+      const [tag, first, second, third, fourth, fifth, sixth, seventh] = line.split('\t');
+      if (tag === 'T') {
+        results.push({ trade: { executedAt: Number(first), observedAt: Number(second), sequence: BigInt(third),
+          priceTicks: BigInt(fourth), sizeTicks: BigInt(fifth), side: sixth as TradeClassification['side'],
+          basis: seventh as TradeSideBasis, quote: null } });
+        continue;
+      }
+      const row = results.at(-1);
+      if (!row) throw new Error('Invalid recorded classification evidence.');
+      if (tag === 'M') {
+        row.markout = { horizonAt: Number(first), status: second as TradeMarkoutStatus, horizonQuote: null,
+          markoutHalfTicks: third ? BigInt(third) : null };
+        continue;
+      }
+      const stamp = { sequence: BigInt(first), eventAt: Number(second), observedAt: Number(third) };
+      if (tag === 'Q' || (tag === 'H' && row.markout)) {
+        const quote = { stamp, status: decodeDepthStatus([fourth, fifth, sixth].join('\t')), bid: null, ask: null };
+        if (tag === 'Q') row.trade.quote = quote;
+        else row.markout!.horizonQuote = quote;
+      } else {
+        const quote = tag === 'B' || tag === 'A' ? row.trade.quote : row.markout?.horizonQuote;
+        if (!quote || !['B', 'A', 'I', 'J'].includes(tag)) throw new Error('Invalid recorded classification evidence.');
+        quote[tag === 'B' || tag === 'I' ? 'bid' : 'ask'] = { ...stamp, priceTicks: BigInt(fourth) };
+      }
+    }
+    return results;
+  }
+
   function readIndicatorPairs<T>(out: DataView, length: number, pair: (first: bigint | null, second: bigint | null) => T): T[] {
     function value(offset: number) {
       const ticks = out.getBigInt64(offset, true);
@@ -2753,45 +2829,21 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       return result;
     },
     classifyRecordedTrades(instrument, trades, depth, query) {
-      const cutoffs = [query.from, query.through, query.known];
-      if (/[\r\n]/.test(instrument) || cutoffs.some(time => time.length !== 20 || /[\r\n]/.test(time))) {
-        throw new Error('Use one instrument and exact UTC trade cutoffs.');
+      const bytes = recordedTradeInput(instrument, trades, depth, query);
+      return readRecordedTradeRows(output(api.mw_classify_recorded_trades(bytes, query.maxQuoteAgeSeconds)))
+        .map(row => row.trade);
+    },
+    recordedTradeMarkouts(instrument, trades, depth, query) {
+      const horizon = query.horizonSeconds;
+      if (!Number.isInteger(horizon) || horizon < 1 || horizon > 86_400) {
+        throw new Error('Use a markout horizon of 1–86,400 whole seconds.');
       }
-      const age = query.maxQuoteAgeSeconds;
-      if (!Number.isInteger(age) || age < 1 || age > 0xffffffff) {
-        throw new Error('Use a positive whole-second maximum quote age.');
-      }
-      const header = encoder.encode([instrument, ...cutoffs, ''].join('\n'));
-      const tradesBytes = encoder.encode(trades);
-      const depthBytes = encoder.encode(depth);
-      if (tradesBytes.length > LIMIT || depthBytes.length > LIMIT) throw new Error('Trade and depth CSVs may each use up to 8 MiB.');
-      const size = header.length + tradesBytes.length + depthBytes.length;
-      const ptr = api.mw_trade_classification_input(size);
-      if (!ptr) throw new Error('The calculation engine could not allocate trade classification input.');
-      const dest = new Uint8Array(api.memory.buffer, ptr, size);
-      dest.set(header);
-      dest.set(tradesBytes, header.length);
-      dest.set(depthBytes, header.length + tradesBytes.length);
-      const text = decoder.decode(output(api.mw_classify_recorded_trades(tradesBytes.length, age)));
-      const results: TradeClassification[] = [];
-      for (const line of text.trimEnd().split('\n').filter(Boolean)) {
-        const [tag, first, second, third, fourth, fifth, sixth, seventh] = line.split('\t');
-        if (tag === 'T') {
-          results.push({ executedAt: Number(first), observedAt: Number(second), sequence: BigInt(third),
-            priceTicks: BigInt(fourth), sizeTicks: BigInt(fifth), side: sixth as TradeClassification['side'],
-            basis: seventh as TradeSideBasis, quote: null });
-          continue;
-        }
-        const row = results.at(-1);
-        if (!row) throw new Error('Invalid recorded classification evidence.');
-        const stamp = { sequence: BigInt(first), eventAt: Number(second), observedAt: Number(third) };
-        if (tag === 'Q') {
-          row.quote = { stamp, status: decodeDepthStatus([fourth, fifth, sixth].join('\t')), bid: null, ask: null };
-        } else if ((tag === 'B' || tag === 'A') && row.quote) {
-          row.quote[tag === 'B' ? 'bid' : 'ask'] = { ...stamp, priceTicks: BigInt(fourth) };
-        } else throw new Error('Invalid recorded classification evidence.');
-      }
-      return results;
+      const bytes = recordedTradeInput(instrument, trades, depth, query);
+      return readRecordedTradeRows(output(api.mw_recorded_trade_markouts(bytes, query.maxQuoteAgeSeconds, horizon)))
+        .map(({ trade, markout }) => {
+          if (!markout) throw new Error('Invalid recorded trade markout evidence.');
+          return { trade, ...markout };
+        });
     },
     heikinAshi(bars) {
       if (bars.length > 100_000) throw new Error('Heikin-Ashi supports up to 100,000 source bars.');

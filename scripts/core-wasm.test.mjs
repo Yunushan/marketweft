@@ -1775,6 +1775,31 @@ test('recorded depth verifies atomic frames, exact sequences and recovery at the
   assert.throws(() => core.recordedDepth(instrument, csv, '2025-06-02'), /exact UTC observation cutoff/);
 });
 
+test('recorded trade markouts preserve exact half ticks and both observation boundaries', async () => {
+  const fixture = name => readFile(new URL('../crates/core/tests/fixtures/synthetic-trade-markout' + name + '.csv', import.meta.url), 'utf8');
+  const [trades, depth] = await Promise.all([fixture('s'), fixture('-depth')]);
+  const time = seconds => '2025-06-02T14:00:' + String(seconds).padStart(2, '0') + 'Z';
+  const query = { from: '2025-06-02T13:59:57Z', through: time(15), known: time(17), maxQuoteAgeSeconds: 4, horizonSeconds: 2 };
+  const run = known => core.recordedTradeMarkouts('NASDAQ:NVDA', trades, depth, { ...query, known: time(known) });
+  assert.equal(run(2)[1].status, 'pending');
+  assert.equal(run(3)[1].markoutHalfTicks, 2_000_001n);
+  assert.equal(run(4)[2].markoutHalfTicks, 1n);
+  const later = run(6);
+  assert.deepEqual(later[2], run(4)[2]);
+  assert.equal(later[3].horizonQuote.stamp.sequence, 102n);
+  assert.equal(later[3].markoutHalfTicks, 0n);
+  assert.equal(later[5].markoutHalfTicks, -3_000_001n);
+  assert.equal(later[5].trade.quote.stamp.sequence, 100n);
+  assert.equal(later[5].horizonQuote.stamp.sequence, 101n);
+  const full = run(17);
+  assert.deepEqual(full.map(row => row.status), ['no-depth', 'available', 'available', 'available',
+    'unsynchronized-depth', 'available', 'locked-quote', 'unknown-side', 'available', 'available',
+    'stale-quote', 'incomplete-quote']);
+  assert.equal(full[4].horizonQuote.status.kind, 'sequence-gap');
+  assert.deepEqual(full.map(row => row.trade), core.classifyRecordedTrades('NASDAQ:NVDA', trades, depth, query));
+  assert.throws(() => core.recordedTradeMarkouts('NASDAQ:NVDA', trades, depth, { ...query, horizonSeconds: 0 }), /horizon/);
+});
+
 test('recorded trade classification preserves reported sides, both quote stamps and strict cutoffs', async () => {
   const fixture = name => readFile(new URL('../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8');
   const [trades, depth] = await Promise.all([fixture('synthetic-trade-classification'), fixture('synthetic-depth')]);

@@ -3678,79 +3678,137 @@ pub extern "C" fn mw_footprint_window() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn mw_classify_recorded_trades(trade_bytes: usize, max_age: u32) -> u32 {
-    use crate::{AggressorSide, DepthTape, TradeClassificationConfig, TradeSideBasis, TradeTape};
+    process(|input| recorded_trade_results(input, trade_bytes, max_age, None))
+}
+
+#[no_mangle]
+pub extern "C" fn mw_recorded_trade_markouts(
+    trade_bytes: usize,
+    max_age: u32,
+    horizon: u32,
+) -> u32 {
+    process(|input| recorded_trade_results(input, trade_bytes, max_age, Some(horizon)))
+}
+
+fn recorded_trade_results(
+    input: &[u8],
+    trade_bytes: usize,
+    max_age: u32,
+    horizon: Option<u32>,
+) -> Result<Vec<u8>, String> {
+    use crate::{DepthTape, TradeClassificationConfig, TradeMarkoutStatus, TradeTape};
     use std::fmt::Write;
-    process(|input| {
-        let (instrument, rest) = recorded_source(input)?;
-        let mut fields = rest.splitn(4, '\n');
-        let mut cutoff = || {
-            fields
-                .next()
-                .and_then(exact_utc)
-                .ok_or("Use exact UTC trade cutoffs.")
-        };
-        let config = TradeClassificationConfig {
-            from_at: cutoff()?,
-            through_at: cutoff()?,
-            known_at: cutoff()?,
-            quote_max_age_seconds: max_age,
-        };
-        let csvs = fields.next().ok_or("Supply the trade and depth CSVs.")?;
-        let (trades, depth) = csvs
-            .split_at_checked(trade_bytes)
-            .ok_or("Invalid trade CSV length.")?;
-        let depth = DepthTape::parse(depth, &instrument)?;
-        let trades = TradeTape::parse_execution(trades, &instrument)?;
-        let mut text = String::new();
-        for row in trades.classify_trades(&depth, config)? {
-            let side = match row.side {
-                AggressorSide::Buy => "buy",
-                AggressorSide::Sell => "sell",
-                AggressorSide::Unknown => "unknown",
-            };
-            let basis = match row.basis {
-                TradeSideBasis::Reported => "reported",
-                TradeSideBasis::QuoteMidpoint => "quote-midpoint",
-                TradeSideBasis::AtMidpoint => "at-midpoint",
-                TradeSideBasis::NoDepth => "no-depth",
-                TradeSideBasis::UnsynchronizedDepth => "unsynchronized-depth",
-                TradeSideBasis::IncompleteQuote => "incomplete-quote",
-                TradeSideBasis::StaleQuote => "stale-quote",
-                TradeSideBasis::LockedQuote => "locked-quote",
+    let (instrument, rest) = recorded_source(input)?;
+    let mut fields = rest.splitn(4, '\n');
+    let mut cutoff = || {
+        fields
+            .next()
+            .and_then(exact_utc)
+            .ok_or("Use exact UTC trade cutoffs.")
+    };
+    let config = TradeClassificationConfig {
+        from_at: cutoff()?,
+        through_at: cutoff()?,
+        known_at: cutoff()?,
+        quote_max_age_seconds: max_age,
+    };
+    let csvs = fields.next().ok_or("Supply the trade and depth CSVs.")?;
+    let (trades, depth) = csvs
+        .split_at_checked(trade_bytes)
+        .ok_or("Invalid trade CSV length.")?;
+    let depth = DepthTape::parse(depth, &instrument)?;
+    let trades = TradeTape::parse_execution(trades, &instrument)?;
+    let mut text = String::new();
+    if let Some(horizon) = horizon {
+        for row in trades.trade_markouts(&depth, config, horizon)? {
+            write_classified_trade(&mut text, row.trade);
+            let status = match row.status {
+                TradeMarkoutStatus::Pending => "pending",
+                TradeMarkoutStatus::UnknownSide => "unknown-side",
+                TradeMarkoutStatus::Available => "available",
+                TradeMarkoutStatus::QuoteUnavailable(reason) => trade_side_basis(reason),
             };
             writeln!(
                 &mut text,
-                "T\t{}\t{}\t{}\t{}\t{}\t{side}\t{basis}",
-                row.executed_at, row.observed_at, row.sequence, row.price, row.size
+                "M\t{}\t{}\t{}",
+                row.horizon_at,
+                status,
+                row.markout_half_ticks
+                    .map(|value| value.to_string())
+                    .unwrap_or_default()
             )
             .unwrap();
-            if let Some(quote) = row.quote {
-                writeln!(
-                    &mut text,
-                    "Q\t{}\t{}\t{}\t{}",
-                    quote.stamp.sequence,
-                    quote.stamp.event_at,
-                    quote.stamp.observed_at,
-                    depth_status_text(quote.status)
-                )
-                .unwrap();
-                for (tag, level) in [("B", quote.bid), ("A", quote.ask)] {
-                    if let Some(level) = level {
-                        writeln!(
-                            &mut text,
-                            "{tag}\t{}\t{}\t{}\t{}",
-                            level.stamp.sequence,
-                            level.stamp.event_at,
-                            level.stamp.observed_at,
-                            level.price
-                        )
-                        .unwrap();
-                    }
-                }
+            if let Some(quote) = row.horizon_quote {
+                write_trade_quote(&mut text, quote, ["H", "I", "J"]);
             }
         }
-        Ok(text.into_bytes())
-    })
+    } else {
+        for row in trades.classify_trades(&depth, config)? {
+            write_classified_trade(&mut text, row);
+        }
+    }
+    Ok(text.into_bytes())
+}
+
+fn trade_side_basis(basis: crate::TradeSideBasis) -> &'static str {
+    use crate::TradeSideBasis::*;
+    match basis {
+        Reported => "reported",
+        QuoteMidpoint => "quote-midpoint",
+        AtMidpoint => "at-midpoint",
+        NoDepth => "no-depth",
+        UnsynchronizedDepth => "unsynchronized-depth",
+        IncompleteQuote => "incomplete-quote",
+        StaleQuote => "stale-quote",
+        LockedQuote => "locked-quote",
+    }
+}
+
+fn write_classified_trade(text: &mut String, row: crate::TradeClassification) {
+    use crate::AggressorSide;
+    use std::fmt::Write;
+    let side = match row.side {
+        AggressorSide::Buy => "buy",
+        AggressorSide::Sell => "sell",
+        AggressorSide::Unknown => "unknown",
+    };
+    writeln!(
+        text,
+        "T\t{}\t{}\t{}\t{}\t{}\t{side}\t{}",
+        row.executed_at,
+        row.observed_at,
+        row.sequence,
+        row.price,
+        row.size,
+        trade_side_basis(row.basis)
+    )
+    .unwrap();
+    if let Some(quote) = row.quote {
+        write_trade_quote(text, quote, ["Q", "B", "A"]);
+    }
+}
+
+fn write_trade_quote(text: &mut String, quote: crate::BestQuote, [header, bid, ask]: [&str; 3]) {
+    use std::fmt::Write;
+    writeln!(
+        text,
+        "{header}\t{}\t{}\t{}\t{}",
+        quote.stamp.sequence,
+        quote.stamp.event_at,
+        quote.stamp.observed_at,
+        depth_status_text(quote.status)
+    )
+    .unwrap();
+    for (tag, level) in [(bid, quote.bid), (ask, quote.ask)] {
+        if let Some(level) = level {
+            writeln!(
+                text,
+                "{tag}\t{}\t{}\t{}\t{}",
+                level.stamp.sequence, level.stamp.event_at, level.stamp.observed_at, level.price
+            )
+            .unwrap();
+        }
+    }
 }
 
 #[no_mangle]

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.309.0 · Recorded trade markouts
+
+- Rust and Wasm preserve exact half ticks, distinguish the trade observation from its horizon quote, and verify the quote boundary before and after a late report. The fixtures exercise pending, zero, unknown side, stale, locked, incomplete, absent and out-of-sequence quotes.
+- The packaged TypeScript SDK preserves original quote event and observation times. Offline Chromium verifies exact audited values, unchanged legacy classifications, identical CSV after rewind, and the same catalog contents after the run.
+
 ## 0.308.0 · Garman–Klass and Rogers–Satchell volatility
 
 - Rust and Wasm match independent high-precision calculations, including every observed prefix, consecutive nonpositive bars, genuine zero and recovery after an extreme leaves the window. Rust also verifies the full 100,000-bar bound.
