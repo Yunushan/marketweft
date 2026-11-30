@@ -1428,6 +1428,10 @@ export interface NormalQq {
   points: NormalQqPoint[];
 }
 
+export interface AnnualReturnPoint extends Omit<MonthlyReturn, 'prior'> {
+  baseline: MonthlyReturn['prior'];
+}
+
 export interface SeasonalReturnBox {
   minimum: bigint;
   lowerQuartile: bigint;
@@ -1659,6 +1663,7 @@ export interface MarketCore {
   observedNormalQq(observations: readonly ReturnDistributionObservation[]): NormalQq;
   observedReturnDistribution(widthBasisPoints: number, observations: readonly ReturnDistributionObservation[]): ReturnDistribution;
   observedCloseDistributions(bars: readonly Bar[], size: number): CloseDistribution[];
+  annualReturnPaths(bars: readonly Bar[], firstYear: number, lastYear: number, knownThrough: number): AnnualReturnPoint[];
   monthlySeasonality(bars: readonly Bar[], firstYear: number, lastYear: number, knownThrough: number): MonthlySeasonality[];
   monthlyReturns(bars: readonly Bar[], firstYear: number, lastYear: number, knownThrough: number): MonthlyReturn[];
   confirmedCloseSwings(left: number, right: number, intervalSeconds: number, bars: readonly Bar[]): (ConfirmedSwing | null)[];
@@ -1892,6 +1897,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_rebased_percent_changes(anchorAt: bigint): number;
   mw_observed_drawdown(): number;
   mw_observed_time_underwater(): number;
+  mw_annual_return_paths(firstYear: number, lastYear: number, knownThrough: bigint): number;
   mw_monthly_seasonality(firstYear: number, lastYear: number, knownThrough: bigint): number;
   mw_monthly_returns(firstYear: number, lastYear: number, knownThrough: bigint): number;
   mw_observed_normal_qq(): number;
@@ -2522,6 +2528,23 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
 
   function decodeBars(out: DataView): Bar[] {
     return Array.from({ length: out.byteLength / 48 }, (_, i) => decodeBar(out, i * 48));
+  }
+
+  function readMonthlyRows(data: DataView, count: number): MonthlyReturn[] {
+    if (data.byteLength !== count * 52) throw new Error('Invalid monthly returns response size.');
+    const readClose = (offset: number) => {
+      const at = data.getBigInt64(offset, true);
+      return at === MISSING ? null : { at: Number(at), ticks: data.getBigInt64(offset + 8, true) };
+    };
+    return Array.from({ length: count }, (_, index) => {
+      const start = index * 52;
+      const window = MONTH_WINDOWS[data.getUint8(start + 3)];
+      if (!window) throw new Error('Invalid monthly returns window.');
+      const percent = signed128(data, start + 36);
+      return { year: data.getUint16(start, true), month: data.getUint8(start + 2), window,
+        prior: readClose(start + 4), current: readClose(start + 20),
+        percent: percent === WIDE_MISSING ? null : percent };
+    });
   }
 
   function putMonthlyHistory(bars: readonly Bar[], firstYear: number, lastYear: number, knownThrough: number) {
@@ -3466,21 +3489,13 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     monthlyReturns(bars, firstYear, lastYear, knownThrough) {
       putMonthlyHistory(bars, firstYear, lastYear, knownThrough);
       const data = output(api.mw_monthly_returns(firstYear, lastYear, BigInt(knownThrough)));
-      const count = 12 * (lastYear - firstYear + 1);
-      if (data.byteLength !== count * 52) throw new Error('Invalid monthly returns response size.');
-      const readClose = (offset: number) => {
-        const at = data.getBigInt64(offset, true);
-        return at === MISSING ? null : { at: Number(at), ticks: data.getBigInt64(offset + 8, true) };
-      };
-      return Array.from({ length: count }, (_, index) => {
-        const start = index * 52;
-        const window = MONTH_WINDOWS[data.getUint8(start + 3)];
-        if (!window) throw new Error('Invalid monthly returns window.');
-        const percent = signed128(data, start + 36);
-        return { year: data.getUint16(start, true), month: data.getUint8(start + 2), window,
-          prior: readClose(start + 4), current: readClose(start + 20),
-          percent: percent === WIDE_MISSING ? null : percent };
-      });
+      return readMonthlyRows(data, 12 * (lastYear - firstYear + 1));
+    },
+    annualReturnPaths(bars, firstYear, lastYear, knownThrough) {
+      putMonthlyHistory(bars, firstYear, lastYear, knownThrough);
+      const data = output(api.mw_annual_return_paths(firstYear, lastYear, BigInt(knownThrough)));
+      return readMonthlyRows(data, 12 * (lastYear - firstYear + 1))
+        .map(({ prior: baseline, ...month }) => ({ ...month, baseline }));
     },
     observedDrawdownEpisodes(observations) {
       if (observations.length > 100000) throw new Error('Use at most 100,000 closes.');

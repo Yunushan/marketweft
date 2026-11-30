@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.347.0 · Annual return paths
+
+- Native Rust verifies exact December baselines across years, month completion at the final UTC second, missing and zero baselines, wide values and regression coverage for the monthly calendar.
+- Wasm, TypeScript and Chromium agree on the year-to-date values. Chromium verifies a visible gap, pending source evidence, genuine zero, byte-identical rewind, permissions and backup restore.
+
 ## 0.346.0 · Monthly seasonality
 
 - Native Rust verifies monthly quartiles across years, the exact UTC close, unavailable and pending months, wide percentages and unchanged close distribution behavior.

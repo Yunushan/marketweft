@@ -105,6 +105,7 @@ const chartTypeLabels: Record<ChartType, string> = {
   'return-lag': 'Return lag scatter',
   'return-lag-correlation': 'Return lag correlation',
   'monthly-seasonality': 'Monthly seasonality',
+  'annual-return-paths': 'Annual return paths',
   'normal-qq': 'Normal Q–Q',
   'high-low-band': 'High-low band',
   'rebased-percent': 'Rebased percent change',

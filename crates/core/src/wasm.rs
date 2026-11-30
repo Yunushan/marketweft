@@ -4695,6 +4695,29 @@ pub extern "C" fn mw_monthly_seasonality(
     })
 }
 
+fn encode_month_close_return(
+    bytes: &mut Vec<u8>,
+    year: u16,
+    month: u8,
+    window: crate::MonthWindow,
+    closes: [Option<crate::MonthlyClose>; 2],
+    percent: Option<i128>,
+) {
+    bytes.extend_from_slice(&year.to_le_bytes());
+    bytes.push(month);
+    bytes.push(match window {
+        crate::MonthWindow::Complete => 0,
+        crate::MonthWindow::MonthToDate => 1,
+        crate::MonthWindow::Future => 2,
+    });
+    for close in closes {
+        let (at, ticks) = close.map_or((i64::MIN, 0), |close| (close.at, close.ticks));
+        bytes.extend_from_slice(&at.to_le_bytes());
+        bytes.extend_from_slice(&ticks.to_le_bytes());
+    }
+    bytes.extend_from_slice(&percent.unwrap_or(i128::MIN).to_le_bytes());
+}
+
 #[no_mangle]
 pub extern "C" fn mw_monthly_returns(first_year: u16, last_year: u16, known_through: i64) -> u32 {
     process(|input| {
@@ -4702,19 +4725,38 @@ pub extern "C" fn mw_monthly_returns(first_year: u16, last_year: u16, known_thro
             crate::monthly_returns(first_year, last_year, known_through, &decode_bars(input)?)?;
         let mut bytes = Vec::with_capacity(months.len() * 52);
         for month in months {
-            bytes.extend_from_slice(&month.year.to_le_bytes());
-            bytes.push(month.month);
-            bytes.push(match month.window {
-                crate::MonthWindow::Complete => 0,
-                crate::MonthWindow::MonthToDate => 1,
-                crate::MonthWindow::Future => 2,
-            });
-            for close in [month.prior, month.current] {
-                let (at, ticks) = close.map_or((i64::MIN, 0), |close| (close.at, close.ticks));
-                bytes.extend_from_slice(&at.to_le_bytes());
-                bytes.extend_from_slice(&ticks.to_le_bytes());
-            }
-            bytes.extend_from_slice(&month.percent.unwrap_or(i128::MIN).to_le_bytes());
+            encode_month_close_return(
+                &mut bytes,
+                month.year,
+                month.month,
+                month.window,
+                [month.prior, month.current],
+                month.percent,
+            );
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_annual_return_paths(
+    first_year: u16,
+    last_year: u16,
+    known_through: i64,
+) -> u32 {
+    process(|input| {
+        let months =
+            crate::annual_return_paths(first_year, last_year, known_through, &decode_bars(input)?)?;
+        let mut bytes = Vec::with_capacity(months.len() * 52);
+        for month in months {
+            encode_month_close_return(
+                &mut bytes,
+                month.year,
+                month.month,
+                month.window,
+                [month.baseline, month.current],
+                month.percent,
+            );
         }
         Ok(bytes)
     })

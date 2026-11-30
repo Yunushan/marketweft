@@ -5,6 +5,7 @@ mod actions;
 mod alerts;
 mod anchored_twap;
 mod anchored_vwap;
+mod annual_return_paths;
 mod aroon;
 mod atr;
 mod atr_overlays;
@@ -112,6 +113,7 @@ pub use alerts::{
 };
 pub use anchored_twap::{anchored_twap, AnchoredTwapPoint};
 pub use anchored_vwap::{anchored_vwap, AnchoredVwapPoint};
+pub use annual_return_paths::{annual_return_paths, AnnualReturnPoint};
 pub use aroon::{aroon, AroonValue};
 pub use atr::{average_true_range, observed_true_ranges, TrueRangePoint};
 pub use atr_overlays::{chandelier_exit, supertrend, ChandelierExit, SupertrendPoint};

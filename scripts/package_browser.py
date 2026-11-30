@@ -74,6 +74,8 @@ with the same trough and a total duration of 300 seconds.
 Import monthly-seasonality.csv and choose Monthly seasonality. Apply years
 2023 through 2026. The January median changes from 10 to 5 percent at
 the exact close of January 2026.
+Choose Annual return paths with the same file. February 2023 is 21 percent
+above the preceding December close, and missing months interrupt the line.
 Import ulcer-index.csv and enable Ulcer Index with a three-bar period.
 The first result is 13.2093 percent and the recovered close window returns zero.
 Import rolling-log-volatility.csv and enable Parkinson, Yang–Zhang, Realized

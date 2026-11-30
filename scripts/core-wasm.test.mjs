@@ -134,6 +134,26 @@ test('monthly seasonality admits completed months at their exact UTC boundaries'
   assert.deepEqual(read('2025-02-01T00:00:00Z'), early)
 });
 
+test('annual paths align completed UTC months to each exact prior December', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-monthly-seasonality.csv', import.meta.url), 'utf8')
+  const bars = core.parseCsv(source)
+  const read = at => core.annualReturnPaths(bars, 2023, 2026, Date.parse(at) / 1000)
+  const earlier = read('2025-02-28T23:59:58Z')
+  assert.deepEqual(earlier[1], {
+    year: 2023, month: 2, window: 'complete', percent: 21000000n,
+    baseline: { at: bars[0].time, ticks: 100000000n },
+    current: { at: bars[2].time, ticks: 121000000n },
+  })
+  assert.deepEqual([earlier[13].window, earlier[13].percent], ['complete', null])
+  assert.deepEqual([earlier[25].window, earlier[25].percent], ['month-to-date', null])
+  const closed = read('2025-02-28T23:59:59Z')
+  assert.deepEqual([closed[25].window, closed[25].percent], ['complete', -10000000n])
+  assert.equal(closed[36].baseline, null)
+  const late = read('2026-03-01T00:00:00Z')
+  assert.deepEqual([late[36].percent, late[37].percent], [0n, 5000000n])
+  assert.deepEqual(read('2025-02-28T23:59:58Z'), earlier)
+});
+
 test('return distribution uses exact signed ratios and reconciles availability before and after rewind', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

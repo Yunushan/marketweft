@@ -139,6 +139,10 @@ Call `engine.observedReturnEcdf(observations)` with ascending UTC close observat
 
 Use `engine.observedReturnLag(lag, observations)` with a whole lag from 1 to 32 and ascending UTC close observations. The result counts unavailable windows and returns the paired earlier and later returns in ending UTC order. Each value has a signed bigint percentage in millionths of a percentage point and both exact source timestamps and close prices. Use an inclusive input prefix to reproduce the earlier chart. [Chart and sample](../../docs/chart-workspace.md#return-lag-scatter-chart)
 
+## Annual return paths
+
+Call `engine.annualReturnPaths(bars, firstYear, lastYear, knownThrough)` for up to 30 consecutive UTC years. Each row includes the calendar window, prior December baseline, current month close and nullable signed year-to-date percentage in bigint millionths. The percent is supplied for completed months with both source closes and a usable baseline. [Chart and example](../../docs/chart-workspace.md#annual-return-paths-chart)
+
 ## Monthly seasonality
 
 Call `engine.monthlySeasonality(bars, firstYear, lastYear, knownThrough)` with up to 30 consecutive UTC years and the inclusive cutoff in UTC seconds. It returns all twelve months with observed, unavailable and pending counts, first and last eligible years and a nullable five-number distribution. Return values are bigint millionths of a percentage point. [Chart and example](../../docs/chart-workspace.md#monthly-seasonality-chart)

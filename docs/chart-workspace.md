@@ -230,6 +230,16 @@ Import `monthly-seasonality.csv` and apply 2023 through 2026. Through 2025-02-01
 
 With a redistribution grant, export all twelve boxes with sample counts, first and last contributing years and the exact cutoff. Backup version 114 saves the chart selection. Newly opened charts default to the years covered by the source, up to the latest 30 years.
 
+### Annual return paths chart
+
+Choose **Annual return paths** to align each year's completed UTC month closes from January through December. Each line measures the change from that year's preceding December close. Use **Evidence year** to highlight a line and inspect its exact December baseline and monthly closes. [Seasonal time-series plots](https://otexts.com/fpp3/graphics.html#sec-seasonal-plots)
+
+A month joins the plotted path at its final UTC second. Pending months can show their available closing evidence in the table. Missing month closes interrupt the line, and later observed months use the same December baseline. A missing or zero baseline leaves the year's returns unavailable.
+
+Import `monthly-seasonality.csv` and apply 2023 through 2026. February 2023 is 21% above the 100 December baseline. February 2024 is absent, with a separate December observation at 0%. February 2025 appears at −10% at 23:59:59 UTC on February 28. Rewind to the preceding second to recover the pending row and the same earlier export.
+
+With a redistribution grant, export all selected years with the cutoff, window state, cumulative return and both exact source closes. Backup version 115 saves the chart selection. Choose up to 30 consecutive UTC years.
+
 ### Normal QQ chart
 
 Choose **Normal Q–Q** to plot ordered close-to-close returns against theoretical standard normal quantiles. The horizontal axis measures standard deviations and the vertical axis measures observed percentage returns. A near-linear pattern is consistent with normal-shaped returns. Curvature can reveal asymmetry or heavier or lighter tails. The theoretical quantiles use Filliben plotting positions. [NIST normal probability plot](https://www.itl.nist.gov/div898/handbook/eda/section3/normprpl.htm)

@@ -111,6 +111,7 @@ const chartNames: Record<ChartType, string> = {
   'return-lag': 'return lag scatter',
   'return-lag-correlation': 'return lag correlation',
   'monthly-seasonality': 'monthly seasonality',
+  'annual-return-paths': 'annual return paths',
   'normal-qq': 'Normal Q–Q',
   ohlc: 'OHLC bar',
   'heikin-ashi': 'Heikin-Ashi',

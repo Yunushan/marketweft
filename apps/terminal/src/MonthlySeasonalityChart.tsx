@@ -6,14 +6,10 @@ import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import type { MarketCore, MonthlySeasonality, SeasonalReturnBox } from './market-core'
 import { ReturnChartPlot, WIDTH, HEIGHT } from './ReturnChartPlot'
+import { CalendarYearRange, CALENDAR_MONTHS, coveredCalendarYears } from './CalendarYearRange'
 import type { Asset } from './workspace'
 
 const INSET = 8
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-]
-const utcYear = (at: number) => new Date(at * 1000).getUTCFullYear()
 const utc = (at: number) => formatAnnotationAnchor('time', at)
 const percent = (value: bigint) => fixed(value, 6) + '%'
 const boxValues = (box: SeasonalReturnBox) => [box.minimum, box.lowerQuartile, box.median, box.upperQuartile, box.maximum]
@@ -27,12 +23,7 @@ export function MonthlySeasonalityChart({ asset, core, cutoff, exportOptions }: 
   const canvas = useRef<HTMLCanvasElement>(null)
   const latest = asset.bars.at(-1)?.time
   const known = cutoff ?? latest
-  const defaultLast = latest === undefined ? 1 : utcYear(latest)
-  const defaultFirst = asset.bars.length === 0 ? defaultLast :
-    Math.max(defaultLast - 29, utcYear(asset.bars[0].time))
-  const [first, setFirst] = useState(String(defaultFirst))
-  const [last, setLast] = useState(String(defaultLast))
-  const [years, setYears] = useState([defaultFirst, defaultLast])
+  const [years, setYears] = useState(() => coveredCalendarYears(asset.bars))
   const [inspected, setInspected] = useState<number>()
   const [exportError, setExportError] = useState('')
   const [firstYear, lastYear] = years
@@ -105,23 +96,15 @@ export function MonthlySeasonalityChart({ asset, core, cutoff, exportOptions }: 
   }
 
   return <section className="return-plot-panel" aria-label="Monthly seasonality chart">
-    <form className="chart-export price-size-control" aria-label="Seasonality year range" onSubmit={event => {
-      event.preventDefault()
-      setYears([Number(first), Number(last)])
+    <CalendarYearRange label="Seasonality year range" firstYear={firstYear} lastYear={lastYear} apply={(first, last) => {
+      setYears([first, last])
       setInspected(undefined)
       setExportError('')
     }}>
-      <label>First UTC year
-        <input required type="number" min="1" max="9999" value={first} onChange={event => setFirst(event.target.value)} />
-      </label>
-      <label>Last UTC year
-        <input required type="number" min="1" max="9999" value={last} onChange={event => setLast(event.target.value)} />
-      </label>
-      <button className="outline" type="submit">Apply years</button>
       {exportOptions && <button className="outline" type="button" onClick={download} disabled={!rows}>
         Download monthly seasonality CSV
       </button>}
-    </form>
+    </CalendarYearRange>
     {exportError && <p role="alert">{exportError}</p>}
     {error && <p role="alert">{error}</p>}
     {!rows && !error && <p role="status">No source closes are available.</p>}
@@ -139,7 +122,7 @@ export function MonthlySeasonalityChart({ asset, core, cutoff, exportOptions }: 
           <tbody>{rows.map(row => <tr key={row.month}>
             <th scope="row"><button className="outline" type="button" disabled={!row.distribution}
               aria-pressed={row.month === inspected} onClick={() => setInspected(row.month)}>
-              {MONTHS[row.month - 1]}
+              {CALENDAR_MONTHS[row.month - 1]}
             </button></th>
             {(row.distribution ? boxValues(row.distribution).map(percent) : Array<string>(5).fill('—')).map(
               (value, index) => <td key={index}>{value}</td>)}
