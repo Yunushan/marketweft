@@ -19,6 +19,7 @@ service Research {
   rpc GetRecordedTradeMarkouts(RecordedTradeMarkoutsQuery) returns (RecordedTradeMarkoutsPage);
   rpc GetDividendLedger(DividendLedgerQuery) returns (DividendLedgerPage);
   rpc GetSessionRelativeVolume(SessionRelativeVolumeQuery) returns (SessionRelativeVolumePage);
+  rpc GetSessionWeekdayReturns(SessionWeekdayReturnsQuery) returns (SessionWeekdayReturnsPage);
   rpc GetListingDownsideRisk(ListingDownsideRiskQuery) returns (ListingDownsideRiskPage);
   rpc GetPortfolioAllocation(PortfolioAllocationQuery) returns (PortfolioAllocationResponse);
   rpc GetPortfolioScenarios(PortfolioScenariosQuery) returns (PortfolioScenariosPage);
@@ -270,6 +271,54 @@ message SessionRelativeVolumePage {
   uint32 offset = 5;
   optional uint32 next_offset = 6;
   repeated SessionRelativeVolumeRow rows = 7;
+}
+
+message SessionWeekdayReturnsQuery {
+  string calendar_csv = 1;
+  string bars_csv = 2;
+  uint32 interval_seconds = 3;
+  string known_at = 4;
+  optional uint64 offset = 5;
+  optional uint64 limit = 6;
+}
+
+message SessionWeekdayDistribution {
+  string minimum = 1;
+  string lower_quartile = 2;
+  string median = 3;
+  string upper_quartile = 4;
+  string maximum = 5;
+}
+
+message SessionWeekdaySummary {
+  uint32 weekday = 1;
+  uint32 observed = 2;
+  uint32 unavailable = 3;
+  uint32 pending = 4;
+  uint32 positive = 5;
+  uint32 negative = 6;
+  uint32 unchanged = 7;
+  SessionWeekdayDistribution distribution = 8;
+}
+
+message SessionWeekdayReturnRow {
+  int64 trading_date = 1;
+  int64 closed_at = 2;
+  uint32 weekday = 3;
+  bool early_close = 4;
+  Close prior = 5;
+  Close current = 6;
+  optional string percent = 7;
+}
+
+message SessionWeekdayReturnsPage {
+  string known_at = 1;
+  uint32 interval_seconds = 2;
+  uint32 total_rows = 3;
+  uint32 offset = 4;
+  optional uint32 next_offset = 5;
+  repeated SessionWeekdaySummary weekdays = 6;
+  repeated SessionWeekdayReturnRow rows = 7;
 }
 
 message FormulaFunction {

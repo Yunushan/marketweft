@@ -23,7 +23,8 @@ use crate::{
         ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
         SectorClassification, SectorHeatmapGroup, SectorHeatmapListing, SectorHeatmapPage,
         SectorHeatmapQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
-        SessionRelativeVolumeRow,
+        SessionRelativeVolumeRow, SessionWeekdayDistribution, SessionWeekdayReturnRow,
+        SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, SessionWeekdaySummary,
     },
     ApiError,
 };
@@ -37,7 +38,7 @@ use marketweft_core::{
     ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose, OptionAnalytics,
     OptionBook, OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery,
     PriceBook, PriceObservation, ProfileArea, ReportKind, ScenarioAllocation, ScenarioConfig,
-    ScreenComparisonLeg, ScreenCutoff, StampedDepthLevel, ThreeQuantiles,
+    ScreenComparisonLeg, ScreenCutoff, SessionReturnClose, StampedDepthLevel, ThreeQuantiles,
     TradeClassificationConfig, TradeTape, UniverseAction, FORMULA_VERSION, MAX_AMERICAN_STEPS,
     MAX_BARS, MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
 };
@@ -46,6 +47,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::ops::Range;
 
 const MAX_RESULTS: u64 = 1000;
+const MAX_WEEKDAY_SESSIONS: u64 = 10_000;
 const MAX_FX_CURRENCIES: usize = 26_usize.pow(3);
 
 #[derive(Serialize)]
@@ -66,6 +68,7 @@ pub(crate) enum ResearchPage {
     RecordedTradeMarkouts(RecordedTradeMarkoutsPage),
     DividendLedger(DividendLedgerPage),
     SessionRelativeVolume(SessionRelativeVolumePage),
+    SessionWeekdayReturns(SessionWeekdayReturnsPage),
     ListingDownsideRisk(ListingDownsideRiskPage),
     PortfolioAllocation(PortfolioAllocationResponse),
     PortfolioScenarios(PortfolioScenariosPage),
@@ -1265,6 +1268,85 @@ pub(crate) fn evaluate_session_volume(
                     baseline_sum_ticks: point.baseline_sum_ticks.to_string(),
                     average_ticks: point.average_ticks.map(|value| value.to_string()),
                     relative_ticks: point.relative_ticks.map(|value| value.to_string()),
+                })
+                .collect(),
+        },
+    );
+    Ok(())
+}
+
+pub(crate) fn session_weekday_returns(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_session_weekday_returns(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SessionWeekdayReturns(page))
+    })
+}
+
+pub(crate) fn evaluate_session_weekday_returns(
+    query: SessionWeekdayReturnsQuery,
+    emit: &mut dyn FnMut(SessionWeekdayReturnsPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, MAX_WEEKDAY_SESSIONS)?;
+    let known = parse_exact_utc(&query.known_at).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use a YYYY-MM-DDTHH:MM:SSZ session return observation cutoff.",
+        )
+    })?;
+    let sessions = parse_sessions(&query.calendar_csv).map_err(analytical_error)?;
+    let bars = parse_csv(&query.bars_csv).map_err(analytical_error)?;
+    let report =
+        marketweft_core::session_weekday_returns(&sessions, &bars, query.interval_seconds, known)
+            .map_err(analytical_error)?;
+    let weekdays: Vec<_> = report
+        .weekdays
+        .iter()
+        .enumerate()
+        .map(|(index, day)| SessionWeekdaySummary {
+            weekday: index as u32 + 1,
+            observed: day.observed,
+            unavailable: day.unavailable,
+            pending: day.pending,
+            positive: day.positive,
+            negative: day.negative,
+            unchanged: day.unchanged,
+            distribution: day.distribution.map(|value| SessionWeekdayDistribution {
+                minimum: value.minimum.to_string(),
+                lower_quartile: value.lower_quartile.to_string(),
+                median: value.median.to_string(),
+                upper_quartile: value.upper_quartile.to_string(),
+                maximum: value.maximum.to_string(),
+            }),
+        })
+        .collect();
+    let close = |value: SessionReturnClose| Close {
+        ticks: value.ticks.to_string(),
+        observed_at: value.at,
+    };
+    pages(
+        offset,
+        limit,
+        report.sessions.len(),
+        emit,
+        |offset, range, next_offset| SessionWeekdayReturnsPage {
+            known_at: query.known_at.clone(),
+            interval_seconds: query.interval_seconds,
+            total_rows: report.sessions.len() as u32,
+            offset,
+            next_offset,
+            weekdays: weekdays.clone(),
+            rows: report.sessions[range]
+                .iter()
+                .map(|row| SessionWeekdayReturnRow {
+                    trading_date: row.trading_date,
+                    closed_at: row.closed_at,
+                    weekday: u32::from(row.weekday),
+                    early_close: row.early_close,
+                    prior: row.prior.map(close),
+                    current: row.current.map(close),
+                    percent: row.percent.map(|value| value.to_string()),
                 })
                 .collect(),
         },

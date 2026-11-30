@@ -15,7 +15,7 @@ use crate::{
         RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery, RecordedTradePrintsPage,
         RecordedTradePrintsQuery, ReturnDistributionPage, ReturnDistributionQuery, ScreenPage,
         ScreenQuery, SectorHeatmapPage, SectorHeatmapQuery, SessionRelativeVolumePage,
-        SessionRelativeVolumeQuery,
+        SessionRelativeVolumeQuery, SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -103,6 +103,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                 )
                 .route_service(
                     "/marketweft.research.v1.Research/GetSessionRelativeVolume",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/GetSessionWeekdayReturns",
                     service.clone(),
                 )
                 .route_service(
@@ -333,6 +337,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<SessionRelativeVolumeQuery>,
     ) -> Result<GrpcResponse<SessionRelativeVolumePage>, Status> {
         unary(request, analytics::evaluate_session_volume).await
+    }
+
+    async fn get_session_weekday_returns(
+        &self,
+        request: GrpcRequest<SessionWeekdayReturnsQuery>,
+    ) -> Result<GrpcResponse<SessionWeekdayReturnsPage>, Status> {
+        unary(request, analytics::evaluate_session_weekday_returns).await
     }
 
     async fn get_listing_downside_risk(

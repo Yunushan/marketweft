@@ -170,6 +170,14 @@ The page includes `total_events`, `offset`, `next_offset`, and the ordered `even
 
 Connect to `/v1/dividends/ledger/stream` for the same page shape. Reconnect using the last accepted page's `next_offset` with the same reports and cutoff. The unary gRPC method `marketweft.research.v1.Research/GetDividendLedger` returns one matching page. The transports share screen authorization, admission and audit. [Protobuf schema](../apps/research-service/proto/research.proto) · [Read-only MCP](local-mcp-research.md#dividend-ledger)
 
+## Session returns by weekday
+
+Send `POST /v1/session-weekday-returns` with a screen-scoped bearer credential. Supply `calendar_csv`, `bars_csv`, `interval_seconds` and `known_at` as an exact UTC timestamp. The authorized calendar and raw OHLCV inputs are limited to 1 MiB and 8 MiB respectively. The default page holds 200 completed sessions and the maximum is 1,000.
+
+Connect to `/v1/session-weekday-returns/stream` and send the same request as a JSON message to receive successive pages. Use the same inputs and the returned `next_offset` to resume. The typed unary RPC is `marketweft.research.v1.Research/GetSessionWeekdayReturns` and uses `SessionWeekdayReturnsQuery`.
+
+Every page includes the seven ISO weekday summaries for the full cutoff. These counts include available, unavailable and pending sessions across the supplied calendar. An empty prefix preserves the weekday summaries and returns no session rows. A completed row records the local-date midnight as an epoch second, actual closing epoch second, ISO weekday, early-close flag, optional prior and current close evidence, and optional return. Prices and returns are exact decimal strings in millionths and millionths of a percentage point respectively. A missing value is null and a genuine zero return is `"0"`. [Calculation and replay fixture](historical-replay.md#session-returns-by-weekday)
+
 ## Session relative volume
 
 Use `POST /v1/session-relative-volume` with a screen-scoped bearer credential. Supply `calendar_csv`, `bars_csv`, `interval_seconds`, `lookback_sessions`, and `known_at` as an exact UTC timestamp. The optional `offset` and `limit` select a page. The default page holds 200 rows and the maximum is 1,000. An empty prefix returns an empty page with the requested settings.
