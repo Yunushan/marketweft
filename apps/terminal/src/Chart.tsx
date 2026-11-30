@@ -4,7 +4,7 @@ import { Icon } from './Icons'
 import { fixed, MAX_CHART_PRICE_TICKS, tickPrice } from './fixed-point'
 import { ChartAnnotations } from './ChartAnnotations'
 import type { AnnotationPicker } from './ChartAnnotations'
-import { EMPTY_ANNOTATIONS, bezierCurve, cyclicTimeLines, fibonacciExtensions, fibonacciFanLevels, fibonacciRetracements, fibonacciTimeZones, formatAnnotationAnchor, markerColumn, markerTimeWindow, sineLineCurve } from './chart-annotations'
+import { EMPTY_ANNOTATIONS, bezierCurve, cyclicTimeLines, fibonacciArcLevels, fibonacciExtensions, fibonacciFanLevels, fibonacciRetracements, fibonacciTimeZones, formatAnnotationAnchor, markerColumn, markerTimeWindow, sineLineCurve } from './chart-annotations'
 import type { ChartAnnotation, TimeColumn } from './chart-annotations'
 import { ICHIMOKU_DISPLACEMENT_BARS, isPriceStudy, studyOverlays, STUDIES } from './studies'
 import type { PanelLine, PanelStudy, StudyValue, StudyValues } from './studies'
@@ -254,7 +254,7 @@ function draw(
     fans: ReadonlyMap<string, readonly GannFanLevel[]>
     boxes: ReadonlyMap<string, readonly DrawingEndpoint[]>
     fibonacciChannels: ReadonlyMap<string, readonly FibonacciChannelLevel[]>
-    fibonacciCircles: ReadonlyMap<string, readonly FibonacciCircleLevel[]>
+    fibonacciRadial: ReadonlyMap<string, readonly FibonacciCircleLevel[]>
   },
   type: ChartType,
   equivolumeOffsets: readonly bigint[] | undefined,
@@ -1217,15 +1217,20 @@ function draw(
               0, 0, 2 * Math.PI)
             ctx.fill()
             ctx.stroke()
-          } else if (annotation.kind === 'fibonacci-circles') {
-            const levels = drawingLevels.fibonacciCircles.get(annotation.id)
+          } else if (annotation.kind === 'fibonacci-circles' || annotation.kind === 'fibonacci-arcs') {
+            const levels = drawingLevels.fibonacciRadial.get(annotation.id)
             const radius = Math.hypot(x2 - x1, y2 - level)
             if (!levels || radius === 0) continue
-            line(x1, level, x2, y2, '#679aab')
+            const circles = annotation.kind === 'fibonacci-circles'
+            const [cx, cy] = circles ? [x1, level] : [x2, y2]
+            const belowEnd = annotation.end.ticks > annotation.start.ticks
+            const fromAngle = !circles && !belowEnd ? Math.PI : 0
+            const toAngle = !circles && belowEnd ? Math.PI : 2 * Math.PI
+            line(x1, level, x2, y2, circles ? '#679aab' : '#7196c8')
             for (const { ratioThousandths } of levels) {
-              ctx.strokeStyle = ratioThousandths === 1000 ? '#86d2c9' : '#629db1'
+              ctx.strokeStyle = circles ? (ratioThousandths === 1000 ? '#86d2c9' : '#629db1') : '#86b4e9'
               ctx.beginPath()
-              ctx.arc(x1, level, radius * ratioThousandths / 1000, 0, 2 * Math.PI)
+              ctx.arc(cx, cy, radius * ratioThousandths / 1000, fromAngle, toAngle)
               ctx.stroke()
             }
           } else if (annotation.kind === 'arrow') {
@@ -1550,14 +1555,15 @@ export function Chart({
     const fans = new Map<string, GannFanLevel[]>()
     const boxes = new Map<string, DrawingEndpoint[]>()
     const fibonacciChannels = new Map<string, FibonacciChannelLevel[]>()
-    const fibonacciCircles = new Map<string, FibonacciCircleLevel[]>()
+    const fibonacciRadial = new Map<string, FibonacciCircleLevel[]>()
     if (drawingCore) for (const entry of annotations) {
       if (entry.kind === 'gann-fan') fans.set(entry.id, drawingCore.gannFanLevels(entry))
       if (entry.kind === 'gann-box') boxes.set(entry.id, drawingCore.gannBoxLevels(entry))
       if (entry.kind === 'fibonacci-channel') fibonacciChannels.set(entry.id, drawingCore.fibonacciChannelLevels(entry.points))
-      if (entry.kind === 'fibonacci-circles') fibonacciCircles.set(entry.id, drawingCore.fibonacciCircleLevels(entry))
+      if (entry.kind === 'fibonacci-circles') fibonacciRadial.set(entry.id, drawingCore.fibonacciCircleLevels(entry))
+      if (entry.kind === 'fibonacci-arcs') fibonacciRadial.set(entry.id, fibonacciArcLevels(drawingCore, entry))
     }
-    return { fans, boxes, fibonacciChannels, fibonacciCircles }
+    return { fans, boxes, fibonacciChannels, fibonacciRadial }
   }, [annotations, drawingCore])
   const needsTimeline = annotations.some(annotation => annotation.kind !== 'price' && annotation.kind !== 'price-range' && annotation.kind !== 'anchored-vwap' && annotation.kind !== 'anchored-twap' && annotation.kind !== 'regression-channel')
   const markerTimeline = useMemo(() => {

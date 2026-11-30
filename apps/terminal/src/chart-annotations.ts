@@ -20,6 +20,7 @@ export type ChartAnnotation = { id: string } & (
   { kind: 'fibonacci'; start: DrawingEndpoint; end: DrawingEndpoint } |
   { kind: 'fibonacci-fan'; start: DrawingEndpoint; end: DrawingEndpoint } |
   { kind: 'fibonacci-circles'; start: DrawingEndpoint; end: DrawingEndpoint } |
+  { kind: 'fibonacci-arcs'; start: DrawingEndpoint; end: DrawingEndpoint } |
   { kind: 'sine-line'; start: DrawingEndpoint; end: DrawingEndpoint } |
   { kind: 'gann-fan'; start: DrawingEndpoint; end: DrawingEndpoint } |
   { kind: 'gann-box'; start: DrawingEndpoint; end: DrawingEndpoint; divisions: number } |
@@ -61,6 +62,7 @@ export const ANNOTATION_NAMES = {
   fibonacci: 'Fibonacci retracement',
   'fibonacci-fan': 'Fibonacci fan',
   'fibonacci-circles': 'Fibonacci circles',
+  'fibonacci-arcs': 'Fibonacci arcs',
   'gann-fan': 'Gann fan',
   'gann-box': 'Gann box',
   'fibonacci-extension': 'Fibonacci price extension',
@@ -105,6 +107,7 @@ export function sameAnnotation(first: ChartAnnotation, second: ChartAnnotation):
     case 'fibonacci':
     case 'fibonacci-fan':
     case 'fibonacci-circles':
+    case 'fibonacci-arcs':
     case 'sine-line':
     case 'gann-fan':
     case 'arrow':
@@ -144,9 +147,13 @@ export function hasPointList(kind: AnnotationKind): kind is 'polyline' | ThreePo
     kind === 'fibonacci-extension' || kind === 'fibonacci-channel'
 }
 
+export function fibonacciArcLevels(core: Pick<MarketCore, 'fibonacciCircleLevels'>, { start, end }: TwoPointAnnotation) {
+  return core.fibonacciCircleLevels({ start: end, end: start }).filter(level => level.ratioThousandths <= 618)
+}
+
 export function hasTwoPoints(kind: AnnotationKind): kind is TwoPointAnnotation['kind'] {
   return kind === 'trend' || kind === 'rectangle' || kind === 'channel' || kind === 'fibonacci' ||
-    kind === 'fibonacci-fan' || kind === 'fibonacci-circles' || kind === 'gann-fan' || kind === 'gann-box' ||
+    kind === 'fibonacci-fan' || kind === 'fibonacci-circles' || kind === 'fibonacci-arcs' || kind === 'gann-fan' || kind === 'gann-box' ||
     kind === 'ellipse' || kind === 'arrow' || kind === 'risk-reward' || kind === 'sine-line'
 }
 
@@ -168,6 +175,8 @@ export function validateAnnotationGeometry(annotation: TwoPointAnnotation): void
     throw Error('A Fibonacci fan needs a later end time and two different prices.')
   if (kind === 'fibonacci-circles' && sameEndpoint(start, end))
     throw Error('Fibonacci circles need two different anchor points.')
+  if (kind === 'fibonacci-arcs' && (end.time <= start.time || start.ticks === end.ticks))
+    throw Error('Fibonacci arcs need a later ending extreme and two different prices.')
   if (kind === 'sine-line') {
     if (end.time <= start.time || start.ticks === end.ticks)
       throw Error('A sine line needs a later extremum and two different prices.')

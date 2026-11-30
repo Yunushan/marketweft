@@ -270,6 +270,12 @@ At the end time, the three rays cross the prices reached at 38.2%, 50%, and 61.8
 
 Edit either anchor from the drawing list. The same instrument's drawings project through each pane's timeframe and viewport. A version 53 backup preserves the exact anchors and restores earlier formats. [Backup format](workspace-backup.md).
 
+## Fibonacci arcs
+
+Choose **New Fibonacci arcs** under **Chart drawings**. Set an earlier starting extreme and a later ending extreme at different prices. The chart draws semicircles at 23.6%, 38.2%, 50% and 61.8% of the on-screen distance between the two anchors. Their centre is the ending extreme. A rising baseline draws the arcs below that centre, and a falling baseline draws them above it. Zooming changes the on-screen radii. [Fidelity’s Fibonacci arc ratios](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/fibonacci-arc).
+
+Open **Fibonacci arc levels** to see each baseline intersection as signed seconds from the centre and an exact price rounded to the nearest tick. A baseline from −5 at 14:00:00 UTC to 5 at 14:07:00 UTC has a 50% intersection 210 seconds before the centre at price zero. Both anchors remain editable and restore from workspace backup version 105. [Workspace backup](workspace-backup.md).
+
 ## Fibonacci circles
 
 Choose **New fibonacci circles**. Enter or pick a **Centre** and **Radius anchor** by UTC time and price. The anchors can share a time or a price, as long as they are distinct.

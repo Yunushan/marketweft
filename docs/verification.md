@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.329.0 · Fibonacci arcs
+
+- Offline Chromium verifies four exact signed baseline intersections through the shared Rust geometry, a zero-price intersection, both semicircle orientations, zoom, editable anchors and version 105 restoration.
+- The Fibonacci circles and Ichimoku Lagging Span flows also pass in the same build.
+
 ## 0.328.0 · Ichimoku Lagging Span
 
 - Rust, Wasm and TypeScript verify signed closes, observed prefixes and exact source and display positions across 26 observed bars spanning 42 UTC minutes.

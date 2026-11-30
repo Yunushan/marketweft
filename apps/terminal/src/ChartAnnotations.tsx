@@ -1,7 +1,7 @@
 import { fixed } from './fixed-point'
 import { useState } from 'react'
 import {
-  ANNOTATION_NAMES, bezierMidpoint, cyclicTimeLines, fibonacciExtensions, fibonacciFanLevels, fibonacciTimeZones, formatAnnotationAnchor, hasPointList, hasRange, hasTwoPoints, isBezier, parseAnnotationAnchor, rangeBounds, rangeCoordinate, sineLineLevels, validateAnnotationGeometry, validateBezier, validateNoteText, validatePolyline, validateThreePoints,
+  ANNOTATION_NAMES, bezierMidpoint, cyclicTimeLines, fibonacciArcLevels, fibonacciExtensions, fibonacciFanLevels, fibonacciTimeZones, formatAnnotationAnchor, hasPointList, hasRange, hasTwoPoints, isBezier, parseAnnotationAnchor, rangeBounds, rangeCoordinate, sineLineLevels, validateAnnotationGeometry, validateBezier, validateNoteText, validatePolyline, validateThreePoints,
 } from './chart-annotations'
 import type { AnnotationCoordinate, AnnotationKind, ChartAnnotation } from './chart-annotations'
 import type { DrawingEndpoint, MarketCore, RiskRewardMeasurement, RiskRewardSide } from './market-core'
@@ -144,6 +144,7 @@ function describeAnnotation(entry: ChartAnnotation): string {
     case 'fibonacci':
     case 'fibonacci-fan':
     case 'fibonacci-circles':
+    case 'fibonacci-arcs':
     case 'gann-fan':
     case 'arrow':
       return name + describePoint(entry.start) + ' to ' + describePoint(entry.end)
@@ -267,6 +268,7 @@ export function ChartAnnotations({
       kind === 'fibonacci-extension' ? ['Move start', 'Move end', 'Projection anchor'][point] :
       kind === 'fibonacci-channel' ? ['Baseline start', 'Baseline end', 'Width anchor'][point] :
       kind === 'fibonacci-circles' ? ['Centre', 'Radius anchor'][point] :
+      kind === 'fibonacci-arcs' ? ['Starting extreme', 'Ending extreme'][point] :
       kind === 'sine-line' ? ['Midline', 'First extremum'][point] :
       kind === 'quadratic-curve' ? ['Start', 'Control', 'End'][point] :
       kind === 'cubic-curve' ? ['Start', 'First control', 'Second control', 'End'][point] :
@@ -392,13 +394,14 @@ export function ChartAnnotations({
                     <span key={level.label}><small>{level.label}</small> {fixed(level.ticks, 6)}</span>)}
                 </div>
               </details>}
-              {entry.kind === 'fibonacci-circles' && <details className="research-details">
-                <summary>Fibonacci circle levels</summary>
+              {(entry.kind === 'fibonacci-circles' || entry.kind === 'fibonacci-arcs') && <details className="research-details">
+                <summary>{entry.kind === 'fibonacci-circles' ? 'Fibonacci circle levels' : 'Fibonacci arc levels'}</summary>
                 <div className="replay-results replay-table-scroll">
-                  <table aria-label="Fibonacci circle anchor projections">
+                  <table aria-label={entry.kind === 'fibonacci-circles' ? 'Fibonacci circle anchor projections' : 'Fibonacci arc baseline intersections'}>
                     <thead><tr><th scope="col">Ratio</th><th scope="col">Seconds from centre</th>
                       <th scope="col">Price along anchor direction</th></tr></thead>
-                    <tbody>{core.fibonacciCircleLevels(entry).map(({ ratioThousandths, elapsedSeconds, ticks }) =>
+                    <tbody>{(entry.kind === 'fibonacci-circles' ? core.fibonacciCircleLevels(entry) : fibonacciArcLevels(core, entry))
+                      .map(({ ratioThousandths, elapsedSeconds, ticks }) =>
                       <tr key={ratioThousandths}>
                         <th scope="row">{ratioThousandths / 1000}×</th>
                         <td>{elapsedSeconds}</td>

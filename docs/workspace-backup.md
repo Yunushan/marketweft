@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Fibonacci arcs use version 105. Each `fibonacci-arcs` entry stores the two signed price ticks and exact UTC seconds in `start` and `end`. The later and earlier extremes must differ in price.
+
 Ichimoku Lagging Span uses version 104. The configured pane stores `ichimoku_lagging` with `enabled`. The span displays closes 26 observed bars earlier.
 
 Ichimoku Cloud settings use version 103. Each configured pane stores `ichimoku_cloud` with `enabled`, `period`, `ichimokuBasePeriod` and `ichimokuLongPeriod`. The three windows count observed bars.

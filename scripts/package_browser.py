@@ -65,6 +65,8 @@ and Roofing. Use period four for the first three and three and five for
 Roofing to compare the exact signed results in the analysis CSV.
 Import bezier-drawings.csv to try the quadratic and cubic curves in Chart
 drawings. The chart workspace guide lists exact anchors and midpoint values.
+The same sample can be used for Fibonacci arcs. Set a starting price of -5
+at 14:00:00 UTC and an ending price of 5 at 14:07:00 UTC to check the signed intersections.
 Import candle-range-breakdown.csv and choose Candle range breakdown for exact
 lower wick, signed body, upper wick and total range values at each cutoff.
 Import ichimoku-midpoints.csv to compare the two Ichimoku lines. Use two
