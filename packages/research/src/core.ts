@@ -1390,6 +1390,13 @@ export type VortexValue = { positive: bigint; negative: bigint };
 export type ElderRayValue = { bull: bigint; bear: bigint };
 export type RelativeVigorValue = { vigor: bigint | null; signal: bigint | null };
 export type OpeningGap = { priorAt: number; priorClose: bigint; difference: bigint };
+export type GapAndBody = {
+  priorAt: number;
+  priorClose: bigint;
+  gap: bigint;
+  body: bigint;
+  total: bigint;
+};
 export type TrueRangePoint = { rangeTicks: bigint; prior: { at: number; close: bigint } | null };
 export type FloorPivotLevels = { priorCloseAt: number; pivot: bigint; supportOne: bigint; supportTwo: bigint;
   resistanceOne: bigint; resistanceTwo: bigint };
@@ -1472,6 +1479,7 @@ export interface MarketCore {
   closeChanges(intervalSeconds: number, bars: readonly Bar[]): (bigint | null)[];
   openingGaps(bars: readonly Bar[]): (OpeningGap | null)[];
   observedTrueRanges(bars: readonly Bar[]): TrueRangePoint[];
+  gapAndBody(bars: readonly Bar[]): (GapAndBody | null)[];
   candleRanges(bars: readonly Bar[]): CandleRange[];
   rebasedPercentChanges(anchorAt: number, bars: readonly Bar[]): (bigint | null)[];
   anchoredVwap(anchorAt: number, bars: readonly Bar[]): (AnchoredVwapPoint | null)[];
@@ -1701,6 +1709,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_close_changes(intervalSeconds: number): number;
   mw_opening_gaps(): number;
   mw_observed_true_ranges(): number;
+  mw_gap_and_body(): number;
   mw_candle_ranges(): number;
   mw_rebased_percent_changes(anchorAt: bigint): number;
   mw_observed_drawdown(): number;
@@ -3230,6 +3239,22 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         return {
           rangeTicks: data.getBigInt64(offset + 16, true),
           prior: at === MISSING ? null : { at: Number(at), close: data.getBigInt64(offset + 8, true) },
+        };
+      });
+    },
+    gapAndBody(bars) {
+      validateIndicatorHistory(1, bars.length);
+      putIndicatorBars(bars, 'Gap and body');
+      const data = output(api.mw_gap_and_body());
+      if (data.byteLength !== bars.length * 40) throw new Error('Invalid gap and body response size.');
+      return Array.from({ length: bars.length }, (_, index) => {
+        const offset = index * 40;
+        const prior = data.getBigInt64(offset, true);
+        if (prior === MISSING) return null;
+        return {
+          priorAt: Number(prior), priorClose: data.getBigInt64(offset + 8, true),
+          gap: data.getBigInt64(offset + 16, true), body: data.getBigInt64(offset + 24, true),
+          total: data.getBigInt64(offset + 32, true),
         };
       });
     },

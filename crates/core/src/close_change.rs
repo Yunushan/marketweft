@@ -34,6 +34,37 @@ pub struct OpeningGap {
 
 /// Compare each open with the preceding observed close, retaining its timestamp.
 pub fn opening_gaps(bars: &[Bar]) -> Result<Vec<Option<OpeningGap>>, String> {
+    with_preceding_bar(bars, |prior, bar| OpeningGap {
+        prior_at: prior.time,
+        prior_close: prior.close,
+        difference: bar.open - prior.close,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GapAndBody {
+    pub prior_at: i64,
+    pub prior_close: i64,
+    pub gap_ticks: i64,
+    pub body_ticks: i64,
+    pub total_ticks: i64,
+}
+
+/// Explain each observed close-to-close move as the opening gap and signed candle body.
+pub fn gap_and_body(bars: &[Bar]) -> Result<Vec<Option<GapAndBody>>, String> {
+    with_preceding_bar(bars, |prior, bar| GapAndBody {
+        prior_at: prior.time,
+        prior_close: prior.close,
+        gap_ticks: bar.open - prior.close,
+        body_ticks: bar.close - bar.open,
+        total_ticks: bar.close - prior.close,
+    })
+}
+
+fn with_preceding_bar<T>(
+    bars: &[Bar],
+    calculate: impl Fn(&Bar, &Bar) -> T,
+) -> Result<Vec<Option<T>>, String> {
     if bars.len() > MAX_BARS {
         return Err("Opening gaps support up to 100,000 bars.".into());
     }
@@ -42,11 +73,7 @@ pub fn opening_gaps(bars: &[Bar]) -> Result<Vec<Option<OpeningGap>>, String> {
     for (index, bar) in bars.iter().enumerate() {
         validate_ohlcv(bar, index)?;
         validate_bar_time(bar.time, previous.map(|prior| prior.time), index)?;
-        gaps.push(previous.map(|prior| OpeningGap {
-            prior_at: prior.time,
-            prior_close: prior.close,
-            difference: bar.open - prior.close,
-        }));
+        gaps.push(previous.map(|prior| calculate(prior, bar)));
         previous = Some(bar);
     }
     Ok(gaps)

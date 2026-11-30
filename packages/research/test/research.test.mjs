@@ -9,6 +9,17 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the public SDK keeps prior UTC evidence for opposing gap and body contributions', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-gap-and-body.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const rows = engine.gapAndBody(bars)
+  assert.equal(rows[0], null)
+  assert.deepEqual(rows[6], { priorAt: bars[5].time, priorClose: 2000000n, gap: 1000000n, body: -4000000n, total: -3000000n })
+  assert.deepEqual(rows[7], { priorAt: bars[6].time, priorClose: -1000000n, gap: 0n, body: 0n, total: 0n })
+  assert.deepEqual(engine.gapAndBody(bars.slice(0, 5)), rows.slice(0, 5))
+})
+
 test('the public SDK keeps timing and unrounded averaging for exact forecast errors', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-forecast-errors.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

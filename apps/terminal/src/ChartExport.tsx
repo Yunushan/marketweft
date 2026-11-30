@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { SeriesMetadata } from './catalog-schema'
 import { chartCsv } from './chart-export'
-import type { AnchoredTwapSeries, AnchoredVwapSeries, BarRange, CandleRangeSeries, CloseChangeSeries, CloseDistributionSeries, DrawdownSeries, ExportOverlay, OpeningGapSeries, RebasedReturnSeries, SwingSeries, TimeframeView, TimeUnderwaterSeries, TrueRangeSeries } from './chart-export'
+import type { AnchoredTwapSeries, AnchoredVwapSeries, BarRange, CandleRangeSeries, CloseChangeSeries, CloseDistributionSeries, DrawdownSeries, ExportOverlay, GapAndBodySeries, OpeningGapSeries, RebasedReturnSeries, SwingSeries, TimeframeView, TimeUnderwaterSeries, TrueRangeSeries } from './chart-export'
 import { downloadFile } from './download'
 import type { Asset } from './workspace'
 
-export function ChartExport({ asset, visible, metadata, overlays, timeframe, closeChanges, openingGaps, trueRanges, candleRanges, rebasedReturns, drawdowns, timeUnderwater, swings, closeDistributions, anchoredVwaps, anchoredTwaps }: {
+export function ChartExport({ asset, visible, metadata, overlays, timeframe, closeChanges, openingGaps, gapAndBody, trueRanges, candleRanges, rebasedReturns, drawdowns, timeUnderwater, swings, closeDistributions, anchoredVwaps, anchoredTwaps }: {
   asset: Asset
   visible: BarRange
   metadata?: SeriesMetadata
@@ -13,6 +13,7 @@ export function ChartExport({ asset, visible, metadata, overlays, timeframe, clo
   timeframe?: TimeframeView
   closeChanges?: CloseChangeSeries
   openingGaps?: OpeningGapSeries
+  gapAndBody?: GapAndBodySeries
   trueRanges?: TrueRangeSeries
   candleRanges?: CandleRangeSeries
   rebasedReturns?: RebasedReturnSeries
@@ -28,7 +29,7 @@ export function ChartExport({ asset, visible, metadata, overlays, timeframe, clo
   const [error, setError] = useState('')
   function download() {
     const interval = range === 'visible' ? visible : { start: 0, end: asset.bars.length }
-    const analysis = format === 'analysis' ? { overlays, timeframe, closeChanges, openingGaps, trueRanges, candleRanges, rebasedReturns, drawdowns, timeUnderwater, swings, closeDistributions, anchoredVwaps, anchoredTwaps } : undefined
+    const analysis = format === 'analysis' ? { overlays, timeframe, closeChanges, openingGaps, gapAndBody, trueRanges, candleRanges, rebasedReturns, drawdowns, timeUnderwater, swings, closeDistributions, anchoredVwaps, anchoredTwaps } : undefined
     const identity = (asset.venue + '-' + asset.symbol).replace(/[^A-Za-z0-9_.-]/g, '_')
     const intervalName = timeframe ? '-' + timeframe.targetSeconds + 's' : ''
     setError('')

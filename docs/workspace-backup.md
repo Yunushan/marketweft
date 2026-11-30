@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+A workspace with a Gap and body contributions pane uses version 101. The `chartTypes` entry stores `gap-and-body` for the selected pane.
+
 A workspace with saved forecast error studies uses version 100. Each configured pane can store `regression_residual`, `forecast_error` or `forecast_mae` with `enabled` and its own `period` from 2 to 100,000 observed closes.
 
 A workspace with a Candle range breakdown pane uses version 99. The `chartTypes` entry stores `candle-range-breakdown` for that pane.

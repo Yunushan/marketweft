@@ -123,7 +123,7 @@ pub use chart_movement::PriceMovement;
 pub use choppiness_and_smi::{
     choppiness_index, stochastic_momentum_index, StochasticMomentumValue,
 };
-pub use close_change::{close_changes, opening_gaps, OpeningGap};
+pub use close_change::{close_changes, gap_and_body, opening_gaps, GapAndBody, OpeningGap};
 pub use close_distribution::{observed_close_distributions, CloseDistribution};
 pub use close_swings::{confirmed_close_swings, ConfirmedSwing, SwingSide};
 pub use cross_section::{

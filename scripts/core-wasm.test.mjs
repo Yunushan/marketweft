@@ -98,6 +98,17 @@ test('recorded trade prints preserve inclusive observation order, reported sides
   assert.throws(() => core.recordedTradePrints('NASDAQ:MSFT', csv), /match the selected chart/);
 });
 
+test('gap and body preserve prior close evidence and reconcile signed prices', async () => {
+  const fixture = await readFile(new URL('../crates/core/tests/fixtures/synthetic-gap-and-body.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(fixture);
+  const values = core.gapAndBody(bars);
+  assert.equal(values[0], null);
+  assert.deepEqual(values[1], { priorAt: bars[0].time, priorClose: 1000000n, gap: 1000000n, body: -4000000n, total: -3000000n });
+  assert.deepEqual(values[3], { priorAt: bars[2].time, priorClose: 0n, gap: 0n, body: 0n, total: 0n });
+  assert.deepEqual(values[5], { priorAt: bars[4].time, priorClose: -1000000n, gap: -2000000n, body: 5000000n, total: 3000000n });
+  assert.deepEqual(core.gapAndBody(bars.slice(0, 7)), values.slice(0, 7));
+});
+
 test('Wasm decomposes signed candles using each observed bar independently', async () => {
   const fixture = await readFile(new URL('../crates/core/tests/fixtures/synthetic-candle-range-breakdown.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(fixture);

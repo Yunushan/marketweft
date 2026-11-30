@@ -4431,6 +4431,29 @@ pub extern "C" fn mw_observed_true_ranges() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_gap_and_body() -> u32 {
+    process(|input| {
+        let rows = crate::gap_and_body(&decode_bars(input)?)?;
+        let mut bytes = Vec::with_capacity(rows.len() * 40);
+        for row in rows {
+            let fields = row.map_or([i64::MIN, 0, 0, 0, 0], |point| {
+                [
+                    point.prior_at,
+                    point.prior_close,
+                    point.gap_ticks,
+                    point.body_ticks,
+                    point.total_ticks,
+                ]
+            });
+            for value in fields {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_candle_ranges() -> u32 {
     process(|input| {
         let rows = crate::candle_ranges(&decode_bars(input)?)?;

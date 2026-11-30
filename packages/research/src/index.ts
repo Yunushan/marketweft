@@ -3,7 +3,7 @@ import type { Bar, EquityConcentration, EquityTargetDrift, FormulaFunction, Form
 
 export type {
   AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, Bar, CandlePatternHit, CandleRange, CloseForecastErrors, CloseOrderStatistics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
-  DigitalCloseFilters, DividendEvent, DividendMovement,
+  DigitalCloseFilters, DividendEvent, DividendMovement, GapAndBody,
   CrossSectionActions, CrossSectionConfig, CrossSectionDividendPosting, CrossSectionReport,
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,
   FormulaFunction, FormulaResult, MacroRecord, MacroRelease, MonthlyClose, MonthlyReturn, NotionalBar, OptionAnalytics, OptionCashDividendReport, OptionReport, OptionSnapshot, OptionSource,
@@ -87,6 +87,7 @@ export interface MarketResearch {
   digitalCloseFilters: MarketCore['digitalCloseFilters']
   roofingFilter: MarketCore['roofingFilter']
   candleRanges: MarketCore['candleRanges']
+  gapAndBody: MarketCore['gapAndBody']
   rollingCloseForecastErrors: MarketCore['rollingCloseForecastErrors']
   fractalAdaptiveMovingAverage: MarketCore['fractalAdaptiveMovingAverage']
   easeOfMovement: MarketCore['easeOfMovement']
@@ -163,6 +164,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     digitalCloseFilters: core.digitalCloseFilters,
     roofingFilter: core.roofingFilter,
     candleRanges: core.candleRanges,
+    gapAndBody: core.gapAndBody,
     rollingCloseForecastErrors: core.rollingCloseForecastErrors,
     fractalAdaptiveMovingAverage: core.fractalAdaptiveMovingAverage,
     easeOfMovement: core.easeOfMovement,

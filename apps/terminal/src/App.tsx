@@ -98,6 +98,7 @@ const chartTypeLabels: Record<ChartType, string> = {
   'true-range': 'True Range histogram',
   'candle-range-breakdown': 'Candle range breakdown',
   'opening-gap': 'Opening gaps',
+  'gap-and-body': 'Gap and body contributions',
   'close-distribution': 'Close distribution',
   'high-low-band': 'High-low band',
   'rebased-percent': 'Rebased percent change',

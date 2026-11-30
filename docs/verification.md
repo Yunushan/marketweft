@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.318.0 · Gap and body contributions
+
+- Rust, Wasm and TypeScript verify each exact prior observation and reconcile signed contributions across cutoffs. Opposing components at both price bounds cancel to a genuine zero.
+- Offline Chromium verifies separated canvas segments, independent pane cutoffs, the missing previous bucket, exact research CSV on rewind and version 101 restoration.
+
 ## 0.317.0 · Upstream GLib for the desktop runtime
 
 - Locked Linux x64 and ARM64 dependency graphs each resolve one registry GLib 0.22.11 through Tauri 2.13. The supply-chain inventory contains 612 locked components. The advisory query checked 522 external Cargo and Python build versions and reported the optional Chrono maintenance notice.

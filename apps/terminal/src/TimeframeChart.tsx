@@ -8,12 +8,12 @@ import { DEFAULT_KAGI_TICKS, DEFAULT_POINT_FIGURE_TICKS, DEFAULT_RENKO_TICKS, DE
 import type { SwingSettings } from './catalog-schema'
 import { fixed, parsePriceSize, tickPrice } from './fixed-point'
 import type { KagiSegment, PointFigureBox, PriceMovement } from './market-core'
-import type { AnchoredTwapSeries, AnchoredVwapSeries, CandleRangeSeries, CloseChangeSeries, CloseDistributionSeries, DrawdownSeries, OpeningGapSeries, RebasedReturnSeries, SwingSeries, TimeframeView, TimeUnderwaterSeries, TrueRangeSeries } from './chart-export'
+import type { AnchoredTwapSeries, AnchoredVwapSeries, CandleRangeSeries, CloseChangeSeries, CloseDistributionSeries, DrawdownSeries, GapAndBodySeries, OpeningGapSeries, RebasedReturnSeries, SwingSeries, TimeframeView, TimeUnderwaterSeries, TrueRangeSeries } from './chart-export'
 import type { Bar, MarketCore } from './market-core'
 import { computeStudies, studyOverlays } from './studies'
 import type { StudySet } from './studies'
 
-type Props = Omit<ComponentProps<typeof Chart>, 'sma' | 'ema' | 'studies' | 'timeframe' | 'displayBars' | 'priceMovements' | 'kagiSegments' | 'pointFigureBoxes' | 'pointFigureSize' | 'closeChanges' | 'openingGaps' | 'trueRanges' | 'candleRanges' | 'bandSeconds' | 'rebasedReturns' | 'drawdowns' | 'timeUnderwater' | 'swings' | 'closeDistributions' | 'anchoredVwaps' | 'anchoredTwaps' | 'sourceObservationTimes' | 'regressionDrawings'> & {
+type Props = Omit<ComponentProps<typeof Chart>, 'sma' | 'ema' | 'studies' | 'timeframe' | 'displayBars' | 'priceMovements' | 'kagiSegments' | 'pointFigureBoxes' | 'pointFigureSize' | 'closeChanges' | 'openingGaps' | 'gapAndBody' | 'trueRanges' | 'candleRanges' | 'bandSeconds' | 'rebasedReturns' | 'drawdowns' | 'timeUnderwater' | 'swings' | 'closeDistributions' | 'anchoredVwaps' | 'anchoredTwaps' | 'sourceObservationTimes' | 'regressionDrawings'> & {
   core: MarketCore
   activeSma?: boolean
   activeEma?: boolean
@@ -229,6 +229,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
   const type = chart.type
   const [swingCutoff, setSwingCutoff] = useState<number>()
   const [gapCutoff, setGapCutoff] = useState<number>()
+  const [gapBodyCutoff, setGapBodyCutoff] = useState<number>()
   const [rangeCutoff, setRangeCutoff] = useState<number>()
   const [candleRangeCutoff, setCandleRangeCutoff] = useState<number>()
   const [underwaterCutoff, setUnderwaterCutoff] = useState<number>()
@@ -236,7 +237,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
   const waterfall = type === 'close-waterfall'
   const closeChangeChart = type === 'close-change' || waterfall
   const cutoff = type === 'confirmed-swings' ? swingCutoff : type === 'opening-gap' ? gapCutoff :
-    type === 'true-range' ? rangeCutoff : type === 'candle-range-breakdown' ? candleRangeCutoff :
+    type === 'gap-and-body' ? gapBodyCutoff : type === 'true-range' ? rangeCutoff : type === 'candle-range-breakdown' ? candleRangeCutoff :
       type === 'time-underwater' ? underwaterCutoff : waterfall ? waterfallCutoff : undefined
   const timeframe = useMemo(() => {
     if (!rolled || rolled.sourceBars !== asset.bars) return undefined
@@ -284,6 +285,18 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       return { series: { cutoff, values } }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not calculate opening gaps.' }
+    }
+  }, [core, type, display.bars, timeframe, cutoff])
+  const gapBody = useMemo<{ series?: GapAndBodySeries; error?: string }>(() => {
+    if (type !== 'gap-and-body') return {}
+    try {
+      const points = core.gapAndBody(display.bars)
+      const complete = timeframe?.buckets.map(bucket => bucket.observedBars === bucket.expectedBars)
+      const values = complete ? points.map((point, index) =>
+        complete[index] && complete[index - 1] ? point : null) : points
+      return { series: { cutoff, values } }
+    } catch (cause) {
+      return { error: cause instanceof Error ? cause.message : 'Could not calculate gap and body contributions.' }
     }
   }, [core, type, display.bars, timeframe, cutoff])
   const trueRange = useMemo<{ series?: TrueRangeSeries; error?: string }>(() => {
@@ -401,7 +414,8 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       return { error: cause instanceof Error ? cause.message : 'Could not calculate close distributions.' }
     }
   }, [core, type, display.bars, timeframe])
-  const drawingTools = type === 'close-change' || type === 'true-range' || type === 'candle-range-breakdown' || type === 'rebased-percent' ||
+  const drawingTools = type === 'close-change' || type === 'true-range' || type === 'candle-range-breakdown' ||
+    type === 'gap-and-body' || type === 'rebased-percent' ||
     type === 'drawdown' || type === 'time-underwater' ?
     undefined : chart.drawingTools
   const annotations = drawingTools?.annotations
@@ -582,6 +596,14 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
         {opening.error ? <p role="alert">{opening.error}</p> : !display.bars.length &&
           <p role="status">No observations are known at this cutoff.</p>}
       </>}
+      {type === 'gap-and-body' && <>
+        <ChartCutoff key={'gap-body:' + (cutoff ?? 'latest')} label="Gap and body history cutoff" cutoff={cutoff} apply={value => {
+          onTimestamp?.(null)
+          setGapBodyCutoff(value)
+        }} />
+        {gapBody.error ? <p role="alert">{gapBody.error}</p> : !display.bars.length &&
+          <p role="status">No observations are known at this cutoff.</p>}
+      </>}
       {type === 'true-range' && <>
         <ChartCutoff key={'range:' + (cutoff ?? 'latest')} label="True Range history cutoff" cutoff={cutoff} apply={value => {
           onTimestamp?.(null)
@@ -625,7 +647,8 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       </> : <Chart {...chart} key={`${timeframe?.revision ?? 'source'}:${priceChartKey}:${cutoff ?? 'latest'}`}
         asset={display} displayBars={displayBars} priceMovements={transformed?.priceMovements} kagiSegments={transformed?.kagiSegments}
         pointFigureBoxes={transformed?.pointFigureBoxes} pointFigureSize={sizeTicks / 1e6} baselineTicks={baselineTicks}
-        closeChanges={changes.series} openingGaps={opening.series} trueRanges={trueRange.series} candleRanges={candleRange.series}
+        closeChanges={changes.series} openingGaps={opening.series} gapAndBody={gapBody.series}
+        trueRanges={trueRange.series} candleRanges={candleRange.series}
         bandSeconds={type === 'high-low-band' ? changeInterval : undefined}
         rebasedReturns={rebased.series} drawdowns={drawdown.series} timeUnderwater={underwater.series} swings={swing.series}
         closeDistributions={closeDistributions.series}

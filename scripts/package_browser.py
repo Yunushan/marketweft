@@ -69,6 +69,8 @@ Import candle-range-breakdown.csv and choose Candle range breakdown for exact
 lower wick, signed body, upper wick and total range values at each cutoff.
 Import forecast-errors.csv and enable the three regression error studies with
 period three to compare separate warm-ups, signed errors and exact CSV.
+Import gap-and-body.csv and choose Gap and body contributions to compare the
+opening gap, signed candle body and exact prior-close evidence at each cutoff.
 Import rolling-regression.csv and enable Least Squares Moving Average with a
 three-bar period. The last fitted close is -3.5.
 Import true-range.csv and choose True Range histogram to inspect exact
@@ -385,6 +387,7 @@ def main():
     files["bezier-drawings.csv"] = (fixture / "synthetic-bezier-drawings.csv").read_bytes()
     files["candle-range-breakdown.csv"] = (fixture / "synthetic-candle-range-breakdown.csv").read_bytes()
     files["forecast-errors.csv"] = (fixture / "synthetic-forecast-errors.csv").read_bytes()
+    files["gap-and-body.csv"] = (fixture / "synthetic-gap-and-body.csv").read_bytes()
     files["time-underwater.csv"] = (fixture / "synthetic-time-underwater.csv").read_bytes()
     files["candle-pattern-sessions.csv"] = (fixture / "synthetic-candle-pattern-sessions.csv").read_bytes()
     for kind in ("underlying", "quotes"):

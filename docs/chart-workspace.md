@@ -66,6 +66,14 @@ Use **True Range history cutoff** to replay the source series through a UTC seco
 
 The analysis CSV includes the cutoff, prior timestamp, prior close and range in price units. Each pane saves its chart choice in backup version 88. Cutoffs stay in the current session.
 
+### Gap and body contributions
+
+Choose **Gap and body contributions** to break each close-to-close move into two signed parts. The first column segment runs from zero to the current open minus the preceding observed close. The second runs from that opening gap to the current close minus the preceding close. Its height represents the signed candle body, the current close minus open. A horizontal tick marks a zero contribution. The total can be zero when the two nonzero parts cancel.
+
+The first observation has no prior close. For the source series, the preceding observation may span a missing timestamp and its exact UTC time is shown. For a rolled timeframe, both the current and preceding displayed buckets must be complete. Each pane has its own UTC history cutoff. Source observations enter when their timestamp is at or before the cutoff, and rolled buckets enter at their close time.
+
+In the bundled example on June 2, 2025, the 14:07 UTC bar has an opening gap of 1 and a signed body of −4, for a close change of −3. The prior price is 2 at 14:06 UTC. At 14:09, the close change is 7. The analysis CSV includes `gap_body_known_through`, `gap_body_prior_time`, `gap_body_prior_close`, `gap_body_opening_gap`, `gap_body_signed_body`, and `gap_body_close_change`. Cutoff and prior UTC are epoch seconds. Workspace backup version 101 preserves the chart selection. [Synthetic contributions fixture](../crates/core/tests/fixtures/synthetic-gap-and-body.csv)
+
 ### Opening gaps
 
 Choose **Opening gaps** to connect each observed open with the preceding observed close. A green stem rises to an opening above that close. A red stem falls to an opening below it. A flat marker shows a genuine zero gap. The readout lists the exact open, preceding close, its UTC time, and the signed difference. A first observation without a prior close shows its open and an unavailable gap.
