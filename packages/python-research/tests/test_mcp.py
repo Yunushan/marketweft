@@ -74,7 +74,8 @@ class McpTest(unittest.TestCase):
                           mcp.PORTFOLIO_ALLOCATION_TOOL_NAME, mcp.NOTIONAL_BARS_TOOL_NAME,
                           mcp.LISTING_DOWNSIDE_RISK_TOOL_NAME, mcp.RECORDED_TRADE_PRINTS_TOOL_NAME,
                           mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
-                          mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME])
+                          mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
+                          mcp.RECORDED_PRICE_PROFILE_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
         self.assertIn("outputSchema", tools[0])
         pages = [message["result"]["structuredContent"] for message in replies[3:6]]
@@ -677,6 +678,55 @@ class McpTest(unittest.TestCase):
         self.assertEqual(replies["ambiguous"]["error"]["code"], -32602)
         self.assertEqual(replies["invalid"]["error"]["code"], -32602)
         self.assertEqual(replies["rewind"]["result"]["structuredContent"], pay)
+
+    def test_recorded_price_profile_matches_full_areas_on_resume_and_rewind(self):
+        trades = (ROOT / "crates/core/tests/fixtures/synthetic-footprint.csv").read_text(encoding="utf-8")
+        early, late = "1970-01-01T00:01:00Z", "1970-01-01T00:01:01Z"
+        arguments = {
+            "instrument": "NASDAQ:NVDA", "trades_csv": trades,
+            "from_at": "1969-12-31T23:59:59Z", "through_at": early, "known_at": late,
+            "bracket_seconds": 60, "price_width_ticks": 500_000, "value_area_basis_points": 7000, "limit": 2,
+        }
+
+        def request(request_id, **overrides):
+            return rpc("tools/call", request_id, {
+                "name": mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, "arguments": {**arguments, **overrides},
+            })
+
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", 1, INITIALIZE), rpc("notifications/initialized"), rpc("tools/list", 2),
+                       request(3, known_at=early), request(4), request(5, offset=2),
+                       request(6, known_at=arguments["from_at"]), request(7, price_width_ticks=True),
+                       request(8, trades_path="trades.csv"), request(9, known_at=early)),
+            timeout=15, capture_output=True, check=True,
+        )
+        self.assertEqual(result.stderr, b"")
+        replies = {message["id"]: message for message in map(json.loads, result.stdout.splitlines())}
+        tool = next(item for item in replies[2]["result"]["tools"] if item["name"] == mcp.RECORDED_PRICE_PROFILE_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+        self.assertEqual(tool["outputSchema"]["properties"]["volume"]["type"], ["object", "null"])
+        first, second, tail, empty = (replies[index]["result"]["structuredContent"] for index in range(3, 7))
+        self.assertEqual(first["levels"][0]["price_from"], "-500000")
+        self.assertEqual(first["levels"][0]["price_to"], "0")
+        self.assertEqual(first["levels"][1]["unknown"], "3000000")
+        self.assertEqual(first["volume"]["covered"], "5000000")
+        self.assertEqual(second["volume"]["covered"], "13000001")
+        self.assertEqual(second["volume"]["total"], "16600001")
+        self.assertEqual(first["time_opportunities"], second["time_opportunities"])
+        self.assertEqual(second["time_opportunities"]["total"], "4")
+        self.assertEqual(second["next_offset"], 2)
+        self.assertEqual(tail["volume"], second["volume"])
+        self.assertEqual(tail["time_opportunities"], second["time_opportunities"])
+        self.assertIsNone(tail["next_offset"])
+        self.assertEqual(empty["levels"], [])
+        self.assertIsNone(empty["volume"])
+        self.assertIsNone(empty["time_opportunities"])
+        self.assertEqual(replies[7]["error"]["code"], -32602)
+        self.assertEqual(replies[8]["error"]["code"], -32602)
+        self.assertEqual(replies[9]["result"]["structuredContent"], first)
+        self.assertEqual(json.loads(replies[9]["result"]["content"][0]["text"]), first)
 
     def test_recorded_trade_markout_pages_preserve_half_ticks_and_quote_provenance(self):
         fixtures = ROOT / "crates/core/tests/fixtures"

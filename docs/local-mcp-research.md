@@ -84,6 +84,12 @@ Call the read-only `recorded_trade_prints` tool with the canonical `instrument` 
 
 With the sample tape, the 13:59:57 UTC execution first appears at the 14:00:02 UTC observation cutoff. A query at 14:00:00 UTC returns the original two prints, including the signed first price and the unknown side of the second print. [Trade fixture](recorded-tick-bars.md#recorded-time-and-sales) · [Shared service fields](local-rest-research.md#recorded-trade-prints)
 
+## Recorded price profiles
+
+Call the read-only `recorded_price_profile` tool with `instrument`, `trades_csv`, UTC `from_at`, `through_at` and `known_at`, `bracket_seconds`, `price_width_ticks` and `value_area_basis_points`. Set `limit` from 1 to 1,000, with a default of 200. Reuse the same tape and cutoffs with `next_offset` to retrieve more price bins.
+
+The text and structured pages carry the same exact decimal strings as the service. Each page repeats both full-snapshot value areas. The fixture shows covered volume changing from `5000000` to `13000001` millionths across adjacent observation cutoffs while total opportunities stay at `4`. [Shared service fields](local-rest-research.md#recorded-price-profiles) · [Profile fixture](price-profiles.md#verify-the-example)
+
 ## Recorded trade markouts
 
 Call the read-only `recorded_trade_markouts` tool with `instrument`, `trades_csv`, `depth_csv`, exact UTC `from_at`, `through_at` and `known_at`, `horizon_seconds`, and `max_quote_age_seconds`. Set `limit` from 1 to 1,000, with a default of 200. Use the returned `next_offset` with the same inputs to continue.

@@ -124,6 +124,21 @@ pub(crate) async fn recorded_trade_prints(
     .await
 }
 
+pub(crate) async fn recorded_price_profile(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::recorded_price_profile,
+    )
+    .await
+}
+
 pub(crate) async fn recorded_trade_markouts(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,

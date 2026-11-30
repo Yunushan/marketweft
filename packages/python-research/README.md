@@ -246,3 +246,5 @@ The MCP server offers the same records as read-only pages with exact decimal str
 ## Recorded price profiles
 
 Call `ResearchEngine.recorded_price_profile` with the recorded trades, inclusive UTC execution and observation cutoffs, bracket seconds and decimal price width. The result includes its query, exact signed bins, volume by aggressor, observed bracket count and both value areas. Empty profiles return `None` for both areas. [Recorded price profile examples](../../docs/price-profiles.md#research-interfaces).
+
+The read-only MCP tool `recorded_price_profile` returns the same signed bins in pages and both full-snapshot value areas with every page. [MCP tool contract](../../docs/local-mcp-research.md#recorded-price-profiles).

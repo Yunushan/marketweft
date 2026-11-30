@@ -10,9 +10,10 @@ use crate::{
         MarketBreadthSeriesQuery, MonthlyReturnsPage, MonthlyReturnsQuery, OptionPage, OptionQuery,
         PortfolioAllocationQuery, PortfolioAllocationResponse, PortfolioFxPage, PortfolioFxQuery,
         PortfolioScenariosPage, PortfolioScenariosQuery, RankComparisonPage, RankComparisonQuery,
-        RecordedNotionalBarsPage, RecordedNotionalBarsQuery, RecordedTradeMarkoutsPage,
-        RecordedTradeMarkoutsQuery, RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenPage,
-        ScreenQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
+        RecordedNotionalBarsPage, RecordedNotionalBarsQuery, RecordedPriceProfilePage,
+        RecordedPriceProfileQuery, RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery,
+        RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenPage, ScreenQuery,
+        SessionRelativeVolumePage, SessionRelativeVolumeQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -72,6 +73,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                 )
                 .route_service(
                     "/marketweft.research.v1.Research/GetRecordedTradePrints",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/GetRecordedPriceProfile",
                     service.clone(),
                 )
                 .route_service(
@@ -265,6 +270,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<RecordedTradePrintsQuery>,
     ) -> Result<GrpcResponse<RecordedTradePrintsPage>, Status> {
         unary(request, analytics::evaluate_recorded_trade_prints).await
+    }
+
+    async fn get_recorded_price_profile(
+        &self,
+        request: GrpcRequest<RecordedPriceProfileQuery>,
+    ) -> Result<GrpcResponse<RecordedPriceProfilePage>, Status> {
+        unary(request, analytics::evaluate_recorded_price_profile).await
     }
 
     async fn get_recorded_trade_markouts(

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.332.0 · Recorded price profile transports
+
+- Linux x64 Rust integration tests verify screen scope, signed bins, the exact 20,000,000,000,000,000,000-tick volume, absent areas, pagination and parity across REST, WebSocket and gRPC.
+- The installed Python wheel passes 78 tests. The official MCP client checks read-only discovery, unchanged whole-snapshot areas on resumed pages, empty results and exact cutoff rewind.
+
 ## 0.331.0 · Recorded price profile SDKs
 
 - Rust compares the native executable output with the shared volume and opportunity rows at empty, early, late and rewound cutoffs. The TypeScript SDK, the Wasm fixture and offline Chromium reproduce the same signed bins and value areas.

@@ -15,10 +15,11 @@ use crate::{
         PortfolioScenarioPercentiles, PortfolioScenariosPage, PortfolioScenariosQuery,
         RankComparisonLeg, RankComparisonPage, RankComparisonQuery, RankComparisonRow,
         RecordedMarkoutLevel, RecordedMarkoutQuote, RecordedNotionalBar, RecordedNotionalBarsPage,
-        RecordedNotionalBarsQuery, RecordedTradeMarkoutRow, RecordedTradeMarkoutsPage,
-        RecordedTradeMarkoutsQuery, RecordedTradePrint, RecordedTradePrintsPage,
-        RecordedTradePrintsQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
-        SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
+        RecordedNotionalBarsQuery, RecordedPriceProfilePage, RecordedPriceProfileQuery,
+        RecordedProfileArea, RecordedProfileLevel, RecordedTradeMarkoutRow,
+        RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery, RecordedTradePrint,
+        RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenBreadth, ScreenPage, ScreenQuery,
+        ScreenRow, SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
     },
     ApiError,
 };
@@ -30,10 +31,10 @@ use marketweft_core::{
     EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount,
     FxBook, Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose,
     OptionAnalytics, OptionBook, OptionSide, PortfolioBook, PortfolioScenarioConfig,
-    PortfolioVarianceQuery, PriceBook, PriceObservation, ReportKind, ScenarioAllocation,
-    ScenarioConfig, ScreenComparisonLeg, ScreenCutoff, StampedDepthLevel, ThreeQuantiles,
-    TradeClassificationConfig, TradeTape, UniverseAction, FORMULA_VERSION, MAX_AMERICAN_STEPS,
-    MAX_BARS, MAX_MONTHLY_RETURN_YEARS,
+    PortfolioVarianceQuery, PriceBook, PriceObservation, ProfileArea, ReportKind,
+    ScenarioAllocation, ScenarioConfig, ScreenComparisonLeg, ScreenCutoff, StampedDepthLevel,
+    ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction, FORMULA_VERSION,
+    MAX_AMERICAN_STEPS, MAX_BARS, MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -53,6 +54,7 @@ pub(crate) enum ResearchPage {
     RankComparison(RankComparisonPage),
     RecordedNotionalBars(RecordedNotionalBarsPage),
     RecordedTradePrints(RecordedTradePrintsPage),
+    RecordedPriceProfile(RecordedPriceProfilePage),
     RecordedTradeMarkouts(RecordedTradeMarkoutsPage),
     DividendLedger(DividendLedgerPage),
     SessionRelativeVolume(SessionRelativeVolumePage),
@@ -813,6 +815,93 @@ pub(crate) fn evaluate_recorded_trade_prints(
         },
     );
     Ok(())
+}
+
+pub(crate) fn recorded_price_profile(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_recorded_price_profile(request(bytes)?, &mut |page| {
+        emit(ResearchPage::RecordedPriceProfile(page))
+    })
+}
+
+pub(crate) fn evaluate_recorded_price_profile(
+    query: RecordedPriceProfileQuery,
+    emit: &mut dyn FnMut(RecordedPriceProfilePage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, MAX_BARS as u64)?;
+    let (instrument, _) = recorded_history_settings(&query.instrument, None)?;
+    let [Some(from_at), Some(through_at), Some(known_at)] =
+        [&query.from_at, &query.through_at, &query.known_at].map(|time| parse_exact_utc(time))
+    else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use YYYY-MM-DDTHH:MM:SSZ price profile cutoffs.",
+        ));
+    };
+    let width = i64::try_from(query.price_width_ticks)
+        .map_err(|_| analytical_error("Price increment is outside the supported range.".into()))?;
+    let target = u16::try_from(query.value_area_basis_points).map_err(|_| {
+        analytical_error("Use a value-area target from 1 to 10,000 basis points.".into())
+    })?;
+    let tape =
+        TradeTape::parse_aggressors(&query.trades_csv, &instrument).map_err(analytical_error)?;
+    let profile = tape
+        .price_profile(
+            query.bracket_seconds,
+            width,
+            from_at,
+            through_at,
+            known_at,
+            target,
+        )
+        .map_err(analytical_error)?;
+    pages(
+        offset,
+        limit,
+        profile.levels.len(),
+        emit,
+        |offset, range, next_offset| RecordedPriceProfilePage {
+            instrument: query.instrument.clone(),
+            from_at: query.from_at.clone(),
+            through_at: query.through_at.clone(),
+            known_at: query.known_at.clone(),
+            bracket_seconds: query.bracket_seconds,
+            price_width_ticks: query.price_width_ticks,
+            value_area_basis_points: query.value_area_basis_points,
+            observed_brackets: profile.observed_brackets,
+            volume: profile.volume.map(profile_area),
+            time_opportunities: profile.time_opportunities.map(profile_area),
+            total_levels: profile.levels.len() as u32,
+            offset,
+            next_offset,
+            levels: profile.levels[range]
+                .iter()
+                .map(|row| RecordedProfileLevel {
+                    price_from: row.price_from.to_string(),
+                    price_to: row.price_to.to_string(),
+                    buy: row.volume.buy.to_string(),
+                    sell: row.volume.sell.to_string(),
+                    unknown: row.volume.unknown.to_string(),
+                    trades: row.volume.trades,
+                    opportunities: row.opportunities,
+                })
+                .collect(),
+        },
+    );
+    Ok(())
+}
+
+fn profile_area(area: ProfileArea) -> RecordedProfileArea {
+    RecordedProfileArea {
+        point_of_control_from: area.point_of_control_from.to_string(),
+        point_of_control_to: area.point_of_control_to.to_string(),
+        value_from: area.value_from.to_string(),
+        value_to: area.value_to.to_string(),
+        covered: area.covered.to_string(),
+        total: area.total.to_string(),
+    }
 }
 
 pub(crate) fn recorded_trade_markouts(

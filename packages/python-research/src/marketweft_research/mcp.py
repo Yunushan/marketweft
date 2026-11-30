@@ -20,7 +20,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.25.0"
+SERVER_VERSION = "0.26.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -39,6 +39,7 @@ PORTFOLIO_ALLOCATION_TOOL_NAME = "portfolio_allocation_as_of"
 NOTIONAL_BARS_TOOL_NAME = "recorded_notional_bars"
 LISTING_DOWNSIDE_RISK_TOOL_NAME = "listing_downside_risk_as_of"
 RECORDED_TRADE_PRINTS_TOOL_NAME = "recorded_trade_prints"
+RECORDED_PRICE_PROFILE_TOOL_NAME = "recorded_price_profile"
 RECORDED_TRADE_MARKOUTS_TOOL_NAME = "recorded_trade_markouts"
 DIVIDEND_LEDGER_TOOL_NAME = "dividend_ledger"
 SESSION_RELATIVE_VOLUME_TOOL_NAME = "session_relative_volume"
@@ -852,7 +853,41 @@ RECORDED_TRADE_PRINTS_TOOL = {
     "outputSchema": RECORDED_TRADE_PRINTS_OUTPUT,
 }
 
-_MARKOUT_TIMES = dict.fromkeys(("from_at", "through_at", "known_at"), _UTC_SCHEMA)
+_TRADE_WINDOW = dict.fromkeys(("from_at", "through_at", "known_at"), _UTC_SCHEMA)
+_PROFILE_SETTINGS = {
+    "bracket_seconds": {"type": "integer", "minimum": 1, "maximum": _U32_MAX},
+    "price_width_ticks": {"type": "integer", "minimum": 1, "maximum": _MAX_PRICE_TICKS},
+    "value_area_basis_points": {"type": "integer", "minimum": 1, "maximum": 10_000},
+}
+_PROFILE_INPUT_TEXT = ("instrument", "trades_csv", *_TRADE_WINDOW)
+_PROFILE_PRICE_FIELDS = ("price_from", "price_to")
+_PROFILE_AREA_FIELDS = ("point_of_control_from", "point_of_control_to", "value_from", "value_to", "covered", "total")
+_PROFILE_VOLUME_FIELDS = ("buy", "sell", "unknown")
+_PROFILE_AREA = _object_schema(dict.fromkeys(_PROFILE_AREA_FIELDS, _TICKS_SCHEMA), nullable=True)
+RECORDED_PRICE_PROFILE_INPUT = _object_schema({
+    "instrument": _NOTIONAL_INSTRUMENT,
+    "trades_csv": NOTIONAL_BARS_INPUT["properties"]["trades_csv"],
+    **_TRADE_WINDOW, **_PROFILE_SETTINGS,
+    "offset": _NOTIONAL_BAR_COUNT, "limit": INPUT_SCHEMA["properties"]["limit"],
+}, optional=("offset", "limit"))
+RECORDED_PRICE_PROFILE_OUTPUT = _object_schema({
+    "instrument": _NOTIONAL_INSTRUMENT, **_TRADE_WINDOW, **_PROFILE_SETTINGS,
+    "observed_brackets": _NOTIONAL_BAR_COUNT, "total_levels": _NOTIONAL_BAR_COUNT,
+    "offset": _NOTIONAL_BAR_COUNT, "next_offset": {**_NOTIONAL_BAR_COUNT, "type": ["integer", "null"]},
+    "volume": _PROFILE_AREA, "time_opportunities": _PROFILE_AREA,
+    "levels": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
+        **dict.fromkeys((*_PROFILE_PRICE_FIELDS, *_PROFILE_VOLUME_FIELDS), _TICKS_SCHEMA),
+        "trades": _NOTIONAL_BAR_COUNT, "opportunities": _NOTIONAL_BAR_COUNT,
+    })},
+})
+RECORDED_PRICE_PROFILE_TOOL = {
+    "name": RECORDED_PRICE_PROFILE_TOOL_NAME,
+    "description": "Read exact recorded volume and time-price opportunity bins at an inclusive observation cutoff. Both areas cover the entire snapshot on every page.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": RECORDED_PRICE_PROFILE_INPUT,
+    "outputSchema": RECORDED_PRICE_PROFILE_OUTPUT,
+}
+
 _MARKOUT_PARAMETERS = {
     "horizon_seconds": {"type": "integer", "minimum": 1, "maximum": 86_400},
     "max_quote_age_seconds": {"type": "integer", "minimum": 1, "maximum": _U32_MAX},
@@ -873,11 +908,11 @@ _MARKOUT_INPUT_TEXT = ("instrument", "trades_csv", "depth_csv", "from_at", "thro
 RECORDED_TRADE_MARKOUTS_INPUT = _object_schema({
     "instrument": _NOTIONAL_INSTRUMENT,
     **dict.fromkeys(("trades_csv", "depth_csv"), NOTIONAL_BARS_INPUT["properties"]["trades_csv"]),
-    **_MARKOUT_TIMES, **_MARKOUT_PARAMETERS,
+    **_TRADE_WINDOW, **_MARKOUT_PARAMETERS,
     "offset": _NOTIONAL_BAR_COUNT, "limit": INPUT_SCHEMA["properties"]["limit"],
 }, optional=("offset", "limit"))
 RECORDED_TRADE_MARKOUTS_OUTPUT = _object_schema({
-    "instrument": _NOTIONAL_INSTRUMENT, **_MARKOUT_TIMES, **_MARKOUT_PARAMETERS,
+    "instrument": _NOTIONAL_INSTRUMENT, **_TRADE_WINDOW, **_MARKOUT_PARAMETERS,
     "total_rows": _NOTIONAL_BAR_COUNT, "offset": _NOTIONAL_BAR_COUNT,
     "next_offset": {**_NOTIONAL_BAR_COUNT, "type": ["integer", "null"]},
     "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
@@ -1126,7 +1161,7 @@ class ResearchServer:
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
-                              BREADTH_SERIES_TOOL]}
+                              BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL]}
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments")
@@ -1160,6 +1195,8 @@ class ResearchServer:
                 return self._dividend_ledger(arguments)
             if name == SESSION_RELATIVE_VOLUME_TOOL_NAME:
                 return self._session_relative_volume(arguments)
+            if name == RECORDED_PRICE_PROFILE_TOOL_NAME:
+                return self._recorded_price_profile(arguments)
             if name == RECORDED_TRADE_MARKOUTS_TOOL_NAME:
                 return self._recorded_trade_markouts(arguments)
             if name == PORTFOLIO_SCENARIOS_TOOL_NAME:
@@ -1318,6 +1355,37 @@ class ResearchServer:
             "prints": [_fixed_fields(row, "sequence", "price_ticks", "size_ticks") for row in page],
         })
 
+    def _recorded_price_profile(self, arguments) -> dict:
+        schema = RECORDED_PRICE_PROFILE_INPUT
+        if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
+                or set(schema["required"]) - arguments.keys()):
+            raise RequestError(-32602, "Supply the documented recorded price profile arguments.")
+        fields = {name: arguments[name] for name in _PROFILE_INPUT_TEXT}
+        if not all(isinstance(value, str) and value for value in fields.values()):
+            raise RequestError(-32602, "Supply the instrument, trade CSV and UTC cutoffs as text.")
+        settings = {name: _integer(arguments, name, 0, bounds["minimum"], bounds["maximum"])
+                    for name, bounds in _PROFILE_SETTINGS.items()}
+        offset = _integer(arguments, "offset", 0, 0, 100_000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        whole, fractional = divmod(settings["price_width_ticks"], 1_000_000)
+        try:
+            report = self._engine.recorded_price_profile(
+                **fields, bracket_seconds=settings["bracket_seconds"], price_width=f"{whole}.{fractional:06d}",
+                value_area_basis_points=settings["value_area_basis_points"],
+            )
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        levels = report.levels[offset:offset + limit]
+        end = offset + len(levels)
+        return _structured({
+            "instrument": report.instrument, **{name: fields[name] for name in _TRADE_WINDOW}, **settings,
+            "observed_brackets": report.observed_brackets, "total_levels": len(report.levels),
+            "offset": offset, "next_offset": end if end < len(report.levels) else None,
+            "volume": _fixed_fields(report.volume, *_PROFILE_AREA_FIELDS),
+            "time_opportunities": _fixed_fields(report.time_opportunities, *_PROFILE_AREA_FIELDS),
+            "levels": [_fixed_fields(level, *_PROFILE_PRICE_FIELDS, *_PROFILE_VOLUME_FIELDS) for level in levels],
+        })
+
     def _recorded_trade_markouts(self, arguments) -> dict:
         schema = RECORDED_TRADE_MARKOUTS_INPUT
         if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
@@ -1345,7 +1413,7 @@ class ResearchServer:
             evidence["horizon_quote"] = _markout_quote_payload(row.horizon_quote)
             rows.append(evidence)
         return _structured({
-            "instrument": report.instrument, **{name: fields[name] for name in _MARKOUT_TIMES},
+            "instrument": report.instrument, **{name: fields[name] for name in _TRADE_WINDOW},
             "horizon_seconds": horizon, "max_quote_age_seconds": age,
             "total_rows": len(report.rows), "offset": offset,
             "next_offset": end if end < len(report.rows) else None,

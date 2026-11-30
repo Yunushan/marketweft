@@ -533,6 +533,11 @@ fn route_authority(
             "/v1/trades/prints/stream",
             get(websocket::recorded_trade_prints),
         )
+        .route("/v1/trades/price-profile", post(recorded_price_profile))
+        .route(
+            "/v1/trades/price-profile/stream",
+            get(websocket::recorded_price_profile),
+        )
         .route("/v1/trades/markouts", post(recorded_trade_markouts))
         .route(
             "/v1/trades/markouts/stream",
@@ -817,6 +822,19 @@ async fn recorded_trade_prints(
         request,
         Scope::Screen,
         analytics::recorded_trade_prints,
+    )
+    .await
+}
+
+async fn recorded_price_profile(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Screen,
+        analytics::recorded_price_profile,
     )
     .await
 }

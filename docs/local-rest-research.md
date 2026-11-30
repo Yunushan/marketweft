@@ -116,6 +116,14 @@ The page reports `instrument`, `known_at`, `total_prints`, `offset`, `next_offse
 
 Connect to `/v1/trades/prints/stream` to stream the same page shape. On reconnect, submit the same input and cutoff with `next_offset` from the last accepted page. The unary gRPC method `marketweft.research.v1.Research/GetRecordedTradePrints` returns one matching typed page. The three transports share authorization, admission and audit rules. [Protobuf schema](../apps/research-service/proto/research.proto) · [Read-only MCP](local-mcp-research.md#recorded-trade-prints)
 
+## Recorded price profiles
+
+Send `POST /v1/trades/price-profile` with a screen bearer credential. Supply the canonical `instrument`, the contents of `trades_csv`, and exact UTC `from_at`, `through_at` and `known_at`. Use positive whole `bracket_seconds` and `price_width_ticks` in millionths, and set `value_area_basis_points` from 1 to 10,000. The service accepts up to 100,000 trades or 8 MiB of trade CSV. The optional `offset` and `limit` default to zero and 200. The page limit is 1,000. [Recorded profile examples](price-profiles.md#research-interfaces)
+
+The result echoes the settings and returns `observed_brackets`, `total_levels`, `offset`, `next_offset` and ascending `levels`. Each bin includes its signed price bounds, volume by buy, sell and unknown side, trade count and opportunity count. Price bounds, volumes and area weights are decimal strings. Volume uses millionths and time-price weight uses whole opportunities. Each page carries the full snapshot's `volume` and `time_opportunities` areas, including the point of control, area bounds and covered and total weights. Empty profiles return both areas as `null` in JSON and absent in Protobuf.
+
+Connect to `/v1/trades/price-profile/stream` and send the same JSON for streamed pages. Resume with the original inputs and `next_offset` from the last received page. The typed unary method `marketweft.research.v1.Research/GetRecordedPriceProfile` returns one matching page. All three share screen authorization, admission and audit. [Protobuf schema](../apps/research-service/proto/research.proto) · [Read-only MCP](local-mcp-research.md#recorded-price-profiles)
+
 ## Recorded trade markouts
 
 Send `POST /v1/trades/markouts` with a screen bearer credential. Supply `instrument`, `trades_csv`, `depth_csv`, exact UTC `from_at`, `through_at` and `known_at`, plus positive whole-second `horizon_seconds` and `max_quote_age_seconds`. The horizon is at most 86,400 seconds. Each CSV is limited to 8 MiB within the service's 16 MiB encoded request limit. `offset` defaults to zero and `limit` to 200, with a maximum of 1,000 rows per page. [Trade, depth and cutoff examples](recorded-footprint.md#recorded-trade-markouts)
@@ -199,6 +207,7 @@ Use a Protobuf client over HTTP/2 at the printed service address. The default lo
 | `GetMacroCalendar` | `MARKETWEFT_FORMULA_TOKEN` |
 | `ScreenUniverse` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetMarketBreadthSeries` | `MARKETWEFT_SCREEN_TOKEN` |
+| `GetRecordedPriceProfile` | `MARKETWEFT_SCREEN_TOKEN` |
 | `CompareUniverseRanks` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetPortfolioScenarios` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetPortfolioFx` | `MARKETWEFT_SCREEN_TOKEN` |

@@ -71,3 +71,7 @@ console.log(profile.volume?.covered, profile.timeOpportunities?.total)
 ```
 
 Python preserves price ticks and weights as integers. TypeScript returns price ticks and weights as `bigint`. Both SDKs return empty level collections and absent areas when there are no eligible trades. Rewind the observation cutoff to `1970-01-01T00:01:00Z` to restore the original 5,000,000 covered volume and the same four total opportunities.
+
+## Local research service
+
+Scoped REST, WebSocket and gRPC queries and the read-only MCP tool return the same signed bins and both profile areas. Resume with the last `next_offset` and the original data and cutoffs. Both areas still describe the full snapshot. [REST, WebSocket and gRPC](local-rest-research.md#recorded-price-profiles) · [MCP](local-mcp-research.md#recorded-price-profiles)
