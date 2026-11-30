@@ -101,3 +101,47 @@ fn bounds_history_and_finite_endpoints_for_the_largest_sample() {
     history.push((MAX_BARS as i64, Some(1)));
     assert!(observed_normal_qq(&history).is_err());
 }
+#[test]
+fn native_protocol_and_executable_agree_at_inclusive_cutoffs() {
+    use marketweft_core::research::{normal_qq_request, MAX_NORMAL_QQ_REQUEST_BYTES};
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let history = include_str!("fixtures/synthetic-return-distribution.csv");
+    let request = |cutoff| format!("marketweft-normal-qq\t1\t{cutoff}\n{history}");
+    let early = request("2025-06-05T14:04:00Z");
+    let late = request("2025-06-05T14:12:00Z");
+    let early_output = normal_qq_request(early.as_bytes()).unwrap();
+    let late_output = normal_qq_request(late.as_bytes()).unwrap();
+    assert!(early_output.starts_with("marketweft-normal-qq\t1\t4\nQ\t1749132240\nH\t0\t1\n"));
+    assert!(late_output.starts_with(concat!(
+        "marketweft-normal-qq\t1\t8\nQ\t1749132720\nH\t2\t1\n",
+        "P\t-1385198\t-3921569\t1749132360\t102000000\t1749132540\t98000000\n",
+    )));
+    assert_eq!(normal_qq_request(early.as_bytes()).unwrap(), early_output);
+    assert_eq!(
+        normal_qq_request(request("1970-01-01T00:00:00Z").as_bytes()).unwrap(),
+        "marketweft-normal-qq\t1\t0\nQ\t0\nH\t0\t0\n"
+    );
+
+    let mut process = Command::new(env!("CARGO_BIN_EXE_marketweft-research"))
+        .arg("normal-qq")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    process
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(late.as_bytes())
+        .unwrap();
+    let response = process.wait_with_output().unwrap();
+    assert!(response.status.success());
+    assert_eq!(response.stdout, late_output.as_bytes());
+
+    assert!(normal_qq_request(request("2025-06-05").as_bytes()).is_err());
+    assert!(normal_qq_request(early.replacen("\t1\t", "\t2\t", 1).as_bytes()).is_err());
+    assert!(normal_qq_request(b"marketweft-normal-qq\t1\t1970-01-01T00:00:00Z").is_err());
+    assert!(normal_qq_request(&vec![b' '; MAX_NORMAL_QQ_REQUEST_BYTES + 1]).is_err());
+}

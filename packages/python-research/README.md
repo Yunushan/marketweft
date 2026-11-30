@@ -249,6 +249,10 @@ Use `ResearchEngine.replay_candle_patterns(calendar_csv, history_csv, interval_s
 
 The read-only MCP tool `scan_candle_patterns` pages the same completed-candle results and preserves the original match and context evidence. [Tool contract](../../docs/local-mcp-research.md#candlestick-scans)
 
+## Normal Q–Q
+
+Use `ResearchEngine.normal_qq(csv, known_through=...)` to reproduce the ranked positive-close returns at an inclusive UTC cutoff. The result includes unavailable and unchanged counts, quantiles in millionths of a standard deviation, signed returns in millionths of a percentage point and both exact source closes and timestamps. [Native and Python examples](../../docs/chart-workspace.md#native-and-python-normal-qq)
+
 ## Return distribution
 
 Call `ResearchEngine.return_distribution(history_csv, known_through=..., width_basis_points=100)` with the source OHLCV and an inclusive UTC cutoff. The result echoes the cutoff and width, includes exact signed bounds and timestamps for each occupied bin, and counts eligible, unavailable and unchanged pairs. [Native command and Python example](../../docs/chart-workspace.md#native-and-python-return-distribution).

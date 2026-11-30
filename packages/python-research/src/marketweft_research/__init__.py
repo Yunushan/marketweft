@@ -20,7 +20,7 @@ __all__ = [
     "FxAmount", "FxCurrencyValue", "FxRateEvidence", "FxTranslation",
     "ListingDownsideRiskPoint", "ListingDownsideRiskSnapshot",
     "MacroRecord", "MacroRelease",
-    "MonthlyClose", "MonthlyReturn",
+    "MonthlyClose", "MonthlyReturn", "NormalQq", "NormalQqPoint",
     "NotionalBar", "NotionalBarsSnapshot",
     "OptionChainAnalytics", "OptionChainQuote", "OptionChainSnapshot", "OptionUnderlyingQuote",
     "PortfolioAllocationListing", "PortfolioAllocationSample", "PortfolioAllocationSnapshot",
@@ -52,6 +52,7 @@ _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _BREADTH_SERIES_PROTOCOL = "marketweft-breadth-series"
 _MONTHLY_PROTOCOL = "marketweft-monthly-returns"
 _RETURN_DISTRIBUTION_PROTOCOL = "marketweft-return-distribution"
+_NORMAL_QQ_PROTOCOL = "marketweft-normal-qq"
 _CANDLE_PATTERN_PROTOCOL = "marketweft-candle-patterns"
 _MAX_CANDLE_PATTERN_HITS = 300_000
 _CANDLE_CONTEXT = {
@@ -153,6 +154,24 @@ class CandlePatternScan:
     interval_seconds: int
     known_at: int
     hits: tuple[CandlePatternHit, ...]
+
+
+@dataclass(frozen=True)
+class NormalQqPoint:
+    quantile: int
+    percent: int
+    prior_at: int
+    prior_close: int
+    at: int
+    close: int
+
+
+@dataclass(frozen=True)
+class NormalQq:
+    known_through: int
+    unavailable: int
+    unchanged: int
+    points: tuple[NormalQqPoint, ...]
 
 
 @dataclass(frozen=True)
@@ -1512,6 +1531,49 @@ def _candle_patterns(output: bytes, selection: str, interval: int, known: int) -
     return CandlePatternScan(selection, interval, known, tuple(hits))
 
 
+def _normal_qq(output: bytes, through: int) -> NormalQq:
+    count, lines = _response(output, _NORMAL_QQ_PROTOCOL)
+    size = _whole(count)
+    if not 0 <= size < 100_000 or len(lines) != size + 2:
+        raise ResearchError("Invalid Normal Q–Q point count.")
+    if lines[0].split("\t") != ["Q", str(through)]:
+        raise ResearchError("Normal Q–Q cutoff differs from the request.")
+    summary = lines[1].split("\t")
+    if len(summary) != 3 or summary[0] != "H":
+        raise ResearchError("Invalid Normal Q–Q summary.")
+    unavailable, unchanged = map(_whole, summary[1:])
+    if not 0 <= unchanged <= size or not 0 <= unavailable < 100_000 - size:
+        raise ResearchError("Invalid Normal Q–Q coverage.")
+
+    points: list[NormalQqPoint] = []
+    seen_times: set[int] = set()
+    maximum = (_MAX_PRICE_TICKS - 1) * 100_000_000
+    for line in lines[2:]:
+        fields = line.split("\t")
+        if len(fields) != 7 or fields[0] != "P":
+            raise ResearchError("Invalid Normal Q–Q point.")
+        quantile = _whole(fields[1])
+        percent = _i128(fields[2])
+        prior_at, prior_close, at, close = map(_whole, fields[3:])
+        if (not -5_000_000 <= quantile <= 5_000_000 or not -100_000_000 <= percent <= maximum
+                or not _MIN_UTC_SECOND <= prior_at < at <= through or at in seen_times
+                or not 0 < close <= _MAX_PRICE_TICKS or not 0 < prior_close <= _MAX_PRICE_TICKS
+                or (close - prior_close) * percent < 0 or (close == prior_close and percent != 0)):
+            raise ResearchError("Invalid Normal Q–Q price or UTC evidence.")
+        if points:
+            previous = points[-1]
+            order = close * previous.prior_close - previous.close * prior_close
+            if (quantile <= previous.quantile or percent < previous.percent or order < 0
+                    or (order == 0 and at <= previous.at)):
+                raise ResearchError("Normal Q–Q points are out of rank order.")
+        seen_times.add(at)
+        points.append(NormalQqPoint(quantile, percent, prior_at, prior_close, at, close))
+    if (sum(point.close == point.prior_close for point in points) != unchanged
+            or any(points[index].quantile != -points[-index - 1].quantile for index in range((size + 1) // 2))):
+        raise ResearchError("Normal Q–Q points do not reconcile.")
+    return NormalQq(through, unavailable, unchanged, tuple(points))
+
+
 def _return_distribution(output: bytes, through: int, width_basis_points: int) -> ReturnDistribution:
     count, lines = _response(output, _RETURN_DISTRIBUTION_PROTOCOL)
     size = _whole(count)
@@ -2100,6 +2162,20 @@ class ResearchEngine:
         ).encode("ascii")
         output = self._invoke(header + calendar + history, "candle-patterns")
         return _candle_patterns(output, selection, interval_seconds, known)
+
+    def normal_qq(self, csv: str, *, known_through: str) -> NormalQq:
+        """Rank adjacent positive-close returns through an inclusive UTC cutoff."""
+        if not isinstance(known_through, str) or not _UTC.fullmatch(known_through):
+            raise ValueError("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")
+        try:
+            through = _epoch_second(datetime.fromisoformat(known_through[:-1]))
+        except ValueError as exc:
+            raise ValueError("Use a valid UTC observation cutoff.") from exc
+        history = csv.encode("utf-8")
+        if len(history) > _MAX_CSV:
+            raise ValueError("CSV exceeds 8 MiB.")
+        header = f"{_NORMAL_QQ_PROTOCOL}\t1\t{known_through}\n".encode("ascii")
+        return _normal_qq(self._invoke(header + history, "normal-qq"), through)
 
     def return_distribution(
         self, csv: str, *, known_through: str, width_basis_points: int = 100,

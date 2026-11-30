@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.341.0 · Native and Python Normal Q–Q
+
+- The native command agrees with the Rust protocol and verifies exact cutoff echo, ranked source timestamps, empty results, invalid versions and request bounds.
+- The installed Python wheel verifies wide returns above signed 64-bit range, exact rewind and rejection of inconsistent native evidence.
+
 ## 0.340.0 · Normal Q–Q
 
 - Native Rust verifies the ranked source pairs, tie ordering before rounding, finite quantiles for 99,999 returns and unchanged results in the Return distribution chart.

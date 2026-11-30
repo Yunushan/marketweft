@@ -190,6 +190,21 @@ Import the bundled `return-distribution.csv`. Through 14:04 UTC the sample has f
 
 The table shows 12 ranks at a time while the plot keeps the whole observed sample in view. The CSV includes all ranks, their source prices and timestamps, coverage counts and the cutoff. A redistribution grant is required. Workspace backup version 109 records the chart selection.
 
+#### Native and Python normal QQ
+
+The local `marketweft-research normal-qq` command accepts a UTF-8 request with a tab-delimited header and up to 8 MiB of OHLCV CSV. Build it with `cargo build --locked --release -p marketweft-core --bin marketweft-research`, then run the bundled sample.
+
+```sh
+{
+  printf '%s\t%s\t%s\n' marketweft-normal-qq 1 2025-06-05T14:12:00Z
+  cat crates/core/tests/fixtures/synthetic-return-distribution.csv
+} | target/release/marketweft-research normal-qq
+```
+
+The versioned response header gives the number of ranked points. The `Q` row echoes the inclusive cutoff in Unix seconds. The `H` row gives unavailable and unchanged pair counts. Each ordered `P` row gives the signed quantile, signed return and both source timestamps and prices. Quantiles, percentages and close prices use millionths. An empty prefix returns only the header and summary rows.
+
+The installed Python SDK exposes the same report with `engine.normal_qq(csv, known_through="2025-06-05T14:12:00Z")`. The first point has `quantile=-1385198` and `percent=-3921569`. Its `prior_close` and `close` are 102000000 and 98000000. Rewind the cutoff to 14:04 UTC to reproduce the original four ranked points.
+
 ### Close distribution chart
 
 Choose **Close distribution** in either chart pane. MarketWeft divides the observed closes into groups of five from the beginning of the selected timeframe. The box spans the first and third quartiles, the center line marks the median, and the whiskers show the minimum and maximum. Each box appears at the last observation in its group. An incomplete aggregation bucket or an unobserved timestamp contributes no close. A trailing group appears once it has all five observations.

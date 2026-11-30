@@ -23,11 +23,11 @@ use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES}
 use crate::tick_bars::write_price_profile;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::{
-    observed_candle_patterns, observed_return_distribution, parse_csv, parse_dividends,
-    parse_universe, AggressorSide, AmericanValuation, AmericanValuationRequest, FinancialBook,
-    Formula, Instrument, ListingRiskQuery, OptionBook, PriceBook, ScreenComparisonRow,
-    ScreenCutoff, TradeClassificationConfig, TradeTape, FORMULA_VERSION, MAX_AMERICAN_STEPS,
-    MAX_INPUT_BYTES,
+    observed_candle_patterns, observed_normal_qq, observed_return_distribution, parse_csv,
+    parse_dividends, parse_universe, AggressorSide, AmericanValuation, AmericanValuationRequest,
+    FinancialBook, Formula, Instrument, ListingRiskQuery, OptionBook, PriceBook,
+    ScreenComparisonRow, ScreenCutoff, TradeClassificationConfig, TradeTape, FORMULA_VERSION,
+    MAX_AMERICAN_STEPS, MAX_INPUT_BYTES,
 };
 use std::fmt::Write;
 
@@ -45,6 +45,7 @@ pub const MAX_SCALAR_PLUGIN_SERIES_REQUEST_BYTES: usize =
     MAX_SCALAR_PLUGIN_REQUEST_BYTES + MAX_INPUT_BYTES;
 pub const MAX_MONTHLY_RETURNS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
 pub const MAX_RETURN_DISTRIBUTION_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
+pub const MAX_NORMAL_QQ_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
 pub const MAX_MACRO_CALENDAR_REQUEST_BYTES: usize = MAX_MACRO_CSV_BYTES + 128;
 pub const MAX_NOTIONAL_BARS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 160;
 pub const MAX_TRADE_PRINTS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
@@ -704,6 +705,48 @@ pub fn candle_pattern_request(bytes: &[u8]) -> Result<String, String> {
     Ok(result)
 }
 
+fn return_closes(csv: &str, known: i64) -> Result<Vec<(i64, Option<i64>)>, String> {
+    Ok(parse_csv(csv)?
+        .into_iter()
+        .take_while(|bar| bar.time <= known)
+        .map(|bar| (bar.time, Some(bar.close)))
+        .collect())
+}
+
+/// Rank observed adjacent-close returns against standard normal quantiles at a UTC cutoff.
+pub fn normal_qq_request(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > MAX_NORMAL_QQ_REQUEST_BYTES {
+        return Err("Normal Q–Q request exceeds its byte limit.".into());
+    }
+    let request = std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 Normal Q–Q request.")?;
+    let (header, csv) = request
+        .split_once('\n')
+        .ok_or("Missing Normal Q–Q request header.")?;
+    let mut fields = header.split('\t');
+    let (Some("marketweft-normal-qq"), Some("1"), Some(known), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return Err("Invalid Normal Q–Q request or protocol version.".into());
+    };
+    let known = exact_utc(known).ok_or("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")?;
+    let report = observed_normal_qq(&return_closes(csv, known)?)?;
+    let mut output = format!(
+        "marketweft-normal-qq\t{PROTOCOL_VERSION}\t{}\nQ\t{known}\nH\t{}\t{}\n",
+        report.points.len(),
+        report.unavailable,
+        report.unchanged,
+    );
+    for point in report.points {
+        writeln!(
+            output,
+            "P\t{}\t{}\t{}\t{}\t{}\t{}",
+            point.quantile, point.percent, point.prior_at, point.prior_close, point.at, point.close,
+        )
+        .unwrap();
+    }
+    Ok(output)
+}
+
 /// Group observed adjacent close returns through an inclusive UTC cutoff.
 pub fn return_distribution_request(bytes: &[u8]) -> Result<String, String> {
     if bytes.len() > MAX_RETURN_DISTRIBUTION_REQUEST_BYTES {
@@ -722,13 +765,7 @@ pub fn return_distribution_request(bytes: &[u8]) -> Result<String, String> {
     let width = width
         .parse::<u32>()
         .map_err(|_| "Use a whole bin width in basis points.")?;
-    let bars = parse_csv(csv)?;
-    let closes: Vec<_> = bars
-        .iter()
-        .take_while(|bar| bar.time <= known)
-        .map(|bar| (bar.time, Some(bar.close)))
-        .collect();
-    let report = observed_return_distribution(width, &closes)?;
+    let report = observed_return_distribution(width, &return_closes(csv, known)?)?;
     let mut result = format!(
         "marketweft-return-distribution\t{PROTOCOL_VERSION}\t{}\nQ\t{known}\t{width}\nH\t{}\t{}\t{}\n",
         report.bins.len(), report.pairs, report.unavailable, report.unchanged,
