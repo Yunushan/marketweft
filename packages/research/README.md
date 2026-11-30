@@ -139,6 +139,10 @@ Call `engine.observedReturnEcdf(observations)` with ascending UTC close observat
 
 Use `engine.observedReturnLag(lag, observations)` with a whole lag from 1 to 32 and ascending UTC close observations. The result counts unavailable windows and returns the paired earlier and later returns in ending UTC order. Each value has a signed bigint percentage in millionths of a percentage point and both exact source timestamps and close prices. Use an inclusive input prefix to reproduce the earlier chart. [Chart and sample](../../docs/chart-workspace.md#return-lag-scatter-chart)
 
+## Drawdown episodes
+
+Call `engine.observedDrawdownEpisodes(observations)` with ascending UTC close observations. Use the inclusive UTC prefix for the historical cutoff. The result gives unavailable closes and ordered recovered, open or interrupted episodes. Each episode carries its signed depth in bigint millionths of a percentage point, elapsed UTC seconds and exact peak, trough and end close prices and timestamps. [Chart and example](../../docs/chart-workspace.md#drawdown-episodes-chart)
+
 ## Return lag correlation
 
 Call `engine.observedReturnLagCorrelation(maxLag, observations)` with a whole maximum lag from 1 to 32 and ascending UTC close observations. The result contains one row for each lag, with the signed coefficient in millionths, eligible and unavailable pair counts and nullable first and last later close times. A missing coefficient is `null`. Slice the observations at the inclusive cutoff to recover an earlier curve. [Chart and sample](../../docs/chart-workspace.md#return-lag-correlation-chart)

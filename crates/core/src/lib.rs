@@ -29,6 +29,7 @@ mod directional;
 mod displaced_price_and_mass;
 mod dividend;
 mod donchian;
+mod drawdown_episodes;
 mod drawing;
 mod financial_wire;
 mod floor_pivots;
@@ -165,6 +166,9 @@ pub use dividend::{
 pub use donchian::{
     donchian_channels, ichimoku_lagging_span, ichimoku_leading_spans, ichimoku_midpoints,
     IchimokuLaggingPoint, IchimokuLeadingSpans, IchimokuMidpoints,
+};
+pub use drawdown_episodes::{
+    observed_drawdown_episodes, DrawdownClose, DrawdownEpisode, DrawdownEpisodes, DrawdownStatus,
 };
 pub use drawing::{
     fibonacci_channel_levels, fibonacci_circle_levels, gann_box_levels, gann_fan_levels,

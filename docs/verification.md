@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.345.0 · Drawdown episodes
+
+- Native Rust verifies the most recent equal peak, earliest tied trough, exact elapsed time, equal and exceeded recovery, negative and missing closes, and a zero-close full drawdown.
+- Wasm, TypeScript and Chromium reproduce the historical episode states. Chromium checks exact CSV, bucket gaps, status geometry, redistribution and offline backup restore.
+
 ## 0.344.0 · Return lag correlation
 
 - Native Rust verifies the paired sample at each lag, signed coefficients, genuine zero, unavailable results, first and last source UTC and 100,000 closes. Existing rolling listing-risk tests verify the shared moments remain consistent.

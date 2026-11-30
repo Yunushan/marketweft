@@ -35,7 +35,7 @@ export type Preferences = {
 }
 
 export type ChartPane = 'primary' | 'comparison'
-export type ChartType = 'candles' | 'hollow-candles' | 'volume-candles' | 'equivolume' | 'volume-price-scatter' | 'line' | 'area' | 'step-line' | 'baseline' | 'close-change' | 'close-waterfall' | 'true-range' | 'candle-range-breakdown' | 'opening-gap' | 'gap-and-body' | 'close-distribution' | 'return-distribution' | 'return-ecdf' | 'return-lag' | 'return-lag-correlation' | 'normal-qq' | 'high-low-band' | 'rebased-percent' | 'drawdown' | 'time-underwater' | 'confirmed-swings' | 'ohlc' | 'heikin-ashi' | 'renko' | 'three-line-break' | 'kagi' | 'point-and-figure'
+export type ChartType = 'candles' | 'hollow-candles' | 'volume-candles' | 'equivolume' | 'volume-price-scatter' | 'line' | 'area' | 'step-line' | 'baseline' | 'close-change' | 'close-waterfall' | 'true-range' | 'candle-range-breakdown' | 'opening-gap' | 'gap-and-body' | 'close-distribution' | 'return-distribution' | 'return-ecdf' | 'return-lag' | 'return-lag-correlation' | 'normal-qq' | 'high-low-band' | 'rebased-percent' | 'drawdown' | 'drawdown-episodes' | 'time-underwater' | 'confirmed-swings' | 'ohlc' | 'heikin-ashi' | 'renko' | 'three-line-break' | 'kagi' | 'point-and-figure'
 const MAX_CHART_INTERVAL_SECONDS = 0xffff_ffff
 export const DEFAULT_RENKO_TICKS = 1_000_000
 export const DEFAULT_KAGI_TICKS = 1_000_000
@@ -372,7 +372,7 @@ export function preferences(core: MarketCore, value: unknown, ids: Set<string>):
       throw Error('Invalid workspace chart types.')
     const entries = Object.entries(settings)
     if (!entries.length || entries.some(([pane, type]) =>
-      (pane !== 'primary' && pane !== 'comparison') || (type !== 'hollow-candles' && type !== 'volume-candles' && type !== 'equivolume' && type !== 'volume-price-scatter' && type !== 'line' && type !== 'area' && type !== 'step-line' && type !== 'baseline' && type !== 'close-change' && type !== 'close-waterfall' && type !== 'true-range' && type !== 'candle-range-breakdown' && type !== 'opening-gap' && type !== 'gap-and-body' && type !== 'close-distribution' && type !== 'return-distribution' && type !== 'return-ecdf' && type !== 'return-lag' && type !== 'return-lag-correlation' && type !== 'normal-qq' && type !== 'high-low-band' && type !== 'rebased-percent' && type !== 'drawdown' && type !== 'time-underwater' && type !== 'confirmed-swings' && type !== 'ohlc' && type !== 'heikin-ashi' && type !== 'renko' &&
+      (pane !== 'primary' && pane !== 'comparison') || (type !== 'hollow-candles' && type !== 'volume-candles' && type !== 'equivolume' && type !== 'volume-price-scatter' && type !== 'line' && type !== 'area' && type !== 'step-line' && type !== 'baseline' && type !== 'close-change' && type !== 'close-waterfall' && type !== 'true-range' && type !== 'candle-range-breakdown' && type !== 'opening-gap' && type !== 'gap-and-body' && type !== 'close-distribution' && type !== 'return-distribution' && type !== 'return-ecdf' && type !== 'return-lag' && type !== 'return-lag-correlation' && type !== 'normal-qq' && type !== 'high-low-band' && type !== 'rebased-percent' && type !== 'drawdown' && type !== 'drawdown-episodes' && type !== 'time-underwater' && type !== 'confirmed-swings' && type !== 'ohlc' && type !== 'heikin-ashi' && type !== 'renko' &&
         type !== 'three-line-break' && type !== 'kagi' && type !== 'point-and-figure'))) {
       throw Error('Unknown pane or chart type in the workspace.')
     }

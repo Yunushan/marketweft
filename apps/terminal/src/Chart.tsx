@@ -102,6 +102,7 @@ const chartNames: Record<ChartType, string> = {
   'high-low-band': 'high-low band',
   'rebased-percent': 'rebased percent change',
   drawdown: 'peak-to-trough drawdown',
+  'drawdown-episodes': 'drawdown episodes',
   'time-underwater': 'Time Underwater',
   'confirmed-swings': 'confirmed close swing',
   'close-distribution': 'close distribution',

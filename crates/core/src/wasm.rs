@@ -4723,6 +4723,30 @@ pub extern "C" fn mw_observed_normal_qq() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_observed_drawdown_episodes() -> u32 {
+    process(|input| {
+        let result = crate::observed_drawdown_episodes(&return_observations(input)?)?;
+        let mut bytes = Vec::with_capacity(4 + result.episodes.len() * 68);
+        bytes.extend_from_slice(&result.unavailable.to_le_bytes());
+        for episode in result.episodes {
+            let kind: u32 = match episode.status {
+                crate::DrawdownStatus::Recovered => 1,
+                crate::DrawdownStatus::Open => 2,
+                crate::DrawdownStatus::Interrupted => 3,
+            };
+            bytes.extend_from_slice(&kind.to_le_bytes());
+            bytes.extend_from_slice(&episode.duration_seconds.to_le_bytes());
+            bytes.extend_from_slice(&episode.depth.to_le_bytes());
+            for point in [episode.peak, episode.trough, episode.end] {
+                bytes.extend_from_slice(&point.at.to_le_bytes());
+                bytes.extend_from_slice(&point.ticks.to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_observed_return_lag_correlation(max_lag: usize) -> u32 {
     process(|input| {
         let report = crate::observed_return_lag_correlation(max_lag, &return_observations(input)?)?;

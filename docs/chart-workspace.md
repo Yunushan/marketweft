@@ -126,6 +126,16 @@ Negative closes and incomplete timeframe buckets leave a gap and preserve the pr
 
 The readout and analysis CSV include the observed peak's UTC timestamp and exact close. A visible-only analysis export keeps that peak evidence when the peak is outside the export range. The OHLCV reimport format retains its original fields. Version 44 backups preserve the selected chart types.
 
+### Drawdown episodes chart
+
+Choose **Drawdown episodes** to compare observed peak-to-trough depth and elapsed UTC seconds from the peak. A positive peak starts the reference. The last close at an equal high anchors a new episode. The first lowest close marks the trough. The first subsequent close at or above the peak records the recovery. [Drawdown depth and duration](https://cdar.berkeley.edu/sites/default/files/2015-04.pdf)
+
+An open episode uses the latest eligible close at the cutoff. A missing or negative close interrupts the active episode at its last eligible observation and resets the reference for future episodes. A zero close following a positive peak is a full drawdown. Fixed and session rollups use completed bucket closes, with an incomplete returned bucket recorded as missing.
+
+Import the bundled `drawdown-episodes.csv`. At 14:05 UTC the first episode is open at −8% and 240 seconds. The 14:06 UTC equal high recovers it after 300 seconds. By 14:14 UTC there are two recovered episodes, one open episode and one interruption. The interrupted episode reaches −100% at the recorded zero close and ends at that same observation.
+
+The evidence table gives the exact peak, trough and end prices and timestamps. Select the end to highlight the episode and move the cursor on a linked pane. A redistribution grant enables the full CSV with status, exact UTC duration, prices and unavailable counts. Backup version 113 records the chart selection.
+
 ### Time Underwater
 
 Choose **Time Underwater** to plot whole UTC seconds since the most recent observation at the running high close. The first observed close is the initial peak. A higher close or a recovery to the same peak resets the clock to zero. Signed closes participate in the calculation, and elapsed time includes unobserved intervals.

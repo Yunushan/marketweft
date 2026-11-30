@@ -9,6 +9,7 @@ import { NormalQqChart } from './NormalQqChart'
 import { ReturnEcdfChart } from './ReturnEcdfChart'
 import { ReturnLagChart } from './ReturnLagChart'
 import { ReturnLagCorrelationChart } from './ReturnLagCorrelationChart'
+import { DrawdownEpisodesChart } from './DrawdownEpisodesChart'
 import { DEFAULT_KAGI_TICKS, DEFAULT_POINT_FIGURE_TICKS, DEFAULT_RENKO_TICKS, DEFAULT_SWING_SETTINGS, MAX_CHART_PRICE_TICKS, validChartIntervalSeconds, validSwingSide } from './catalog-schema'
 import type { SwingSettings } from './catalog-schema'
 import { fixed, parsePriceSize, tickPrice } from './fixed-point'
@@ -244,6 +245,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
   const [ecdfCutoff, setEcdfCutoff] = useState<number>()
   const [lagCutoff, setLagCutoff] = useState<number>()
   const [lagCorrelationCutoff, setLagCorrelationCutoff] = useState<number>()
+  const [episodeCutoff, setEpisodeCutoff] = useState<number>()
   const waterfall = type === 'close-waterfall'
   const closeChangeChart = type === 'close-change' || waterfall
   const cutoff = type === 'confirmed-swings' ? swingCutoff : type === 'opening-gap' ? gapCutoff :
@@ -251,7 +253,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       type === 'time-underwater' ? underwaterCutoff : type === 'return-distribution' ? returnCutoff :
         type === 'normal-qq' ? qqCutoff : type === 'return-ecdf' ? ecdfCutoff :
           type === 'return-lag' ? lagCutoff : type === 'return-lag-correlation' ? lagCorrelationCutoff :
-            waterfall ? waterfallCutoff : undefined
+            type === 'drawdown-episodes' ? episodeCutoff : waterfall ? waterfallCutoff : undefined
   const timeframe = useMemo(() => {
     if (!rolled || rolled.sourceBars !== asset.bars) return undefined
     if (cutoff === undefined) return rolled
@@ -643,7 +645,18 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
         {underwater.error ? <p role="alert">{underwater.error}</p> : !display.bars.length &&
           <p role="status">No observations are known at this cutoff.</p>}
       </>}
-      {type === 'return-lag-correlation' ? <>
+      {type === 'drawdown-episodes' ? <>
+        <ChartCutoff key={'drawdown-episodes:' + (cutoff ?? 'latest')} label="Drawdown episode history cutoff"
+          cutoff={cutoff} apply={value => {
+            onTimestamp?.(null)
+            setEpisodeCutoff(value)
+          }} />
+        <DrawdownEpisodesChart asset={display} core={core} timeframe={timeframe} cutoff={cutoff}
+          exportOptions={chart.exportOptions} linkedTimestamp={chart.linkedTimestamp} onTimestamp={onTimestamp} />
+        {chart.exportOptions && display.bars.length > 0 &&
+          <ChartExport asset={display} visible={{ start: 0, end: display.bars.length }}
+            metadata={chart.exportOptions.metadata} timeframe={timeframe} overlays={studyOverlays(studies)} />}
+      </> : type === 'return-lag-correlation' ? <>
         <ChartCutoff key={'return-lag-correlation:' + (cutoff ?? 'latest')} label="Return lag correlation history cutoff"
           cutoff={cutoff} apply={value => {
             onTimestamp?.(null)

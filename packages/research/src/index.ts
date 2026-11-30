@@ -15,7 +15,7 @@ export type {
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
-  LagReturn, NormalQq, NormalQqPoint, RegressionChannel, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint,
+  DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, RegressionChannel, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint,
   TimeUnderwaterPoint,
 } from './core.js'
 
@@ -86,6 +86,7 @@ export interface MarketResearch {
   rollingCloseStandardDeviation: MarketCore['rollingCloseStandardDeviation']
   rollingCloseOrderStatistics: MarketCore['rollingCloseOrderStatistics']
   ulcerIndex: MarketCore['ulcerIndex']
+  observedDrawdownEpisodes: MarketCore['observedDrawdownEpisodes']
   observedReturnLagCorrelation: MarketCore['observedReturnLagCorrelation']
   observedReturnLag: MarketCore['observedReturnLag']
   observedReturnEcdf: MarketCore['observedReturnEcdf']
@@ -180,6 +181,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     observedReturnEcdf: core.observedReturnEcdf,
     observedReturnLag: core.observedReturnLag,
     observedReturnLagCorrelation: core.observedReturnLagCorrelation,
+    observedDrawdownEpisodes: core.observedDrawdownEpisodes,
     observedReturnDistribution: core.observedReturnDistribution,
     rollingOhlcVolatility: core.rollingOhlcVolatility,
     rollingLogVolatility: core.rollingLogVolatility,

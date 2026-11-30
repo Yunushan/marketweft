@@ -93,6 +93,28 @@ test('lag correlations retain the signed coefficient and exact later close bound
   assert.throws(() => core.observedReturnLagCorrelation(33, bars), /maximum lag from 1 to 32/)
 });
 
+test('drawdown episodes retain exact peak, trough, status and cutoff rewind', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-drawdown-episodes.csv', import.meta.url), 'utf8')
+  const bars = core.parseCsv(source)
+  const early = core.observedDrawdownEpisodes(bars.slice(0, 5))
+  const late = core.observedDrawdownEpisodes(bars.slice(0, 13))
+  assert.deepEqual(early.episodes[0], {
+    status: 'open', durationSeconds: 240, depth: -8000000n,
+    peak: { at: bars[1].time, ticks: 100000000n },
+    trough: { at: bars[3].time, ticks: 92000000n }, end: { at: bars[4].time, ticks: 92000000n },
+  })
+  assert.equal(late.unavailable, 1)
+  assert.deepEqual(late.episodes.map(row => [row.status, row.depth]), [
+    ['recovered', -8000000n], ['interrupted', -100000000n],
+    ['recovered', -4761905n], ['open', -7619048n],
+  ])
+  assert.equal(late.episodes[1].end.at, bars[7].time)
+  const filled = core.observedDrawdownEpisodes(bars)
+  assert.equal(filled.episodes[3].end.ticks, 106000000n)
+  assert.equal(filled.episodes[3].status, 'recovered')
+  assert.deepEqual(core.observedDrawdownEpisodes(bars.slice(0, 5)), early)
+});
+
 test('return distribution uses exact signed ratios and reconciles availability before and after rewind', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

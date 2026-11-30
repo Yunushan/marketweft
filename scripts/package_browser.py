@@ -68,6 +68,9 @@ paired returns and three unavailable windows. The -3.921569 percent
 return ending at 14:09 UTC precedes 2.040816 percent at 14:10 UTC.
 Choose Return lag correlation. The first lag changes from 0.860165
 through 14:04 UTC to -0.673486 through 14:12 UTC.
+Import drawdown-episodes.csv and choose Drawdown episodes. Through 14:05 UTC
+the first episode is open at -8 percent. It recovers one minute later,
+with the same trough and a total duration of 300 seconds.
 Import ulcer-index.csv and enable Ulcer Index with a three-bar period.
 The first result is 13.2093 percent and the recovered close window returns zero.
 Import rolling-log-volatility.csv and enable Parkinson, Yang–Zhang, Realized
@@ -421,6 +424,7 @@ def main():
     files["forecast-errors.csv"] = (fixture / "synthetic-forecast-errors.csv").read_bytes()
     files["ulcer-index.csv"] = (fixture / "synthetic-ulcer-index.csv").read_bytes()
     files["return-distribution.csv"] = (fixture / "synthetic-return-distribution.csv").read_bytes()
+    files["drawdown-episodes.csv"] = (fixture / "synthetic-drawdown-episodes.csv").read_bytes()
     files["long-shadow-patterns.csv"] = (fixture / "synthetic-long-shadow-patterns.csv").read_bytes()
     files["long-shadow-sessions.csv"] = (fixture / "synthetic-long-shadow-sessions.csv").read_bytes()
     files["ichimoku-midpoints.csv"] = (fixture / "synthetic-ichimoku-midpoints.csv").read_bytes()
