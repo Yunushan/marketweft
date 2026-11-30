@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.346.0 · Monthly seasonality
+
+- Native Rust verifies monthly quartiles across years, the exact UTC close, unavailable and pending months, wide percentages and unchanged close distribution behavior.
+- Wasm, TypeScript and Chromium verify the fourth January observation, exact quartiles, February coverage, chart geometry, CSV rewind and backup restore.
+
 ## 0.345.0 · Drawdown episodes
 
 - Native Rust verifies the most recent equal peak, earliest tied trough, exact elapsed time, equal and exceeded recovery, negative and missing closes, and a zero-close full drawdown.

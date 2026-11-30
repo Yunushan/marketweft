@@ -4660,6 +4660,42 @@ pub extern "C" fn mw_observed_time_underwater() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_monthly_seasonality(
+    first_year: u16,
+    last_year: u16,
+    known_through: i64,
+) -> u32 {
+    process(|input| {
+        let months =
+            crate::monthly_seasonality(first_year, last_year, known_through, &decode_bars(input)?)?;
+        let mut bytes = Vec::with_capacity(months.len() * 104);
+        for month in months {
+            for value in [
+                month.month,
+                month.observed,
+                month.unavailable,
+                month.pending,
+                u32::from(month.first_year.unwrap_or(0)),
+                u32::from(month.last_year.unwrap_or(0)),
+            ] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+            let summary = month.distribution.unwrap_or_default();
+            for value in [
+                summary.minimum,
+                summary.lower_quartile,
+                summary.median,
+                summary.upper_quartile,
+                summary.maximum,
+            ] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_monthly_returns(first_year: u16, last_year: u16, known_through: i64) -> u32 {
     process(|input| {
         let months =

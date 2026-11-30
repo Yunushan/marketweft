@@ -15,7 +15,7 @@ export type {
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
-  DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, RegressionChannel, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint,
+  MonthlySeasonality, SeasonalReturnBox, DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, RegressionChannel, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint,
   TimeUnderwaterPoint,
 } from './core.js'
 
@@ -60,6 +60,7 @@ export interface MarketResearch {
   evaluateFormula(source: string, bars: readonly Bar[], functions?: readonly FormulaFunction[]): FormulaResult
   evaluateScalarPlugin: MarketCore['evaluateScalarPlugin']
   evaluateScalarPluginSeries: MarketCore['evaluateScalarPluginSeries']
+  monthlySeasonality: MarketCore['monthlySeasonality']
   monthlyReturns: MarketCore['monthlyReturns']
   macroIndex: MarketCore['macroIndex']
   macroAsOf: MarketCore['macroAsOf']
@@ -136,6 +137,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     evaluateScalarPlugin: core.evaluateScalarPlugin,
     evaluateScalarPluginSeries: core.evaluateScalarPluginSeries,
     monthlyReturns: core.monthlyReturns,
+    monthlySeasonality: core.monthlySeasonality,
     macroIndex: core.macroIndex,
     macroAsOf: core.macroAsOf,
     universeScreen: core.universeScreen,

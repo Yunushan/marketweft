@@ -220,6 +220,16 @@ Import `return-distribution.csv`. The lag-1 coefficient is 0.860165 through 14:0
 
 With a redistribution grant, export all visible lags and their exact coverage. Rewind the cutoff with the same maximum lag to reproduce the original CSV. Backup version 112 saves the chart type. A newly opened chart shows the first eight lags.
 
+### Monthly seasonality chart
+
+Choose **Monthly seasonality** to compare completed returns for the same UTC calendar month across years. Select up to 30 consecutive years. The chart uses source closes and the existing monthly return calculation. Each box shows the minimum, linearly interpolated quartiles, median and maximum. [NIST box plot](https://www.itl.nist.gov/div898/handbook/eda/section3/boxplot.htm)
+
+The table separates observed returns from completed months with insufficient price evidence and pending months. A calendar month enters the completed sample at its final UTC second. The price evidence comes from the last source close in that month and the immediately preceding one. The initial cutoff uses the latest source observation. Set an explicit cutoff to reproduce an earlier or later calendar close.
+
+Import `monthly-seasonality.csv` and apply 2023 through 2026. Through 2025-02-01 00:00 UTC the January median is 10% from three observations. At 2026-01-31 23:59:59 UTC the fourth observation enters with a 0% return. The median becomes 5% and the lower and upper quartiles are −2.5% and 12.5%. At the March cutoff, February has three returns and one missing completed month.
+
+With a redistribution grant, export all twelve boxes with sample counts, first and last contributing years and the exact cutoff. Backup version 114 saves the chart selection. Newly opened charts default to the years covered by the source, up to the latest 30 years.
+
 ### Normal QQ chart
 
 Choose **Normal Q–Q** to plot ordered close-to-close returns against theoretical standard normal quantiles. The horizontal axis measures standard deviations and the vertical axis measures observed percentage returns. A near-linear pattern is consistent with normal-shaped returns. Curvature can reveal asymmetry or heavier or lighter tails. The theoretical quantiles use Filliben plotting positions. [NIST normal probability plot](https://www.itl.nist.gov/div898/handbook/eda/section3/normprpl.htm)

@@ -10,6 +10,7 @@ import { ReturnEcdfChart } from './ReturnEcdfChart'
 import { ReturnLagChart } from './ReturnLagChart'
 import { ReturnLagCorrelationChart } from './ReturnLagCorrelationChart'
 import { DrawdownEpisodesChart } from './DrawdownEpisodesChart'
+import { MonthlySeasonalityChart } from './MonthlySeasonalityChart'
 import { DEFAULT_KAGI_TICKS, DEFAULT_POINT_FIGURE_TICKS, DEFAULT_RENKO_TICKS, DEFAULT_SWING_SETTINGS, MAX_CHART_PRICE_TICKS, validChartIntervalSeconds, validSwingSide } from './catalog-schema'
 import type { SwingSettings } from './catalog-schema'
 import { fixed, parsePriceSize, tickPrice } from './fixed-point'
@@ -246,6 +247,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
   const [lagCutoff, setLagCutoff] = useState<number>()
   const [lagCorrelationCutoff, setLagCorrelationCutoff] = useState<number>()
   const [episodeCutoff, setEpisodeCutoff] = useState<number>()
+  const [seasonalityCutoff, setSeasonalityCutoff] = useState<number>()
   const waterfall = type === 'close-waterfall'
   const closeChangeChart = type === 'close-change' || waterfall
   const cutoff = type === 'confirmed-swings' ? swingCutoff : type === 'opening-gap' ? gapCutoff :
@@ -253,14 +255,15 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       type === 'time-underwater' ? underwaterCutoff : type === 'return-distribution' ? returnCutoff :
         type === 'normal-qq' ? qqCutoff : type === 'return-ecdf' ? ecdfCutoff :
           type === 'return-lag' ? lagCutoff : type === 'return-lag-correlation' ? lagCorrelationCutoff :
-            type === 'drawdown-episodes' ? episodeCutoff : waterfall ? waterfallCutoff : undefined
+            type === 'drawdown-episodes' ? episodeCutoff : type === 'monthly-seasonality' ? seasonalityCutoff :
+              waterfall ? waterfallCutoff : undefined
   const timeframe = useMemo(() => {
-    if (!rolled || rolled.sourceBars !== asset.bars) return undefined
+    if (type === 'monthly-seasonality' || !rolled || rolled.sourceBars !== asset.bars) return undefined
     if (cutoff === undefined) return rolled
     if (rolled.mode === 'session')
       return { ...rolled, buckets: rolled.buckets.filter(entry => entry.closeTime <= cutoff) }
     return { ...rolled, buckets: rolled.buckets.filter(entry => entry.bar.time + rolled.targetSeconds <= cutoff) }
-  }, [rolled, asset.bars, cutoff])
+  }, [rolled, asset.bars, cutoff, type])
   const display = useMemo(() => {
     if (timeframe) return { ...asset, bars: timeframe.buckets.map(entry => entry.bar) }
     if (cutoff === undefined) return asset
@@ -526,7 +529,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
 
   return (
     <>
-      <details className="chart-export timeframe-control" onToggle={event => setExpanded(event.currentTarget.open)}>
+      {type !== 'monthly-seasonality' && <details className="chart-export timeframe-control" onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary>{timeframe ? (timeframe.mode === 'session' ? 'Session timeframe' : 'Timeframe') +
           ' · ' + timeframe.targetSeconds + ' seconds' : 'Timeframe'}</summary>
         <form aria-label="Fixed-duration timeframe" onSubmit={event => {
@@ -556,7 +559,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
           }}>Show source bars</button>}
           {error && <p role="alert">{error}</p>}
         </form>
-      </details>
+      </details>}
       {isSized && applySize && <PriceSize key={type + ':' + sizeTicks} ticks={sizeTicks} saving={priceSizeSaving}
         type={type} apply={ticks => {
           onTimestamp?.(null)
@@ -645,7 +648,18 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
         {underwater.error ? <p role="alert">{underwater.error}</p> : !display.bars.length &&
           <p role="status">No observations are known at this cutoff.</p>}
       </>}
-      {type === 'drawdown-episodes' ? <>
+      {type === 'monthly-seasonality' ? <>
+        <ChartCutoff key={'monthly-seasonality:' + (cutoff ?? 'latest')} label="Monthly seasonality history cutoff"
+          cutoff={cutoff} apply={value => {
+            onTimestamp?.(null)
+            setSeasonalityCutoff(value)
+          }} />
+        <MonthlySeasonalityChart key={asset.venue + ':' + asset.symbol} asset={asset} core={core} cutoff={cutoff}
+          exportOptions={chart.exportOptions} />
+        {chart.exportOptions && display.bars.length > 0 &&
+          <ChartExport asset={display} visible={{ start: 0, end: display.bars.length }}
+            metadata={chart.exportOptions.metadata} overlays={studyOverlays(studies)} />}
+      </> : type === 'drawdown-episodes' ? <>
         <ChartCutoff key={'drawdown-episodes:' + (cutoff ?? 'latest')} label="Drawdown episode history cutoff"
           cutoff={cutoff} apply={value => {
             onTimestamp?.(null)

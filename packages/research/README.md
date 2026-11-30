@@ -139,6 +139,10 @@ Call `engine.observedReturnEcdf(observations)` with ascending UTC close observat
 
 Use `engine.observedReturnLag(lag, observations)` with a whole lag from 1 to 32 and ascending UTC close observations. The result counts unavailable windows and returns the paired earlier and later returns in ending UTC order. Each value has a signed bigint percentage in millionths of a percentage point and both exact source timestamps and close prices. Use an inclusive input prefix to reproduce the earlier chart. [Chart and sample](../../docs/chart-workspace.md#return-lag-scatter-chart)
 
+## Monthly seasonality
+
+Call `engine.monthlySeasonality(bars, firstYear, lastYear, knownThrough)` with up to 30 consecutive UTC years and the inclusive cutoff in UTC seconds. It returns all twelve months with observed, unavailable and pending counts, first and last eligible years and a nullable five-number distribution. Return values are bigint millionths of a percentage point. [Chart and example](../../docs/chart-workspace.md#monthly-seasonality-chart)
+
 ## Drawdown episodes
 
 Call `engine.observedDrawdownEpisodes(observations)` with ascending UTC close observations. Use the inclusive UTC prefix for the historical cutoff. The result gives unavailable closes and ordered recovered, open or interrupted episodes. Each episode carries its signed depth in bigint millionths of a percentage point, elapsed UTC seconds and exact peak, trough and end close prices and timestamps. [Chart and example](../../docs/chart-workspace.md#drawdown-episodes-chart)

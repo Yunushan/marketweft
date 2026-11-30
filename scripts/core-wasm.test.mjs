@@ -115,6 +115,25 @@ test('drawdown episodes retain exact peak, trough, status and cutoff rewind', as
   assert.deepEqual(core.observedDrawdownEpisodes(bars.slice(0, 5)), early)
 });
 
+test('monthly seasonality admits completed months at their exact UTC boundaries', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-monthly-seasonality.csv', import.meta.url), 'utf8')
+  const bars = core.parseCsv(source)
+  const read = at => core.monthlySeasonality(bars, 2023, 2026, Date.parse(at) / 1000)
+  const early = read('2025-02-01T00:00:00Z')
+  const late = read('2026-01-31T23:59:59Z')
+  assert.deepEqual(early[0], {
+    month: 1, observed: 3, unavailable: 0, pending: 1, firstYear: 2023, lastYear: 2025,
+    distribution: { minimum: -10000000n, lowerQuartile: 0n, median: 10000000n, upperQuartile: 15000000n, maximum: 20000000n },
+  })
+  assert.deepEqual(read('2026-01-31T23:59:58Z')[0], early[0])
+  assert.deepEqual(late[0].distribution, {
+    minimum: -10000000n, lowerQuartile: -2500000n, median: 5000000n, upperQuartile: 12500000n, maximum: 20000000n,
+  })
+  const february = read('2026-03-01T00:00:00Z')[1]
+  assert.deepEqual([february.observed, february.unavailable, february.pending], [3, 1, 0])
+  assert.deepEqual(read('2025-02-01T00:00:00Z'), early)
+});
+
 test('return distribution uses exact signed ratios and reconciles availability before and after rewind', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

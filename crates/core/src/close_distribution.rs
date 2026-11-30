@@ -44,19 +44,23 @@ pub fn observed_close_distributions(
                 first_at: group[0].time,
                 last_at: group[size - 1].time,
                 minimum: sorted[0],
-                lower_quartile: quartile(&sorted, 1),
-                median: quartile(&sorted, 2),
-                upper_quartile: quartile(&sorted, 3),
+                lower_quartile: quartile(&sorted, 1) as i64,
+                median: quartile(&sorted, 2) as i64,
+                upper_quartile: quartile(&sorted, 3) as i64,
                 maximum: sorted[size - 1],
             }
         })
         .collect())
 }
 
-fn quartile(sorted: &[i64], numerator: usize) -> i64 {
+pub(crate) fn quartile<T: Copy + Into<i128>>(sorted: &[T], numerator: usize) -> i128 {
     let rank = numerator * (sorted.len() - 1);
     let (index, remainder) = (rank / 4, (rank % 4) as i128);
-    let left = i128::from(sorted[index]);
-    let right = i128::from(sorted[index + 1]);
-    rounded_div(left * (4 - remainder) + right * remainder, 4) as i64
+    let left = sorted[index].into();
+    let right = sorted
+        .get(index + 1)
+        .copied()
+        .unwrap_or(sorted[index])
+        .into();
+    rounded_div(left * (4 - remainder) + right * remainder, 4)
 }

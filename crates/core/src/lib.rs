@@ -49,6 +49,7 @@ mod macd;
 mod macro_calendar;
 mod macro_wire;
 mod monthly_returns;
+mod monthly_seasonality;
 mod moving_averages;
 mod normal_qq;
 mod normalized_indicators;
@@ -201,6 +202,7 @@ pub use macro_calendar::{MacroCalendar, ReleaseRecord, ReleaseSnapshot, ReportKi
 pub use monthly_returns::{
     monthly_returns, MonthWindow, MonthlyClose, MonthlyReturn, MAX_MONTHLY_RETURN_YEARS,
 };
+pub use monthly_seasonality::{monthly_seasonality, MonthlySeasonality, SeasonalReturnBox};
 pub use moving_averages::{
     double_exponential_moving_average, hull_moving_average, kaufman_adaptive_moving_average,
     kaufman_efficiency_ratio, linearly_weighted_average, tillson_t3, triangular_moving_average,

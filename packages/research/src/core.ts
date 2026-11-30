@@ -1428,6 +1428,24 @@ export interface NormalQq {
   points: NormalQqPoint[];
 }
 
+export interface SeasonalReturnBox {
+  minimum: bigint;
+  lowerQuartile: bigint;
+  median: bigint;
+  upperQuartile: bigint;
+  maximum: bigint;
+}
+
+export interface MonthlySeasonality {
+  month: number;
+  observed: number;
+  unavailable: number;
+  pending: number;
+  firstYear: number | null;
+  lastYear: number | null;
+  distribution: SeasonalReturnBox | null;
+}
+
 export interface DrawdownEpisodeClose {
   at: number;
   ticks: bigint;
@@ -1641,6 +1659,7 @@ export interface MarketCore {
   observedNormalQq(observations: readonly ReturnDistributionObservation[]): NormalQq;
   observedReturnDistribution(widthBasisPoints: number, observations: readonly ReturnDistributionObservation[]): ReturnDistribution;
   observedCloseDistributions(bars: readonly Bar[], size: number): CloseDistribution[];
+  monthlySeasonality(bars: readonly Bar[], firstYear: number, lastYear: number, knownThrough: number): MonthlySeasonality[];
   monthlyReturns(bars: readonly Bar[], firstYear: number, lastYear: number, knownThrough: number): MonthlyReturn[];
   confirmedCloseSwings(left: number, right: number, intervalSeconds: number, bars: readonly Bar[]): (ConfirmedSwing | null)[];
   rateOfChange(period: number, bars: readonly Bar[]): (bigint | null)[];
@@ -1873,6 +1892,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_rebased_percent_changes(anchorAt: bigint): number;
   mw_observed_drawdown(): number;
   mw_observed_time_underwater(): number;
+  mw_monthly_seasonality(firstYear: number, lastYear: number, knownThrough: bigint): number;
   mw_monthly_returns(firstYear: number, lastYear: number, knownThrough: bigint): number;
   mw_observed_normal_qq(): number;
   mw_observed_return_ecdf(): number;
@@ -2502,6 +2522,17 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
 
   function decodeBars(out: DataView): Bar[] {
     return Array.from({ length: out.byteLength / 48 }, (_, i) => decodeBar(out, i * 48));
+  }
+
+  function putMonthlyHistory(bars: readonly Bar[], firstYear: number, lastYear: number, knownThrough: number) {
+    if (![firstYear, lastYear].every(year => Number.isInteger(year) && year >= 1 && year <= 9999) ||
+        lastYear < firstYear || lastYear - firstYear >= 30) {
+      throw new Error('Choose up to 30 consecutive UTC calendar years between 0001 and 9999.');
+    }
+    if (!Number.isSafeInteger(knownThrough) || bars.length > 100_000) {
+      throw new Error('Monthly returns require a whole UTC second and up to 100,000 bars.');
+    }
+    putIndicatorBars(bars, 'Monthly returns');
   }
 
   function putReturnObservations(observations: readonly ReturnDistributionObservation[], label: string) {
@@ -3412,15 +3443,28 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         };
       });
     },
+    monthlySeasonality(bars, firstYear, lastYear, knownThrough) {
+      putMonthlyHistory(bars, firstYear, lastYear, knownThrough);
+      const result = output(api.mw_monthly_seasonality(firstYear, lastYear, BigInt(knownThrough)));
+      const rowSize = 104;
+      if (result.byteLength !== 12 * rowSize) throw new Error('Invalid monthly seasonality result.');
+      return Array.from({ length: 12 }, (_, index) => {
+        const offset = index * rowSize;
+        const observed = result.getUint32(offset + 4, true);
+        return {
+          month: result.getUint32(offset, true), observed,
+          unavailable: result.getUint32(offset + 8, true), pending: result.getUint32(offset + 12, true),
+          firstYear: result.getUint32(offset + 16, true) || null, lastYear: result.getUint32(offset + 20, true) || null,
+          distribution: observed === 0 ? null : {
+            minimum: signed128(result, offset + 24), lowerQuartile: signed128(result, offset + 40),
+            median: signed128(result, offset + 56), upperQuartile: signed128(result, offset + 72),
+            maximum: signed128(result, offset + 88),
+          },
+        };
+      });
+    },
     monthlyReturns(bars, firstYear, lastYear, knownThrough) {
-      if (![firstYear, lastYear].every(year => Number.isInteger(year) && year >= 1 && year <= 9999) ||
-          lastYear < firstYear || lastYear - firstYear >= 30) {
-        throw new Error('Choose up to 30 consecutive UTC calendar years between 0001 and 9999.');
-      }
-      if (!Number.isSafeInteger(knownThrough) || bars.length > 100_000) {
-        throw new Error('Monthly returns require a whole UTC second and up to 100,000 bars.');
-      }
-      putIndicatorBars(bars, 'Monthly returns');
+      putMonthlyHistory(bars, firstYear, lastYear, knownThrough);
       const data = output(api.mw_monthly_returns(firstYear, lastYear, BigInt(knownThrough)));
       const count = 12 * (lastYear - firstYear + 1);
       if (data.byteLength !== count * 52) throw new Error('Invalid monthly returns response size.');
