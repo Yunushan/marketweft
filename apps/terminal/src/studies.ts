@@ -16,6 +16,7 @@ export const STUDIES = {
   bb: { name: 'Bollinger Bands', label: 'Bollinger Bands', minPeriod: 1, defaultPeriod: 20 },
   close_stddev: { name: 'Close Standard Deviation', label: 'Close Standard Deviation',
     minPeriod: 1, defaultPeriod: 20, color: '#acbdf0' },
+  ulcer_index: { name: 'Ulcer Index', label: 'Ulcer Index', minPeriod: 1, defaultPeriod: 14, color: '#b4ca86' },
   garman_klass: { name: 'Garman–Klass Volatility', label: 'Garman–Klass Volatility',
     minPeriod: 1, defaultPeriod: 20, color: '#92cbd6' },
   rogers_satchell: { name: 'Rogers–Satchell Volatility', label: 'Rogers–Satchell Volatility',
@@ -340,6 +341,9 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
     if (kind === 'bb') return [priceBands(kind, [period], core.bollingerBands(period, bars))]
     if (kind === 'close_stddev') return [{ kind, periods: [period], unit: 'price', zeroLine: true, lines: [
       { color: STUDIES[kind].color, series: core.rollingCloseStandardDeviation(period, bars) },
+    ] }]
+    if (kind === 'ulcer_index') return [{ kind, periods: [period], zeroLine: true, lines: [
+      { color: STUDIES[kind].color, series: core.ulcerIndex(period, bars) },
     ] }]
     if (kind === 'garman_klass' || kind === 'rogers_satchell') {
       let values = volatilityByPeriod.get(period)

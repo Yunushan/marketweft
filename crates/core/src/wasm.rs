@@ -4267,6 +4267,13 @@ pub extern "C" fn mw_rolling_close_order_statistics(period: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_ulcer_index(period: usize) -> u32 {
+    process(|input| {
+        crate::ulcer_index(period, &indicator_closes(input)?).map(encode_indicator_values)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_rolling_ohlc_volatility(period: usize) -> u32 {
     process(|input| {
         let rows = crate::rolling_ohlc_volatility(period, &decode_bars(input)?)?;

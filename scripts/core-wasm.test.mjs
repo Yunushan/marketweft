@@ -10,6 +10,17 @@ const [wasm, csv] = await Promise.all([
 ]);
 const core = await instantiateMarketCore(Uint8Array.from(wasm).buffer);
 
+test('Ulcer Index preserves rolling peak evidence, the warm-up, and genuine zero', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-ulcer-index.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const expected = [null, null, null, null, 13209300n, null, null, null, null, null,
+    32274861n, 32274861n, 14433757n, 0n, 0n];
+  assert.deepEqual(core.ulcerIndex(3, bars), expected);
+  assert.deepEqual(core.ulcerIndex(3, bars.slice(0, 11)), expected.slice(0, 11));
+  assert.deepEqual(core.ulcerIndex(2, bars).slice(5, 10), [null, null, null, 0n, 35355339n]);
+  assert.throws(() => core.ulcerIndex(0, bars));
+});
+
 test('Raff regression fits exact closes and uses the furthest high or low inside the anchors', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-raff-regression.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

@@ -480,6 +480,14 @@ Each series begins at its first complete observed window, using the high-pass pe
 
 On the signed example, FRAMA, SuperSmoother and High-Pass each at period four end at 2.101229, 1.313225 and 2.674707. Roofing at 3/5 ends at −0.189554 and at 3/6 ends at −0.598389. The first four settings export as `frama_4`, `super_smoother_4`, `high_pass_filter_4` and `roofing_filter_3_5`. [Synthetic filter fixture](../crates/core/tests/fixtures/synthetic-digital-filters.csv)
 
+### Ulcer Index
+
+Open **Indicators**, select **Show Ulcer Index**, and apply a period for that pane. The default is 14 bars. At each supported bar, the study measures the percentage drop from the highest close in its trailing period. It takes the square root of the mean of the squared drops over the same number of bars. Each drop keeps the high that was available at its own bar. The first result requires twice the period minus one positive closes. Zero and negative closes interrupt both windows. UTC gaps without a bar leave the observed bar count unchanged.
+
+The result is in percentage points. A window of closes at their rolling highs produces a genuine zero. The shared core carries 16 decimal places in each fractional drawdown, then rounds the final percentage to six decimal places. The chart and analysis CSV leave unavailable values blank. Each pane saves its independent period in workspace backup version 107. [Original Ulcer Index method](https://www.tangotools.com/ui/ui.htm) · [Rolling chart convention](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/ulcer-index)
+
+Import `ulcer-index.csv` to see 13.2093% after the first five closes with a three-bar period. The zero close interrupts the result. A later 50% drawdown produces 32.274861% once enough observations are available, and the series returns to 0% after the recovery. The TypeScript API `ulcerIndex(period, bars)` returns the same values in millionths of a percentage point.
+
 ### Rolling log volatility
 
 Enable **Parkinson Volatility**, **Yang–Zhang Volatility**, **Realized Volatility**, or **Bipower Volatility** in **Indicators**. Each reports a per-observation percentage without annualization and saves its own period in each pane. The default is 20 observations. Parkinson and Realized accept periods starting at one. Yang–Zhang and Bipower start at two.

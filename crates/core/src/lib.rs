@@ -262,7 +262,7 @@ pub use weighted_volume::{
 };
 pub type RenkoBrick = PriceMovement;
 pub use ohlc_volatility::{
-    rolling_log_volatility, rolling_ohlc_volatility, LogVolatility, OhlcVolatility,
+    rolling_log_volatility, rolling_ohlc_volatility, ulcer_index, LogVolatility, OhlcVolatility,
 };
 pub use replay::{parse_sessions, replay, EventKind, ReplayEvent, Session};
 pub use rsi::relative_strength_index;

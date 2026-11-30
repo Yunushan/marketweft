@@ -9,6 +9,18 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('Ulcer Index preserves rolling peak evidence, the warm-up, and genuine zero', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ulcer-index.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const expected = [null, null, null, null, 13209300n, null, null, null, null, null,
+    32274861n, 32274861n, 14433757n, 0n, 0n]
+  assert.deepEqual(engine.ulcerIndex(3, bars), expected)
+  assert.deepEqual(engine.ulcerIndex(3, bars.slice(0, 11)), expected.slice(0, 11))
+  assert.deepEqual(engine.ulcerIndex(2, bars).slice(5, 10), [null, null, null, 0n, 35355339n])
+  assert.throws(() => engine.ulcerIndex(0, bars))
+})
+
 test('the installed research API returns exact recorded profile cutoffs and opportunity counts', async () => {
   const engine = await createResearchEngine(wasm)
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-footprint.csv', import.meta.url), 'utf8')

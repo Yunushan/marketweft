@@ -127,6 +127,10 @@ Call `rollingCloseOrderStatistics(20, bars)` for the median and the current clos
 
 Call `dividendLedger(instrument, csv, shares)` for fixed whole-share entitlements, or `dividendPositionLedger(instrument, csv, positions)` for dated positions. Each event gives its observation time and signed currency movements as `bigint` millionths. Reports with `withholding_per_share` include net cash and withheld amounts. [Reported dividend withholding](../../docs/cash-dividends.md#reported-withholding)
 
+## Ulcer Index
+
+Use `ulcerIndex(period, bars)` to return the root-mean-square percentage drawdown from each close’s trailing high. Results are `bigint` in millionths of a percentage point, with `null` during warm-up or after a nonpositive close interrupts the windows. [Chart and fixture](../../docs/chart-workspace.md#ulcer-index).
+
 ## Recorded price profiles
 
 Use `recordedPriceProfile(instrument, tradesCsv, query, valueAreaBasisPoints)` to retrieve signed volume-at-price bins and distinct time-price opportunities. Set `from`, `through`, `known`, `bucketSeconds` and `priceWidth` inside the query. Exact price ticks and area weights are `bigint`, and an empty profile has `null` volume and time-price areas. [Recorded price profile examples](../../docs/price-profiles.md#research-interfaces).

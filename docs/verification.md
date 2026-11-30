@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.333.0 · Ulcer Index
+
+- Rust, Wasm and TypeScript verify both trailing windows against independent decimal reference values, with matching observed prefixes, an unavailable stretch after a zero close and an exact zero after recovery. Native Rust also verifies the full 100,000-bar history and extreme supported prices.
+- Offline Chromium verifies independent pane periods and exact analysis CSV. Workspace version 107 restores both settings and supports restoring the earlier workspace without the study.
+
 ## 0.332.0 · Recorded price profile transports
 
 - Linux x64 Rust integration tests verify screen scope, signed bins, the exact 20,000,000,000,000,000,000-tick volume, absent areas, pagination and parity across REST, WebSocket and gRPC.

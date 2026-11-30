@@ -112,10 +112,12 @@ const ICHIMOKU_CLOUD_BACKUP_VERSION = 103
 const ICHIMOKU_LAGGING_BACKUP_VERSION = 104
 const FIBONACCI_ARCS_BACKUP_VERSION = 105
 const RAFF_REGRESSION_BACKUP_VERSION = 106
+const ULCER_INDEX_BACKUP_VERSION = 107
 const SAMPLE_VERSION = 1
 
 function backupVersion({ preferences, series }: CatalogData) {
   const studies = Object.values(preferences.studies ?? {})
+  if (studies.some(pane => pane?.ulcer_index)) return ULCER_INDEX_BACKUP_VERSION
   if (Object.values(preferences.annotations ?? {}).some(entries => entries.some(entry => entry.kind === 'raff-regression-channel')))
     return RAFF_REGRESSION_BACKUP_VERSION
   if (Object.values(preferences.annotations ?? {}).some(entries => entries.some(entry => entry.kind === 'fibonacci-arcs')))
@@ -387,6 +389,7 @@ export async function verifyWorkspaceBackup(
     ICHIMOKU_LAGGING_BACKUP_VERSION,
     FIBONACCI_ARCS_BACKUP_VERSION,
     RAFF_REGRESSION_BACKUP_VERSION,
+    ULCER_INDEX_BACKUP_VERSION,
     PRICE_VOLUME_SCATTER_BACKUP_VERSION,
     NORMALIZED_PRICE_AND_RANGE_BACKUP_VERSION,
     STOCHASTIC_RSI_AND_ULTIMATE_BACKUP_VERSION,

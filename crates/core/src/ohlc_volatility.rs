@@ -1,9 +1,10 @@
 use std::collections::VecDeque;
 
 use crate::{
+    donchian::RollingExtrema,
     history::{validate_bar_time, validate_ohlcv},
     screen::rounded_div,
-    Bar, MAX_BARS,
+    Bar, MAX_BARS, MAX_TICKS,
 };
 
 // Fixed-point variance contributions keep sliding sums independent of earlier bars.
@@ -97,6 +98,58 @@ fn rounded_volatility(sum: i128, divisor: i128) -> i64 {
     let floor = (sum / divisor).isqrt();
     let twice_midpoint = 2 * floor + 1;
     (floor + i128::from(4 * sum >= twice_midpoint.pow(2) * divisor)) as i64
+}
+
+/// Root-mean-square percentage drawdown from each close's trailing high.
+/// Both trailing windows use the same period and require supported positive closes.
+/// The result is in millionths of a percentage point.
+pub fn ulcer_index(period: usize, closes: &[i64]) -> Result<Vec<Option<i64>>, String> {
+    if !(1..=MAX_BARS).contains(&period) || closes.len() > MAX_BARS {
+        return Err(
+            "Ulcer Index periods must be 1–100,000 and histories at most 100,000 bars.".into(),
+        );
+    }
+    if closes
+        .iter()
+        .any(|close| !(-MAX_TICKS..=MAX_TICKS).contains(close))
+    {
+        return Err("A close is outside the supported fixed-point range.".into());
+    }
+
+    // Scale drawdown ratios to 16 places before squaring. Even the widest
+    // supported window keeps four times its squared sum inside i128.
+    const DRAWDOWN_SCALE: i128 = 10_000_000_000_000_000;
+    const OUTPUT_DIVISOR: i128 = (DRAWDOWN_SCALE / 100_000_000).pow(2);
+    let divisor = period as i128 * OUTPUT_DIVISOR;
+    let mut extrema = RollingExtrema::default();
+    let mut squares = VecDeque::with_capacity(period.min(closes.len()));
+    let mut sum = 0;
+
+    Ok(closes
+        .iter()
+        .enumerate()
+        .map(|(index, &close)| {
+            let close_at = |at| closes[at];
+            if let Some((high, _)) = extrema
+                .advance(period, index, close_at, close_at)
+                .filter(|&(_, low)| closes[low] > 0)
+            {
+                let peak = closes[high];
+                let drawdown =
+                    rounded_div(i128::from(peak - close) * DRAWDOWN_SCALE, i128::from(peak));
+                let squared = drawdown * drawdown;
+                if squares.len() == period {
+                    sum -= squares.pop_front().unwrap();
+                }
+                squares.push_back(squared);
+                sum += squared;
+                return (squares.len() == period).then(|| rounded_volatility(sum, divisor));
+            }
+            squares.clear();
+            sum = 0;
+            None
+        })
+        .collect())
 }
 
 /// Per-observation volatility estimates in millionths of a percentage point.
