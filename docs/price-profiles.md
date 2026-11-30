@@ -45,7 +45,7 @@ Build the native helper with `cargo build --locked --release -p marketweft-core 
 } | target/release/marketweft-research price-profile
 ```
 
-The response header gives the protocol version and populated bin count. Row `Q` gives the instrument, the three cutoff times in signed epoch seconds, the bracket interval and the price width in ticks. Row `H` gives the observed bracket count and value-area target. Area rows `V` and `T` give the point-of-control bounds, value-area bounds, covered weight and total weight. Each `L` row gives ascending bin bounds, buy, sell and unknown volume, trade count and opportunity count. Prices and volume use millionths. The time-price area uses whole opportunity counts. An empty profile has zero bins, zero observed brackets, no bin rows and six empty fields in each area row.
+The response header gives the protocol version and populated bin count. Row `Q` gives the instrument, the three cutoff times in signed epoch seconds, the bracket interval and the price width in ticks. Row `H` gives the observed bracket count and value-area target. Area rows `V` and `T` give the point-of-control bounds, value-area bounds, covered weight and total weight. Each `L` row gives ascending bin bounds, buy, sell and unknown volume, trade count and opportunity count. Prices and volume use millionths. The time-price area uses whole opportunity counts. An empty profile has zero bins and zero observed brackets. The response ends after the summary row.
 
 With an initialized Python `ResearchEngine` and the same `trades_csv` string, request the late cutoff.
 
