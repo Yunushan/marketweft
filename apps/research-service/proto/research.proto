@@ -10,6 +10,7 @@ service Research {
   rpc ScanCandlePatterns(CandlePatternQuery) returns (CandlePatternPage);
   rpc GetMacroCalendar(MacroCalendarQuery) returns (MacroCalendarPage);
   rpc ScreenUniverse(ScreenQuery) returns (ScreenPage);
+  rpc GetSectorHeatmap(SectorHeatmapQuery) returns (SectorHeatmapPage);
   rpc GetMarketBreadthSeries(MarketBreadthSeriesQuery) returns (MarketBreadthSeriesPage);
   rpc CompareUniverseRanks(RankComparisonQuery) returns (RankComparisonPage);
   rpc GetRecordedNotionalBars(RecordedNotionalBarsQuery) returns (RecordedNotionalBarsPage);
@@ -740,6 +741,57 @@ message ScreenPage {
   ScreenBreadth breadth = 6;
 }
 
+
+message SectorHeatmapQuery {
+  string membership_csv = 1;
+  string prices_csv = 2;
+  string sectors_csv = 3;
+  string baseline_at = 4;
+  string effective_at = 5;
+  string known_at = 6;
+  optional uint64 offset = 7;
+  optional uint64 limit = 8;
+}
+
+message SectorClassification {
+  optional string sector = 1;
+  // Weight in millionths. An explicit zero is retained.
+  optional int64 weight = 2;
+  int64 effective_at = 3;
+  int64 observed_at = 4;
+}
+
+message SectorHeatmapListing {
+  ScreenRow ranking = 1;
+  SectorClassification classification = 2;
+  // Exact 0.0001 percentage-point units.
+  optional string contribution_units = 3;
+}
+
+message SectorHeatmapGroup {
+  optional string sector = 1;
+  // Aggregates cover the complete group, including listings outside this page.
+  ScreenBreadth breadth = 2;
+  int64 known_weight = 3;
+  int64 covered_weight = 4;
+  optional string weighted_return_units = 5;
+  optional string contribution_units = 6;
+  repeated SectorHeatmapListing listings = 7;
+}
+
+message SectorHeatmapPage {
+  string universe = 1;
+  uint32 total_listings = 2;
+  uint32 offset = 3;
+  optional uint32 next_offset = 4;
+  // Aggregates cover the complete snapshot.
+  ScreenBreadth breadth = 5;
+  int64 known_weight = 6;
+  int64 covered_weight = 7;
+  optional string contribution_units = 8;
+  uint32 total_groups = 9;
+  repeated SectorHeatmapGroup groups = 10;
+}
 
 message MarketBreadthSeriesQuery {
   string membership_csv = 1;

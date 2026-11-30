@@ -94,6 +94,21 @@ pub(crate) async fn screen(
     upgrade(state, &headers, ws, Scope::Screen, analytics::screen).await
 }
 
+pub(crate) async fn sector_heatmap(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::sector_heatmap,
+    )
+    .await
+}
+
 pub(crate) async fn market_breadth_series(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,

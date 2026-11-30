@@ -21,7 +21,9 @@ use crate::{
         RecordedTradeMarkoutsQuery, RecordedTradePrint, RecordedTradePrintsPage,
         RecordedTradePrintsQuery, ReturnDistributionBin, ReturnDistributionPage,
         ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
-        SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
+        SectorClassification, SectorHeatmapGroup, SectorHeatmapListing, SectorHeatmapPage,
+        SectorHeatmapQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
+        SessionRelativeVolumeRow,
     },
     ApiError,
 };
@@ -55,6 +57,7 @@ pub(crate) enum ResearchPage {
     CandlePatterns(CandlePatternPage),
     MacroCalendar(MacroCalendarPage),
     Screen(ScreenPage),
+    SectorHeatmap(SectorHeatmapPage),
     MarketBreadthSeries(MarketBreadthSeriesPage),
     RankComparison(RankComparisonPage),
     RecordedNotionalBars(RecordedNotionalBarsPage),
@@ -1628,23 +1631,24 @@ pub(crate) fn evaluate_screen(
             offset,
             next_offset,
             breadth: breadth.map(ScreenBreadth::from),
-            rows: ranked[range]
-                .iter()
-                .map(|row| ScreenRow {
-                    listing_id: row.listing.listing_id.clone(),
-                    instrument: row.listing.instrument.to_string(),
-                    membership_change_id: row.listing.change_id.clone(),
-                    membership_effective_at: row.listing.effective_at,
-                    membership_observed_at: row.listing.observed_at,
-                    rank: row.rank.map(|rank| rank as u32),
-                    return_units: row.return_units.map(|value| value.to_string()),
-                    baseline: close(row.baseline),
-                    current: close(row.current),
-                })
-                .collect(),
+            rows: ranked[range].iter().map(screen_row).collect(),
         },
     );
     Ok(())
+}
+
+fn screen_row(row: &marketweft_core::ScreenRow<'_>) -> ScreenRow {
+    ScreenRow {
+        listing_id: row.listing.listing_id.clone(),
+        instrument: row.listing.instrument.to_string(),
+        membership_change_id: row.listing.change_id.clone(),
+        membership_effective_at: row.listing.effective_at,
+        membership_observed_at: row.listing.observed_at,
+        rank: row.rank.map(|rank| rank as u32),
+        return_units: row.return_units.map(|value| value.to_string()),
+        baseline: close(row.baseline),
+        current: close(row.current),
+    }
 }
 
 impl From<MarketBreadth> for ScreenBreadth {
@@ -1657,6 +1661,95 @@ impl From<MarketBreadth> for ScreenBreadth {
             net_advances: counts.net_advances().map(|net| net as i32),
         }
     }
+}
+
+pub(crate) fn sector_heatmap(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_sector_heatmap(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SectorHeatmap(page))
+    })
+}
+
+pub(crate) fn evaluate_sector_heatmap(
+    params: SectorHeatmapQuery,
+    emit: &mut dyn FnMut(SectorHeatmapPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(params.offset, params.limit, 5000)?;
+    let (Some(baseline), Some(effective), Some(known)) = (
+        parse_exact_utc(&params.baseline_at),
+        parse_exact_utc(&params.effective_at),
+        parse_exact_utc(&params.known_at),
+    ) else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Supply exact baseline, effective and known UTC times.",
+        ));
+    };
+    let universe = parse_universe(&params.membership_csv).map_err(analytical_error)?;
+    let prices = PriceBook::parse(&universe, &params.prices_csv).map_err(analytical_error)?;
+    let heatmap = prices
+        .heatmap(&params.sectors_csv, baseline, effective, known)
+        .map_err(analytical_error)?;
+
+    let mut total = 0;
+    let groups: Vec<_> = heatmap
+        .groups
+        .iter()
+        .map(|group| {
+            let start = total;
+            total += group.listings.len();
+            (start..total, group)
+        })
+        .collect();
+    pages(offset, limit, total, emit, |offset, range, next_offset| {
+        let first = groups.partition_point(|(group, _)| group.end <= range.start);
+        let groups_on_page = groups[first..]
+            .iter()
+            .take_while(|(group, _)| group.start < range.end)
+            .map(|(group_range, group)| {
+                let start = range.start.max(group_range.start) - group_range.start;
+                let end = range.end.min(group_range.end) - group_range.start;
+                SectorHeatmapGroup {
+                    sector: group.sector.clone(),
+                    breadth: Some(group.breadth.into()),
+                    known_weight: group.known_weight,
+                    covered_weight: group.covered_weight,
+                    weighted_return_units: group.weighted_return.map(|value| value.to_string()),
+                    contribution_units: group.contribution.map(|value| value.to_string()),
+                    listings: group.listings[start..end]
+                        .iter()
+                        .map(|listing| SectorHeatmapListing {
+                            ranking: Some(screen_row(&listing.ranking)),
+                            classification: listing.classification.as_ref().map(|report| {
+                                SectorClassification {
+                                    sector: report.sector.clone(),
+                                    weight: report.weight,
+                                    effective_at: report.effective_at,
+                                    observed_at: report.observed_at,
+                                }
+                            }),
+                            contribution_units: listing.contribution.map(|value| value.to_string()),
+                        })
+                        .collect(),
+                }
+            })
+            .collect();
+        SectorHeatmapPage {
+            universe: universe.name().to_owned(),
+            total_listings: total as u32,
+            offset,
+            next_offset,
+            breadth: Some(heatmap.breadth.into()),
+            known_weight: heatmap.known_weight,
+            covered_weight: heatmap.covered_weight,
+            contribution_units: heatmap.contribution.map(|value| value.to_string()),
+            total_groups: groups.len() as u32,
+            groups: groups_on_page,
+        }
+    });
+    Ok(())
 }
 
 pub(crate) fn market_breadth_series(

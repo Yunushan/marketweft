@@ -61,3 +61,7 @@ Each snapshot includes universe and sector breadth, covered and known weights, a
 For a direct command, send a tab-separated header ending in a line feed, followed by the exact bytes of the membership, price and sector reports. The header fields are `marketweft-sector-heatmap`, protocol `1`, membership byte length, price byte length, baseline UTC, effective UTC and known UTC. The comparison uses `marketweft-sector-comparison` and the same version, lengths and baseline, followed by before effective and known times, then after effective and known times. Exact UTC values use the `YYYY-MM-DDTHH:MM:SSZ` format. The response begins with the protocol, version and universe ID. Each snapshot has an `H` total row, `S` sector rows and their `L` listing rows. A blank line separates the two comparison snapshots.
 
 The demo starts with one advancing listing and one missing close at 14:10 UTC. Keep the effective time and advance the known cutoff to 14:16 UTC. Both advancing listings now belong to Technology and its weighted return is 1.6%. Repeating the earlier query gives the original snapshot, including the missing Financials close.
+
+## Local service sector heatmaps
+
+The screen-scoped service returns the same snapshot through REST, resumable WebSocket and typed gRPC. Each page carries full breadth and weight totals, sector aggregates and the selected membership, price and classification evidence for the listed rows. [Local sector heatmap requests](local-rest-research.md#sector-heatmaps)

@@ -14,7 +14,8 @@ use crate::{
         RecordedNotionalBarsQuery, RecordedPriceProfilePage, RecordedPriceProfileQuery,
         RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery, RecordedTradePrintsPage,
         RecordedTradePrintsQuery, ReturnDistributionPage, ReturnDistributionQuery, ScreenPage,
-        ScreenQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
+        ScreenQuery, SectorHeatmapPage, SectorHeatmapQuery, SessionRelativeVolumePage,
+        SessionRelativeVolumeQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -66,6 +67,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
             Router::new()
                 .route_service(
                     "/marketweft.research.v1.Research/ScreenUniverse",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/GetSectorHeatmap",
                     service.clone(),
                 )
                 .route_service(
@@ -265,6 +270,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<ScreenQuery>,
     ) -> Result<GrpcResponse<ScreenPage>, Status> {
         unary(request, analytics::evaluate_screen).await
+    }
+
+    async fn get_sector_heatmap(
+        &self,
+        request: GrpcRequest<SectorHeatmapQuery>,
+    ) -> Result<GrpcResponse<SectorHeatmapPage>, Status> {
+        unary(request, analytics::evaluate_sector_heatmap).await
     }
 
     async fn get_market_breadth_series(

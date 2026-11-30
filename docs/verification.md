@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.355.0 · Sector heatmaps over the local research service
+
+- Linux Rust integration tests verify 14:10 UTC missing coverage, the late Financials close at 14:12, the 14:16 reclassification with a 1.6% Technology weighted return, exact rewind, and an empty post-delisting snapshot.
+- REST, resumable WebSocket and typed gRPC return the same listing evidence and full aggregates when a sector spans pages. Tests verify screen authorization, invalid input and terminal offsets alongside the existing formula, screen and option routes.
+
 ## 0.354.0 · Native and Python sector heatmaps
 
 - Native Rust verifies byte framing, exact UTC cutoffs, empty snapshots, late closes, classification revisions and preservation of the original heatmap results on rewind.

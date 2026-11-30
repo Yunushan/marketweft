@@ -535,6 +535,11 @@ fn route_authority(
             get(websocket::monthly_returns),
         )
         .route("/v1/universe/screen", post(screen))
+        .route("/v1/universe/sector-heatmap", post(sector_heatmap))
+        .route(
+            "/v1/universe/sector-heatmap/stream",
+            get(websocket::sector_heatmap),
+        )
         .route("/v1/universe/breadth-series", post(market_breadth_series))
         .route("/v1/universe/rank-comparison", post(rank_comparison))
         .route("/v1/trades/notional-bars", post(recorded_notional_bars))
@@ -973,6 +978,13 @@ async fn screen(
     request: Request,
 ) -> Result<Json<ResearchPage>, ApiError> {
     execute(state, request, Scope::Screen, analytics::screen).await
+}
+
+async fn sector_heatmap(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(state, request, Scope::Screen, analytics::sector_heatmap).await
 }
 
 async fn market_breadth_series(

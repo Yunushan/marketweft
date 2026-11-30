@@ -20,6 +20,7 @@ The service prints the bound loopback address. The port defaults to 4174. Set `M
 | `POST /v1/monthly-returns` | `MARKETWEFT_FORMULA_TOKEN` | `history_csv`, `first_year`, `last_year` and an exact `observed_through` UTC timestamp |
 | `POST /v1/macro-calendar` | `MARKETWEFT_FORMULA_TOKEN` | Economic report `csv` and exact `published_through` and `known_at` UTC cutoffs |
 | `POST /v1/universe/screen` | `MARKETWEFT_SCREEN_TOKEN` | `membership_csv`, `prices_csv`, `baseline_at`, `effective_at` and `known_at` |
+| `POST /v1/universe/sector-heatmap` | `MARKETWEFT_SCREEN_TOKEN` | Membership, price and sector CSVs and exact baseline, effective and known UTC cutoffs |
 | `POST /v1/universe/breadth-series` | `MARKETWEFT_SCREEN_TOKEN` | Membership and prices CSV, UTC start, end and known cutoffs, and a whole-second interval |
 | `POST /v1/universe/rank-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Both CSVs, a shared baseline and two effective and known cutoff pairs |
 | `POST /v1/universe/portfolio-scenarios` | `MARKETWEFT_SCREEN_TOKEN` | Point-in-time membership and price reports, allocations and deterministic sampling settings |
@@ -76,6 +77,18 @@ Use `limit` from 1 to 250 records with a default of 100. Pass `next_offset` as `
 Connect to `/v1/macro-calendar/stream` and send the same query as one JSON text frame. The service streams REST-shaped pages and closes after the terminal page. Resume after a disconnect with the same query and the last accepted `next_offset`. Use `wss` on a configured TLS listener.
 
 Use `marketweft.research.v1.Research/GetMacroCalendar` for a typed unary page over HTTP/2. Send the formula token as `authorization` metadata. Protobuf preserves absence for the optional scheduled time, numeric value, predecessor and next offset. Formula-scoped admission, managed quotas and audit receipts apply to all three routes. [Research Protobuf schema](../apps/research-service/proto/research.proto)
+
+## Sector heatmaps
+
+Send `POST /v1/universe/sector-heatmap` with a screen bearer credential. Supply the three CSV texts in `membership_csv`, `prices_csv` and `sectors_csv`. Set `baseline_at`, `effective_at` and inclusive `known_at` as exact `YYYY-MM-DDTHH:MM:SSZ` timestamps. [Input formats and calculation](sector-heatmap.md)
+
+Each page contains full-snapshot breadth, known and covered weight, contribution, `total_groups` and `total_listings`. Each group on the page repeats its full breadth, weights, weighted return and contribution. Each listing contains its original screen rank, membership event, selected baseline and current prices, classification evidence and contribution. Weights are integer millionths. Returns and contributions are decimal strings in 0.0001 percentage-point units. Evidence timestamps use Unix seconds. Missing results use JSON `null`. Explicit zero weight and zero net advances remain present.
+
+Pagination traverses listings in the core heatmap’s sector order and screen order within each sector. A page can split a group. Use a `limit` from 1 to 1,000 listings. The default is 200. Continue with `next_offset` and the same inputs and cutoffs. An exhausted offset returns no groups and repeats the snapshot totals.
+
+Connect to `/v1/universe/sector-heatmap/stream` and send the same query as the first JSON text frame. Reconnect with the last accepted `next_offset` to resume. The socket closes after the terminal page. Call `marketweft.research.v1.Research/GetSectorHeatmap` for a typed unary page over HTTP/2. All three routes share screen authorization, admission, managed quotas and audit. [Protobuf schema](../apps/research-service/proto/research.proto)
+
+With the bundled inputs and a 14:10 UTC effective cutoff, the 14:10 knowledge snapshot contains one advance and one missing close. At 14:12 the late Financials close becomes visible. At 14:16 the revised price and classification put both advances in Technology, whose weighted return is 1.6%. Repeating the first request restores the missing close. [Synthetic sector scenario](sector-heatmap.md#sector-breadth)
 
 ## Market breadth in universe pages
 
