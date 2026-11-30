@@ -108,6 +108,7 @@ const chartNames: Record<ChartType, string> = {
   'return-distribution': 'return distribution',
   'return-ecdf': 'cumulative return distribution',
   'return-lag': 'return lag scatter',
+  'return-lag-correlation': 'return lag correlation',
   'normal-qq': 'Normal Q–Q',
   ohlc: 'OHLC bar',
   'heikin-ashi': 'Heikin-Ashi',

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.344.0 · Return lag correlation
+
+- Native Rust verifies the paired sample at each lag, signed coefficients, genuine zero, unavailable results, first and last source UTC and 100,000 closes. Existing rolling listing-risk tests verify the shared moments remain consistent.
+- Wasm, TypeScript and Chromium reproduce the coefficients at both historical cutoffs. Chromium verifies chart geometry, source times, missing windows, CSV and offline backup restore.
+
 ## 0.343.0 · Return lag scatter
 
 - Native Rust verifies exact earlier and later source pairs, alternate lags, unavailable windows, wide signed returns, the history bound and genuine zero.

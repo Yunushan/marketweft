@@ -1428,6 +1428,15 @@ export interface NormalQq {
   points: NormalQqPoint[];
 }
 
+export interface ReturnLagCorrelation {
+  lag: number;
+  pairs: number;
+  unavailable: number;
+  coefficient: number | null;
+  firstAt: number | null;
+  lastAt: number | null;
+}
+
 export interface LagReturn {
   percent: bigint;
   priorAt: number;
@@ -1606,6 +1615,7 @@ export interface MarketCore {
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   observedDrawdown(bars: readonly Bar[]): (DrawdownPoint | null)[];
   observedTimeUnderwater(bars: readonly Bar[]): TimeUnderwaterPoint[];
+  observedReturnLagCorrelation(maxLag: number, observations: readonly ReturnDistributionObservation[]): ReturnLagCorrelation[];
   observedReturnLag(lag: number, observations: readonly ReturnDistributionObservation[]): ReturnLag;
   observedReturnEcdf(observations: readonly ReturnDistributionObservation[]): ReturnEcdf;
   observedNormalQq(observations: readonly ReturnDistributionObservation[]): NormalQq;
@@ -1847,6 +1857,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_observed_normal_qq(): number;
   mw_observed_return_ecdf(): number;
   mw_observed_return_lag(lag: number): number;
+  mw_observed_return_lag_correlation(maxLag: number): number;
   mw_observed_return_distribution(widthBasisPoints: number): number;
   mw_observed_close_distributions(size: number): number;
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
@@ -3404,6 +3415,29 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         return { year: data.getUint16(start, true), month: data.getUint8(start + 2), window,
           prior: readClose(start + 4), current: readClose(start + 20),
           percent: percent === WIDE_MISSING ? null : percent };
+      });
+    },
+    observedReturnLagCorrelation(maxLag, observations) {
+      if (!Number.isInteger(maxLag) || maxLag < 1 || maxLag > 32) {
+        throw new Error('Choose a maximum lag from 1 to 32 returns.');
+      }
+      if (observations.length > 100000) throw new Error('Use at most 100,000 closes.');
+      putReturnObservations(observations, 'Return lag correlations');
+      const result = output(api.mw_observed_return_lag_correlation(maxLag));
+      const rowSize = 32;
+      if (result.byteLength !== maxLag * rowSize) throw new Error('Invalid return lag correlation result.');
+      return Array.from({ length: maxLag }, (_, index) => {
+        const offset = index * rowSize;
+        const coefficient = result.getInt32(offset + 12, true);
+        const firstAt = result.getBigInt64(offset + 16, true);
+        const lastAt = result.getBigInt64(offset + 24, true);
+        return {
+          lag: result.getUint32(offset, true), pairs: result.getUint32(offset + 4, true),
+          unavailable: result.getUint32(offset + 8, true),
+          coefficient: coefficient === -2147483648 ? null : coefficient,
+          firstAt: firstAt === MISSING ? null : Number(firstAt),
+          lastAt: lastAt === MISSING ? null : Number(lastAt),
+        };
       });
     },
     observedReturnLag(lag, observations) {

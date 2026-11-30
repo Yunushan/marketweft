@@ -79,6 +79,20 @@ test('return lag points keep exact earlier and later closes through rewind', asy
   assert.throws(() => core.observedReturnLag(0, bars), /lag from 1 to 32/)
 });
 
+test('lag correlations retain the signed coefficient and exact later close bounds', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8')
+  const bars = core.parseCsv(source)
+  const early = core.observedReturnLagCorrelation(4, bars.slice(0, 5))
+  const late = core.observedReturnLagCorrelation(4, bars)
+  const tuple = row => [row.pairs, row.unavailable, row.coefficient]
+  assert.deepEqual(early.map(tuple), [[3, 0, 860165], [2, 0, -1000000], [1, 0, null], [0, 0, null]])
+  assert.deepEqual(late.map(tuple), [[6, 3, -673486], [4, 4, 101298], [2, 5, 1000000], [0, 6, null]])
+  assert.deepEqual([late[0].firstAt, late[0].lastAt], [bars[2].time, bars[10].time])
+  assert.deepEqual([late[3].firstAt, late[3].lastAt], [null, null])
+  assert.deepEqual(core.observedReturnLagCorrelation(4, bars.slice(0, 5)), early)
+  assert.throws(() => core.observedReturnLagCorrelation(33, bars), /maximum lag from 1 to 32/)
+});
+
 test('return distribution uses exact signed ratios and reconciles availability before and after rewind', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

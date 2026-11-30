@@ -66,6 +66,8 @@ Choose Cumulative return distribution to see 1 of 8 returns at or below
 Choose Return lag scatter with lag 1. The later cutoff contains six
 paired returns and three unavailable windows. The -3.921569 percent
 return ending at 14:09 UTC precedes 2.040816 percent at 14:10 UTC.
+Choose Return lag correlation. The first lag changes from 0.860165
+through 14:04 UTC to -0.673486 through 14:12 UTC.
 Import ulcer-index.csv and enable Ulcer Index with a three-bar period.
 The first result is 13.2093 percent and the recovered close window returns zero.
 Import rolling-log-volatility.csv and enable Parkinson, Yang–Zhang, Realized

@@ -200,6 +200,16 @@ Import `return-distribution.csv` and use lag 1. At 14:04 UTC the sample has thre
 
 CSV export requires a redistribution grant. Backup version 111 saves the chart type. A newly opened chart starts with lag 1.
 
+### Return lag correlation chart
+
+Choose **Return lag correlation** to see the signed Pearson coefficient at each lag. Each coefficient uses the paired earlier and later returns for that lag, with a separate mean for each side. Input returns are rounded to millionths of a percentage point. The chart presents the coefficient to six decimal places on a fixed −1 to +1 scale. [NIST Pearson correlation](https://www.itl.nist.gov/div898/software/dataplot/refman2/auxillar/correlat.htm)
+
+Choose a maximum lag of 4, 8, 16 or 32. Each row gives the pair count, unavailable windows and first and last later close in UTC. Missing and nonpositive closes and incomplete rollups interrupt the return sequence. A constant sample or fewer than two pairs leaves its coefficient unavailable. A defined zero appears on the horizontal baseline.
+
+Import `return-distribution.csv`. The lag-1 coefficient is 0.860165 through 14:04 UTC, based on three eligible pairs. Through 14:12 UTC it is −0.673486 with six pairs and three unavailable windows. Lag 2 is 0.101298 with four pairs and four unavailable windows. Selecting a later close highlights the coefficient and sets the cursor on a linked pane.
+
+With a redistribution grant, export all visible lags and their exact coverage. Rewind the cutoff with the same maximum lag to reproduce the original CSV. Backup version 112 saves the chart type. A newly opened chart shows the first eight lags.
+
 ### Normal QQ chart
 
 Choose **Normal Q–Q** to plot ordered close-to-close returns against theoretical standard normal quantiles. The horizontal axis measures standard deviations and the vertical axis measures observed percentage returns. A near-linear pattern is consistent with normal-shaped returns. Curvature can reveal asymmetry or heavier or lighter tails. The theoretical quantiles use Filliben plotting positions. [NIST normal probability plot](https://www.itl.nist.gov/div898/handbook/eda/section3/normprpl.htm)

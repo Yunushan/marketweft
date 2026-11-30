@@ -1,0 +1,106 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test } from './fixtures.mjs'
+import { downloadWorkspace, openImport, selectBackup, submitImport } from './catalog-fixtures.mjs'
+
+const fixture = new URL('../../../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url)
+
+test('return lag correlation preserves signs, undefined lags and exact rewind offline', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  await openImport(page, 'CORRELATIONREPLAY', await readFile(fixture, 'utf8'))
+  const dialog = page.getByRole('dialog')
+  await dialog.getByText('Series details', { exact: true }).click()
+  await dialog.getByRole('combobox', { name: 'Redistribution', exact: true }).selectOption('granted')
+  await submitImport(page, 'CORRELATIONREPLAY')
+
+  const baseline = await downloadWorkspace(page)
+  const mode = page.getByRole('combobox', { name: 'Primary chart type', exact: true })
+  await mode.selectOption('return-lag-correlation')
+  const primary = page.getByRole('region', { name: 'Primary chart pane', exact: true })
+  const chart = primary.getByRole('region', { name: 'Return lag correlation chart', exact: true })
+  const table = chart.getByRole('table', { name: 'Return lag correlation evidence', exact: true })
+  const row = lag => table.locator('tbody tr').nth(lag - 1)
+  const cutoff = primary.getByRole('form', { name: 'Return lag correlation history cutoff', exact: true })
+  const maxLag = chart.getByRole('combobox', { name: 'Maximum return lag', exact: true })
+  const exportButton = chart.getByRole('button', { name: 'Download lag correlation CSV', exact: true })
+  async function known(minute) {
+    await cutoff.getByLabel('Known through (UTC)').fill('2025-06-05T14:' + minute + ':00Z')
+    await cutoff.getByRole('button', { name: 'Apply cutoff', exact: true }).click()
+  }
+  async function download() {
+    const [result] = await Promise.all([page.waitForEvent('download'), exportButton.click()])
+    return readFile(await result.path(), 'utf8')
+  }
+
+  await maxLag.selectOption('4')
+  await known('04')
+  await expect(chart.getByRole('status')).toHaveText('Defined correlations 2 of 4')
+  await expect(row(1).getByRole('cell').first()).toHaveText('0.860165')
+  await expect(row(2).getByRole('cell').first()).toHaveText('-1')
+  await expect(row(3).getByRole('cell').first()).toHaveText('Unavailable')
+  const early = await download()
+  expect(early).toContain('2025-06-05T14:04:00Z,,1,3,0,0.860165,2025-06-05T14:02:00Z,2025-06-05T14:04:00Z')
+  expect(early).toContain('2025-06-05T14:04:00Z,,3,1,0,,2025-06-05T14:04:00Z,2025-06-05T14:04:00Z')
+  await known('12')
+  await expect(chart.getByRole('status')).toHaveText('Defined correlations 3 of 4')
+  await expect(row(1).getByRole('cell').first()).toHaveText('-0.673486')
+  await expect(row(2).getByRole('cell').first()).toHaveText('0.101298')
+  await expect(row(3).getByRole('cell').first()).toHaveText('1')
+  const evidence = row(1).getByRole('button', { name: '2025-06-05T14:12:00Z', exact: true })
+  await evidence.click()
+  await expect(evidence).toHaveAttribute('aria-pressed', 'true')
+  const plot = chart.getByRole('img', { name: 'Signed Pearson correlations by return lag', exact: true })
+  await expect.poll(() => plot.evaluate(canvas => [...canvas.getContext('2d').getImageData(86, 130, 1, 1).data]))
+    .toEqual([255, 218, 135, 255])
+  expect(await download()).toContain('2025-06-05T14:12:00Z,,1,6,3,-0.673486,2025-06-05T14:02:00Z,2025-06-05T14:12:00Z')
+  await maxLag.selectOption('16')
+  await expect(chart.getByRole('status')).toHaveText('Defined correlations 3 of 16')
+  await maxLag.selectOption('4')
+  await known('04')
+  expect(await download()).toBe(early)
+
+  await primary.getByText('Timeframe', { exact: true }).click()
+  const timeframe = primary.getByRole('form', { name: 'Fixed-duration timeframe', exact: true })
+  await timeframe.getByLabel('Source interval (seconds)').fill('60')
+  await timeframe.getByLabel('Target interval (seconds)').fill('120')
+  await timeframe.getByRole('button', { name: 'Apply timeframe', exact: true }).click()
+  await expect(chart.getByRole('status')).toHaveText('Defined correlations 0 of 4')
+  await expect(exportButton).toBeDisabled()
+  await known('10')
+  await expect(row(1).getByRole('cell').nth(2)).toHaveText('3')
+  expect(await download()).toContain('2025-06-05T14:10:00Z,120,1,0,3,,,')
+
+  const saved = await downloadWorkspace(page)
+  expect(saved.version).toBe(112)
+  expect(saved.manifest.preferences.chartTypes.primary).toBe('return-lag-correlation')
+  for (const backup of [baseline, saved]) {
+    await page.getByRole('button', { name: 'Workspace backup', exact: true }).click()
+    await selectBackup(page, backup)
+    await page.getByRole('button', { name: 'Restore workspace', exact: true }).click()
+    await expect(page.getByText('Workspace restored.', { exact: true })).toBeVisible()
+    await expect(mode).toHaveValue(backup === baseline ? 'candles' : 'return-lag-correlation')
+  }
+  await page.reload()
+  await expect(chart.getByRole('status')).toHaveText('Defined correlations 3 of 8')
+})
+
+test('zero correlation is drawable and gated export respects source rights', async ({ page }) => {
+  const csv = ['time,open,high,low,close,volume', ...[1, 2, 2, 4, 12].map((price, index) =>
+    ['2025-06-05T14:0' + index + ':00Z', price, price, price, price, 1].join(','))].join('\n') + '\n'
+  await page.goto('/')
+  await openImport(page, 'ZEROCORRELATION', csv)
+  const dialog = page.getByRole('dialog')
+  await dialog.getByText('Series details', { exact: true }).click()
+  await dialog.getByRole('combobox', { name: 'Redistribution', exact: true }).selectOption('restricted')
+  await submitImport(page, 'ZEROCORRELATION')
+  await page.getByRole('combobox', { name: 'Primary chart type', exact: true }).selectOption('return-lag-correlation')
+  const chart = page.getByRole('region', { name: 'Return lag correlation chart', exact: true })
+  await expect(chart.getByRole('status')).toHaveText('Defined correlations 2 of 8')
+  const table = chart.getByRole('table')
+  await expect(table.locator('tbody tr').first().getByRole('cell').first()).toHaveText('0')
+  await expect(table.locator('tbody tr').nth(2).getByRole('cell').first()).toHaveText('Unavailable')
+  await chart.getByRole('button', { name: 'Download lag correlation CSV', exact: true }).click()
+  await expect(chart.getByRole('alert')).toHaveText('Return lag correlation CSV export requires a granted redistribution permission.')
+})

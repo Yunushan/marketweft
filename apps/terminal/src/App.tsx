@@ -103,6 +103,7 @@ const chartTypeLabels: Record<ChartType, string> = {
   'return-distribution': 'Return distribution',
   'return-ecdf': 'Cumulative return distribution',
   'return-lag': 'Return lag scatter',
+  'return-lag-correlation': 'Return lag correlation',
   'normal-qq': 'Normal Q–Q',
   'high-low-band': 'High-low band',
   'rebased-percent': 'Rebased percent change',

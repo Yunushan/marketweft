@@ -4723,6 +4723,24 @@ pub extern "C" fn mw_observed_normal_qq() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_observed_return_lag_correlation(max_lag: usize) -> u32 {
+    process(|input| {
+        let report = crate::observed_return_lag_correlation(max_lag, &return_observations(input)?)?;
+        let mut bytes = Vec::with_capacity(report.len() * 32);
+        for row in report {
+            for count in [row.lag, row.pairs, row.unavailable] {
+                bytes.extend_from_slice(&count.to_le_bytes());
+            }
+            bytes.extend_from_slice(&row.coefficient.unwrap_or(i32::MIN).to_le_bytes());
+            for at in [row.first_at, row.last_at] {
+                bytes.extend_from_slice(&at.unwrap_or(i64::MIN).to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_observed_return_lag(lag: usize) -> u32 {
     process(|input| {
         let report = crate::observed_return_lag(lag, &return_observations(input)?)?;

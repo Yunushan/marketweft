@@ -2,6 +2,8 @@ use std::collections::VecDeque;
 
 use crate::return_distribution::{visit_observed_returns, ObservedReturn};
 
+pub(crate) const MAX_RETURN_LAG: usize = 32;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LagReturn {
     /// Signed return in millionths of a percentage point.
@@ -39,7 +41,7 @@ pub struct ReturnLag {
 /// Pair adjacent positive-close returns separated by the requested number of return observations.
 /// An unavailable return interrupts the sequence and windows that cross it are unavailable.
 pub fn observed_return_lag(lag: usize, closes: &[(i64, Option<i64>)]) -> Result<ReturnLag, String> {
-    if !(1..=32).contains(&lag) {
+    if !(1..=MAX_RETURN_LAG).contains(&lag) {
         return Err("Choose a lag from 1 to 32 returns.".into());
     }
     let mut recent = VecDeque::<LagReturn>::with_capacity(lag);

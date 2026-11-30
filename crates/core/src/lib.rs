@@ -57,6 +57,7 @@ mod option_cash;
 mod option_chain;
 mod option_price;
 mod option_wire;
+mod paired_moments;
 mod paper;
 mod paper_replay;
 mod point_figure;
@@ -77,6 +78,7 @@ pub mod research;
 mod return_distribution;
 mod return_ecdf;
 mod return_lag;
+mod return_lag_correlation;
 mod rsi;
 mod scalar_plugin;
 mod scenarios;
@@ -263,6 +265,7 @@ pub use renko::renko;
 pub use return_distribution::{observed_return_distribution, ReturnBin, ReturnDistribution};
 pub use return_ecdf::{observed_return_ecdf, ReturnEcdf, ReturnEcdfStep};
 pub use return_lag::{observed_return_lag, LagReturn, ReturnLag, ReturnLagPoint};
+pub use return_lag_correlation::{observed_return_lag_correlation, ReturnLagCorrelation};
 pub use scalar_plugin::{
     evaluate_scalar_plugin, evaluate_scalar_plugin_series, ScalarPluginPoint,
     MAX_SCALAR_PLUGIN_BYTES, MAX_SCALAR_PLUGIN_SERIES_BARS,
