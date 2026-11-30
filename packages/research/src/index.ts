@@ -89,6 +89,7 @@ export interface MarketResearch {
   recordedPriceProfile: MarketCore['recordedPriceProfile']
   rollingCloseStandardDeviation: MarketCore['rollingCloseStandardDeviation']
   rollingCloseOrderStatistics: MarketCore['rollingCloseOrderStatistics']
+  rollingForecastOscillator: MarketCore['rollingForecastOscillator']
   rollingMannKendallTrend: MarketCore['rollingMannKendallTrend']
   rollingCloseDirectionRuns: MarketCore['rollingCloseDirectionRuns']
   rollingCloseInterquartileRange: MarketCore['rollingCloseInterquartileRange']
@@ -195,6 +196,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     recordedPriceProfile: core.recordedPriceProfile,
     rollingCloseStandardDeviation: core.rollingCloseStandardDeviation,
     rollingCloseOrderStatistics: core.rollingCloseOrderStatistics,
+    rollingForecastOscillator: core.rollingForecastOscillator,
     rollingMannKendallTrend: core.rollingMannKendallTrend,
     rollingCloseDirectionRuns: core.rollingCloseDirectionRuns,
     rollingCloseInterquartileRange: core.rollingCloseInterquartileRange,

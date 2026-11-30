@@ -648,6 +648,12 @@ A close-to-close return connects adjacent observed closes, including across a mi
 
 With a two-observation window, the bundled example ends at 2.612214%, 2.651254%, 2.60951% and 3.269979% respectively. The analysis columns are `parkinson_2`, `yang_zhang_2`, `realized_volatility_2` and `bipower_volatility_2`. Workspace backups that contain these studies use version 96. [Synthetic fixture](../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv)
 
+### Forecast Oscillator
+
+Enable **Forecast Oscillator** in **Indicators** and set a lookback of at least two observed closes. The default is five. For each observed close, the oscillator fits a least-squares line to the preceding closes and extends that line by one observation. It divides the difference between the observed close and the unrounded one-step forecast by the observed close and reports it as a percentage. A zero close leaves the value unavailable. When the forecast equals a nonzero close, the result is zero. [Forecast Oscillator definition](https://ta-lib.org/functions/fosc.html)
+
+Use a three-close period with the signed sample. At 14:06:59 UTC on June 5, 2025 the latest value is −400%. The close at 14:07 changes it to 216.666667%. At 14:08 the period-three value is −13.333333% and a period-four pane gives 60%. **Analysis** CSV retains the exact values to six places and the missing initial rows. Workspace version 125 stores the period in each pane. [Synthetic history](../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv)
+
 ### Mann–Kendall Trend Z-score
 
 Enable **Mann–Kendall Trend Z-score** in **Indicators**. Set a lookback of at least three observed closes. The default is 20. The study compares every earlier close with every later close in the window. A later higher close contributes +1, a lower close contributes −1 and an equal close contributes zero. Using observed order keeps the pair count independent of missing calendar intervals.

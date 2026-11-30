@@ -241,6 +241,15 @@ test('mean error band uses exact variable widths and both source anchors', async
   assert.deepEqual(run(5, bars.slice(0, 6)), run(5));
 });
 
+test('forecast oscillator preserves exact one-step percent errors and signed replay prefixes', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const result = core.rollingForecastOscillator(3, bars);
+  assert.deepEqual(result, [null, null, null, -200000000n, 93333333n, -400000000n, 216666667n, -13333333n]);
+  assert.deepEqual(core.rollingForecastOscillator(3, bars.slice(0, 6)), result.slice(0, 6));
+  assert.throws(() => core.rollingForecastOscillator(1, bars));
+});
+
 test('Mann–Kendall trend preserves tied variance, signed scores and exact observed prefixes', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

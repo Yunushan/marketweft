@@ -130,10 +130,12 @@ const REGRESSION_DIAGNOSTICS_BACKUP_VERSION = 121
 const CLOSE_DIRECTION_RUNS_BACKUP_VERSION = 122
 const REGRESSION_MEAN_ERROR_BACKUP_VERSION = 123
 const MANN_KENDALL_TREND_BACKUP_VERSION = 124
+const FORECAST_OSCILLATOR_BACKUP_VERSION = 125
 const SAMPLE_VERSION = 1
 
 function backupVersion({ preferences, series }: CatalogData) {
   const studies = Object.values(preferences.studies ?? {})
+  if (studies.some(pane => pane?.forecast_oscillator)) return FORECAST_OSCILLATOR_BACKUP_VERSION
   if (studies.some(pane => pane?.mann_kendall_trend)) return MANN_KENDALL_TREND_BACKUP_VERSION
   if (Object.values(preferences.annotations ?? {}).some(entries => entries.some(entry => entry.kind === 'regression-mean-error-band')))
     return REGRESSION_MEAN_ERROR_BACKUP_VERSION
@@ -445,6 +447,7 @@ export async function verifyWorkspaceBackup(
     CLOSE_DIRECTION_RUNS_BACKUP_VERSION,
     REGRESSION_MEAN_ERROR_BACKUP_VERSION,
     MANN_KENDALL_TREND_BACKUP_VERSION,
+    FORECAST_OSCILLATOR_BACKUP_VERSION,
     PRICE_VOLUME_SCATTER_BACKUP_VERSION,
     NORMALIZED_PRICE_AND_RANGE_BACKUP_VERSION,
     STOCHASTIC_RSI_AND_ULTIMATE_BACKUP_VERSION,

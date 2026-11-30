@@ -1663,6 +1663,7 @@ export interface MarketCore {
   bollingerBands(period: number, bars: readonly Bar[]): (BollingerBand | null)[];
   rollingCloseStandardDeviation(period: number, bars: readonly Bar[]): (bigint | null)[];
   rollingCloseOrderStatistics(period: number, bars: readonly Bar[]): CloseOrderStatistics[];
+  rollingForecastOscillator(period: number, bars: readonly Bar[]): (bigint | null)[];
   rollingMannKendallTrend(period: number, bars: readonly Bar[]): (bigint | null)[];
   rollingCloseDirectionRuns(period: number, bars: readonly Bar[]): (bigint | null)[];
   rollingCloseInterquartileRange(period: number, bars: readonly Bar[]): (bigint | null)[];
@@ -1921,6 +1922,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_bollinger_bands(period: number): number;
   mw_rolling_close_standard_deviation(period: number): number;
   mw_rolling_close_order_statistics(period: number): number;
+  mw_rolling_forecast_oscillator(period: number): number;
   mw_rolling_mann_kendall_trend(period: number): number;
   mw_rolling_close_direction_runs(period: number): number;
   mw_rolling_close_interquartile_range(period: number): number;
@@ -3324,6 +3326,11 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       putIndicatorCloses(bars);
       return readIndicatorPairs(output(api.mw_rolling_close_order_statistics(period)), bars.length,
         (median, percentileRank) => ({ median, percentileRank }));
+    },
+    rollingForecastOscillator(period, bars) {
+      validateIndicatorHistory(period, bars.length, 2);
+      putIndicatorCloses(bars);
+      return readWideIndicator(output(api.mw_rolling_forecast_oscillator(period)), bars.length);
     },
     rollingMannKendallTrend(period, bars) {
       validateIndicatorHistory(period, bars.length, 3);

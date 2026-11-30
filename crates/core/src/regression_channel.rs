@@ -139,6 +139,44 @@ pub fn rolling_close_forecast_errors(
     Ok(fitted.into_iter().map(Option::unwrap_or_default).collect())
 }
 
+/// Express the prior fit's one-step error as a percentage of the observed close.
+/// A zero close leaves the output unavailable. Values are millionths of a percentage point.
+pub fn rolling_forecast_oscillator(
+    period: usize,
+    closes: &[i64],
+) -> Result<Vec<Option<i128>>, String> {
+    let mut prior_forecast = None;
+    let values = rolling_close_fits(period, closes, |index, window| {
+        let prior = prior_forecast.replace(window.price_numerator(window.count))?;
+        let actual = i128::from(closes[index]) * window.count * window.sum_z2;
+        (actual != 0).then(|| forecast_error_percent(actual - prior, actual))
+    })?;
+    Ok(values.into_iter().map(Option::flatten).collect())
+}
+
+fn forecast_error_percent(error: i128, actual: i128) -> i128 {
+    let scale = (100 * SCALE) as u64;
+    let denominator = actual.unsigned_abs();
+    let error_magnitude = error.unsigned_abs();
+    let whole = error_magnitude / denominator;
+    let remainder = error_magnitude % denominator;
+    // The integral part is bounded by the supported prices. The fractional
+    // numerator can exceed 128 bits when the regression window is large.
+    let fraction = match remainder
+        .checked_mul(u128::from(scale))
+        .and_then(|n| n.checked_add(denominator / 2))
+    {
+        Some(scaled) => scaled / denominator,
+        None => {
+            let doubled = WideUnsigned::product(remainder, 2 * u128::from(scale));
+            u128::from(largest_within(scale, |candidate| {
+                WideUnsigned::product(denominator, 2 * u128::from(candidate) - 1) <= doubled
+            }))
+        }
+    };
+    ((whole * u128::from(scale) + fraction) as i128) * error.signum() * actual.signum()
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CloseRegressionDiagnostics {
     /// Explained variance in millionths of a percentage point.

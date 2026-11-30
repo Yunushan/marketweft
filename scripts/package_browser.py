@@ -124,6 +124,9 @@ Use June 5 at 14:00 and 14:08 UTC to see the maximum standard error of
 1.487659 at the endpoints and a narrow center at 0.833999.
 Enable Mann–Kendall Trend Z-score with period three on the same closes.
 At 14:07 UTC on June 5 the score moves from zero to 1.566699.
+Enable Forecast Oscillator with period three on regression-diagnostics.csv.
+At 14:07 UTC on June 5, the next observed close changes it from -400 percent
+to 216.666667 percent. The later close gives -13.333333 percent.
 Import gap-and-body.csv and choose Gap and body contributions to compare the
 opening gap, signed candle body and exact prior-close evidence at each cutoff.
 Import rolling-regression.csv and enable Least Squares Moving Average with a

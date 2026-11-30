@@ -4240,6 +4240,14 @@ pub extern "C" fn mw_rolling_close_order_statistics(period: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_rolling_forecast_oscillator(period: usize) -> u32 {
+    process(|input| {
+        crate::rolling_forecast_oscillator(period, &indicator_closes(input)?)
+            .map(encode_wide_indicator_values)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_rolling_mann_kendall_trend(period: usize) -> u32 {
     process(|input| {
         crate::rolling_mann_kendall_trend(period, &indicator_closes(input)?)

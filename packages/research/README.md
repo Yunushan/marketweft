@@ -82,6 +82,8 @@ Use `parabolicSar(bars)` to calculate one row per observed bar. Active `up` and 
 
 Use `rollingCloseMedianAbsoluteDeviation(period, bars)` for the unscaled median absolute deviation of each complete trailing close window. It returns exact `bigint` ticks and a `null` prefix during warm-up. [Close Median Absolute Deviation](../../docs/chart-workspace.md#close-median-absolute-deviation)
 
+Use `rollingForecastOscillator(period, bars)` for the signed difference from the prior one-step close forecast, scaled by the observed close. The method returns exact `bigint` millionths of a percentage point or `null` when a forecast is unavailable or the current close is zero. [Forecast Oscillator](../../docs/chart-workspace.md#forecast-oscillator)
+
 Use `rollingMannKendallTrend(period, bars)` for tie-adjusted signed `bigint` Z-score millionths over observed closes. It returns `null` for warm-up and zero variance. [Mann–Kendall Trend Z-score](../../docs/chart-workspace.md#mannkendall-trend-z-score)
 
 Use `rollingCloseDirectionRuns(period, bars)` for a signed `bigint` Z-score in millionths, or `null` before a full window or when the conditional run-count variance is zero. [Close direction runs](../../docs/chart-workspace.md#close-direction-runs-z-score)

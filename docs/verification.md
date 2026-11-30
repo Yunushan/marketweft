@@ -1,5 +1,11 @@
 # MarketWeft verification
 
+## 0.366.0 · Forecast Oscillator
+
+- Rust compares each observed close with the preceding window's one-step forecast. Tests verify signed half ticks, a genuine zero, an unavailable zero close and a maximum-length window that needs wide fractional arithmetic.
+- Wasm, TypeScript and offline Chromium verify the change from −400% to 216.666667% at 14:07 UTC, exact output after rewind, independent comparison periods and workspace version 125 restoration.
+- The Android build retry recognizes Maven Central HTTP 429 responses with the status on the following line. An offline command stub verifies both log formats, the attempt limit and immediate failure for unrelated statuses.
+
 ## 0.362.0 · Session returns by weekday
 
 - Native Rust, Wasm and TypeScript verify the exact shortened close across the offset change, a missing final bar and its dependent return, a zero baseline, a rounded-zero advance and local trading dates across a UTC day boundary.
