@@ -56,6 +56,7 @@ pub const MAX_TRADE_PRINTS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
 pub const MAX_PRICE_PROFILE_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 256;
 pub const MAX_TRADE_MARKOUTS_REQUEST_BYTES: usize = 2 * MAX_INPUT_BYTES + 256;
 pub const MAX_DIVIDEND_LEDGER_REQUEST_BYTES: usize = 2 * MAX_CASH_DIVIDEND_CSV_BYTES + 256;
+pub const MAX_SESSION_WEEKDAY_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
 pub const MAX_SESSION_VOLUME_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
 pub const MAX_CANDLE_PATTERN_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 128;
 pub const MAX_LISTING_RISK_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + 256;
@@ -282,6 +283,97 @@ pub fn dividend_ledger_request(bytes: &[u8]) -> Result<String, String> {
         "marketweft-dividend-ledger\t{PROTOCOL_VERSION}\t{count}\nD\t{instrument}\t{cutoff}\t{mode}\t{fixed}\n"
     );
     write_ledger_rows(&mut result, &events[..count], true);
+    Ok(result)
+}
+
+/// Group completed raw session returns by the trading weekday in the supplied calendar.
+pub fn session_weekday_returns_request(bytes: &[u8]) -> Result<String, String> {
+    const TAG: &str = "marketweft-session-weekday-returns";
+    if bytes.len() > MAX_SESSION_WEEKDAY_REQUEST_BYTES {
+        return Err("Session weekday returns request exceeds its byte limit.".into());
+    }
+    let request =
+        std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 session weekday returns request.")?;
+    let (header, payload) = request
+        .split_once('\n')
+        .ok_or("Missing session weekday returns request header.")?;
+    let fields: Vec<_> = header.splitn(6, '\t').collect();
+    let [TAG, "1", calendar_bytes, interval, known] = fields.as_slice() else {
+        return Err("Invalid session weekday returns protocol or version.".into());
+    };
+    let calendar_bytes = calendar_bytes
+        .parse::<usize>()
+        .map_err(|_| "Supply the UTF-8 session calendar byte length.")?;
+    let (calendar, bars) = payload.split_at_checked(calendar_bytes).ok_or(
+        "The session calendar byte length is outside the payload or splits a UTF-8 character.",
+    )?;
+    let interval = interval
+        .parse::<u32>()
+        .map_err(|_| "Use a positive whole-second bar interval.")?;
+    let known = exact_utc(known).ok_or("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")?;
+    let report = crate::session_weekday_returns(
+        &crate::parse_sessions(calendar)?,
+        &parse_csv(bars)?,
+        interval,
+        known,
+    )?;
+    let mut result = format!(
+        "{TAG}\t{PROTOCOL_VERSION}\t{}\nS\t{interval}\t{known}\n",
+        report.sessions.len()
+    );
+    for (index, day) in report.weekdays.iter().enumerate() {
+        write!(
+            result,
+            "W\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            index + 1,
+            day.observed,
+            day.unavailable,
+            day.pending,
+            day.positive,
+            day.negative,
+            day.unchanged,
+        )
+        .unwrap();
+        let values = day.distribution.map(|stats| {
+            [
+                stats.minimum,
+                stats.lower_quartile,
+                stats.median,
+                stats.upper_quartile,
+                stats.maximum,
+            ]
+        });
+        for value in values.map_or([None; 5], |sample| sample.map(Some)) {
+            result.push('\t');
+            if let Some(value) = value {
+                write!(result, "{value}").unwrap();
+            }
+        }
+        result.push('\n');
+    }
+    for row in report.sessions {
+        write!(
+            result,
+            "R\t{}\t{}\t{}\t{}",
+            row.trading_date,
+            row.closed_at,
+            row.weekday,
+            u8::from(row.early_close)
+        )
+        .unwrap();
+        for point in [row.prior, row.current] {
+            if let Some(point) = point {
+                write!(result, "\t{}\t{}", point.at, point.ticks).unwrap();
+            } else {
+                result.push_str("\t\t");
+            }
+        }
+        result.push('\t');
+        if let Some(percent) = row.percent {
+            write!(result, "{percent}").unwrap();
+        }
+        result.push('\n');
+    }
     Ok(result)
 }
 

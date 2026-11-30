@@ -32,6 +32,8 @@ __all__ = [
     "MarketBreadth", "MarketBreadthPoint", "MarketBreadthSeries",
     "ScreenPrice", "ScreenReport", "ScreenResult", "ScreenRow",
     "SectorHeatmap", "SectorHeatmapComparison", "SectorHeatmapGroup", "SectorHeatmapListing",
+    "SessionReturnClose", "SessionReturnPoint", "SessionWeekday", "SessionWeekdayDistribution",
+    "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
 ]
 
@@ -76,6 +78,8 @@ _PRICE_PROFILE_PROTOCOL = "marketweft-recorded-price-profile"
 _TRADE_MARKOUTS_PROTOCOL = "marketweft-recorded-trade-markouts"
 _DIVIDEND_LEDGER_PROTOCOL = "marketweft-dividend-ledger"
 _SESSION_RELATIVE_VOLUME_PROTOCOL = "marketweft-session-relative-volume"
+_SESSION_WEEKDAY_RETURNS_PROTOCOL = "marketweft-session-weekday-returns"
+_MAX_WEEKDAY_SESSIONS = 10_000
 _MAX_SESSION_CALENDAR_BYTES = 1024 * 1024
 _DIVIDEND_EVENT_KINDS = ("report", "ex", "pay", "entitlement")
 _MAX_DIVIDEND_CSV = 1024 * 1024
@@ -542,6 +546,52 @@ class SessionRelativeVolumeSnapshot:
     interval_seconds: int
     lookback_sessions: int
     rows: tuple[SessionRelativeVolumePoint, ...]
+
+
+@dataclass(frozen=True)
+class SessionReturnClose:
+    at: int
+    ticks: int
+
+
+@dataclass(frozen=True)
+class SessionReturnPoint:
+    trading_date: date
+    weekday: int
+    closed_at: int
+    early_close: bool
+    prior: SessionReturnClose | None
+    current: SessionReturnClose | None
+    percent: int | None
+
+
+@dataclass(frozen=True)
+class SessionWeekdayDistribution:
+    minimum: int
+    lower_quartile: int
+    median: int
+    upper_quartile: int
+    maximum: int
+
+
+@dataclass(frozen=True)
+class SessionWeekday:
+    weekday: int
+    observed: int
+    unavailable: int
+    pending: int
+    positive: int
+    negative: int
+    unchanged: int
+    distribution: SessionWeekdayDistribution | None
+
+
+@dataclass(frozen=True)
+class SessionWeekdayReturns:
+    known_at: int
+    interval_seconds: int
+    weekdays: tuple[SessionWeekday, ...]
+    sessions: tuple[SessionReturnPoint, ...]
 
 
 @dataclass(frozen=True)
@@ -1367,6 +1417,89 @@ def _session_relative_volume(
                                                  volume, baseline, average, relative))
         previous_observed, previous_sessions = observed, prior
     return SessionRelativeVolumeSnapshot(cutoff, interval, lookback, tuple(points))
+
+
+def _session_return_close(at: str, ticks: str) -> SessionReturnClose | None:
+    if not at and not ticks:
+        return None
+    observed, price = _whole(at), _whole(ticks)
+    if not _MIN_UTC_SECOND <= observed <= _MAX_UTC_SECOND or abs(price) > _MAX_PRICE_TICKS:
+        raise ResearchError("Session return close evidence exceeds its bounds.")
+    return SessionReturnClose(observed, price)
+
+
+def _session_weekday_returns(output: bytes, cutoff: int, interval: int) -> SessionWeekdayReturns:
+    count, rows = _response(output, _SESSION_WEEKDAY_RETURNS_PROTOCOL)
+    count = _whole(count)
+    if not 0 <= count <= _MAX_WEEKDAY_SESSIONS or len(rows) != count + 8:
+        raise ResearchError("Invalid session weekday return row count.")
+    if rows[0].split("\t") != ["S", str(interval), str(cutoff)]:
+        raise ResearchError("Session weekday return settings differ from the request.")
+
+    points = []
+    samples: list[list[int]] = [[] for _ in range(7)]
+    unavailable = [0] * 7
+    directions = [[0, 0, 0] for _ in range(7)]
+    previous_close = _MIN_UTC_SECOND - 1
+    previous_evidence = None
+    for row in rows[8:]:
+        fields = row.split("\t")
+        if len(fields) != 10 or fields[0] != "R" or fields[4] not in ("0", "1"):
+            raise ResearchError("Invalid completed session return row.")
+        midnight, closed_at, weekday = map(_whole, fields[1:4])
+        if (not _MIN_UTC_SECOND <= midnight <= _MAX_UTC_SECOND or midnight % 86_400
+                or not previous_close < closed_at <= cutoff):
+            raise ResearchError("Invalid completed session return date or cutoff.")
+        trading_date = date.fromordinal(_EPOCH_ORDINAL + midnight // 86_400)
+        if weekday != trading_date.isoweekday():
+            raise ResearchError("Session return weekday differs from the trading date.")
+        prior = _session_return_close(*fields[5:7])
+        current = _session_return_close(*fields[7:9])
+        if prior != previous_evidence or (current is not None and current.at != closed_at):
+            raise ResearchError("Session return evidence does not match the scheduled closes.")
+        percent = _i128(fields[9]) if fields[9] else None
+        bucket = weekday - 1
+        if prior is not None and current is not None and prior.ticks:
+            change = current.ticks - prior.ticks
+            if prior.ticks < 0:
+                change = -change
+            denominator = abs(prior.ticks)
+            magnitude = (abs(change) * 100_000_000 + denominator // 2) // denominator
+            if percent != (-magnitude if change < 0 else magnitude):
+                raise ResearchError("Session return does not reconcile with its closes.")
+            directions[bucket][0 if change > 0 else 1 if change < 0 else 2] += 1
+            samples[bucket].append(percent)
+        else:
+            if percent is not None:
+                raise ResearchError("Session return is present without a usable pair of closes.")
+            unavailable[bucket] += 1
+        points.append(SessionReturnPoint(trading_date, weekday, closed_at, fields[4] == "1", prior, current, percent))
+        previous_close, previous_evidence = closed_at, current
+
+    weekdays = []
+    total_pending = 0
+    for index, row in enumerate(rows[1:8]):
+        fields = row.split("\t")
+        if len(fields) != 13 or fields[:2] != ["W", str(index + 1)]:
+            raise ResearchError("Invalid weekday distribution row.")
+        observed, missing, pending, positive, negative, unchanged = map(_whole, fields[2:8])
+        if (observed != len(samples[index]) or missing != unavailable[index] or pending < 0
+                or [positive, negative, unchanged] != directions[index]):
+            raise ResearchError("Weekday return counts do not reconcile with completed sessions.")
+        distribution = None
+        if observed:
+            values = tuple(map(_i128, fields[8:]))
+            if (list(values) != sorted(values)
+                    or values[0] != min(samples[index]) or values[-1] != max(samples[index])):
+                raise ResearchError("Invalid weekday return distribution.")
+            distribution = SessionWeekdayDistribution(*values)
+        elif any(fields[8:]):
+            raise ResearchError("Weekday distribution is present without observed returns.")
+        weekdays.append(SessionWeekday(index + 1, observed, missing, pending, positive, negative, unchanged, distribution))
+        total_pending += pending
+    if total_pending + count > _MAX_WEEKDAY_SESSIONS:
+        raise ResearchError("Weekday return calendar exceeds the session limit.")
+    return SessionWeekdayReturns(cutoff, interval, tuple(weekdays), tuple(points))
 
 
 def _listing_downside_risk(
@@ -2636,6 +2769,28 @@ class ResearchEngine:
                             str(interval_seconds), str(lookback_sessions), known_at))
         output = self._invoke(header.encode("ascii") + b"\n" + calendar + bars, "session-relative-volume")
         return _session_relative_volume(output, cutoff, interval_seconds, lookback_sessions)
+
+    def session_weekday_returns(
+        self, calendar_csv: str, bars_csv: str, *, interval_seconds: int, known_at: str,
+    ) -> SessionWeekdayReturns:
+        """Group observed raw session returns by local trading weekday at a UTC cutoff."""
+        if not isinstance(calendar_csv, str) or not isinstance(bars_csv, str):
+            raise TypeError("Supply the session calendar and OHLCV CSV contents as text.")
+        if type(interval_seconds) is not int or not 1 <= interval_seconds <= 86_400:
+            raise ValueError("Use a bar interval of 1–86,400 whole seconds.")
+        if not isinstance(known_at, str) or not _UTC.fullmatch(known_at):
+            raise ValueError("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")
+        try:
+            cutoff = _epoch_second(datetime.fromisoformat(known_at[:-1]))
+        except ValueError as error:
+            raise ValueError("Use a valid UTC observation cutoff.") from error
+        calendar, bars = calendar_csv.encode("utf-8"), bars_csv.encode("utf-8")
+        if len(calendar) > _MAX_SESSION_CALENDAR_BYTES or len(bars) > _MAX_CSV:
+            raise ValueError("The session calendar must be at most 1 MiB and the OHLCV CSV at most 8 MiB.")
+        header = "\t".join((_SESSION_WEEKDAY_RETURNS_PROTOCOL, "1", str(len(calendar)),
+                            str(interval_seconds), known_at))
+        output = self._invoke(header.encode("ascii") + b"\n" + calendar + bars, "session-weekday-returns")
+        return _session_weekday_returns(output, cutoff, interval_seconds)
 
     def listing_downside_risk_as_of(
         self, membership_csv: str, prices_csv: str, left_listing_id: str, right_listing_id: str, *,

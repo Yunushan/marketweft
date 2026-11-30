@@ -55,6 +55,14 @@ In the sample, Monday March 10 is pending at 13:31:29 UTC and contributes +30% a
 
 **Download session weekday returns CSV** preserves the cutoff, summary rows and all completed session rows with both close timestamps and exact prices. The analysis uses the source’s automated-use grant. CSV export also requires a current redistribution grant. [Source permissions](source-permissions.md)
 
+### Native and Python session weekday returns
+
+Call `ResearchEngine.session_weekday_returns(calendar, history, interval_seconds=60, known_at=...)` with authorized calendar and raw OHLCV CSVs. Weekday rows use ISO numbers 1 through 7 and contain observed, unavailable and pending counts, signed direction counts and an optional five-value distribution. Each completed session retains its local Python `date`, cutoff evidence and optional signed return. [Python SDK example](../packages/python-research/README.md#session-returns-by-weekday)
+
+To call `marketweft-research session-weekday-returns` directly, send one UTF-8 header with tab-separated fields `marketweft-session-weekday-returns`, version `1`, calendar byte length, interval seconds and an exact `YYYY-MM-DDTHH:MM:SSZ` cutoff. After the header newline, append the calendar followed immediately by the OHLCV bytes. The calendar and history limits are 1 MiB and 8 MiB respectively.
+
+The response header gives the protocol, version and completed session count. The `S` line carries interval seconds and the cutoff as Unix seconds. Seven `W` lines carry ISO weekday, observed, unavailable, pending, positive, negative and unchanged counts, then minimum, first quartile, median, third quartile and maximum. Each `R` line carries local-date midnight as an epoch second, closing epoch second, ISO weekday and an early-close flag, followed by prior close second and price, current close second and price, and return. Unavailable fields are empty. Prices use integer millionths and returns use millionths of a percentage point.
+
 ## Session relative volume
 
 Expand **Session relative volume**, set the number of prior calendar sessions, and choose **Apply session lookback**. On each bar event the table shows the raw observed volume, the exact offset from session open, the slot duration and the count of matching prior sessions. The ratio divides the current volume by the mean of matching source volumes. It uses the original reported volume across both replay price bases. This research calculation uses the source's automated-use grant.

@@ -5,7 +5,7 @@ Evaluate local OHLCV formulas with the native MarketWeft Rust engine. The Python
 Download the wheel from `python-research-sdk-attempt-N` and the engine executable for your OS and architecture from a matching `python-research-engine-*` artifact. Extract both archives. On Linux and macOS, run `chmod +x marketweft-research` after extraction. [GitHub Actions](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml).
 
 ```sh
-python -m pip install --no-index --no-deps ./marketweft_research-0.37.0-py3-none-any.whl
+python -m pip install --no-index --no-deps ./marketweft_research-0.53.0-py3-none-any.whl
 ```
 
 To use a source checkout, build the engine and install the Python client with Python 3.10 or later.
@@ -59,6 +59,20 @@ Use `compare_universe_ranks` with a shared baseline and separate effective and k
 Use `ResearchEngine.sector_heatmap` for one snapshot or `compare_sector_heatmaps` for two independent cutoff pairs. Send the same membership, price and sector CSV reports used by the terminal plus an exact UTC baseline. Results keep each sector’s breadth, weight coverage and original classification timestamps. [Sector heatmap inputs and wire format](../../docs/sector-heatmap.md#native-and-python-sector-heatmaps)
 
 Use the read-only `sector_heatmap_as_of` MCP tool for structured pages with full sector and universe aggregates. [MCP sector heatmaps](../../docs/local-mcp-research.md#sector-heatmaps)
+
+## Session returns by weekday
+
+```python
+calendar = Path("synthetic-weekday-sessions.csv").read_text(encoding="utf-8")
+history = Path("synthetic-weekday-bars.csv").read_text(encoding="utf-8")
+report = engine.session_weekday_returns(
+    calendar, history, interval_seconds=60, known_at="2025-03-23T23:56:30Z",
+)
+print(report.weekdays[0].distribution.median)  # 25000000
+print(report.sessions[-1].trading_date)  # 2025-03-24
+```
+
+The summary has seven rows from local Monday through Sunday. A completed session includes both close observations when available, its actual closing second and the local trading date. Prices use integer millionths and returns use integer millionths of a percentage point. Missing observations and returns are `None`. [Report semantics and native process format](../../docs/historical-replay.md#native-and-python-session-weekday-returns)
 
 ## Session relative volume
 
