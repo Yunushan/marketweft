@@ -249,7 +249,9 @@ pub use weighted_volume::{
     money_flow_index, volume_oscillator, volume_rate_of_change, volume_weighted_average,
 };
 pub type RenkoBrick = PriceMovement;
-pub use ohlc_volatility::{rolling_ohlc_volatility, OhlcVolatility};
+pub use ohlc_volatility::{
+    rolling_log_volatility, rolling_ohlc_volatility, LogVolatility, OhlcVolatility,
+};
 pub use replay::{parse_sessions, replay, EventKind, ReplayEvent, Session};
 pub use rsi::relative_strength_index;
 pub use scenarios::{run_scenarios, ScenarioConfig, ScenarioReport, ScenarioStats, ThreeQuantiles};

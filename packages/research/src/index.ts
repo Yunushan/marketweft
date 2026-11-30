@@ -8,7 +8,7 @@ export type {
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,
   FormulaFunction, FormulaResult, MacroRecord, MacroRelease, MonthlyClose, MonthlyReturn, NotionalBar, OptionAnalytics, OptionCashDividendReport, OptionReport, OptionSnapshot, OptionSource,
   JointScenarioPath, JointScenarioQuery, JointScenarioReport, PortfolioAllocationQuery, PortfolioAllocationReport, PortfolioVarianceQuery, ScenarioAllocation,
-  ListingDownsideRiskPoint, ListingRiskQuery, OhlcVolatility,
+  ListingDownsideRiskPoint, ListingRiskQuery, LogVolatility, OhlcVolatility,
   FxAmount, FxCurrencyValue, FxTranslation,
   PortfolioSnapshot,
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
@@ -83,6 +83,7 @@ export interface MarketResearch {
   rollingCloseStandardDeviation: MarketCore['rollingCloseStandardDeviation']
   rollingCloseOrderStatistics: MarketCore['rollingCloseOrderStatistics']
   rollingOhlcVolatility: MarketCore['rollingOhlcVolatility']
+  rollingLogVolatility: MarketCore['rollingLogVolatility']
   easeOfMovement: MarketCore['easeOfMovement']
   negativeVolumeIndex: MarketCore['negativeVolumeIndex']
   leastSquaresMovingAverage: MarketCore['leastSquaresMovingAverage']
@@ -153,6 +154,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     rollingCloseStandardDeviation: core.rollingCloseStandardDeviation,
     rollingCloseOrderStatistics: core.rollingCloseOrderStatistics,
     rollingOhlcVolatility: core.rollingOhlcVolatility,
+    rollingLogVolatility: core.rollingLogVolatility,
     easeOfMovement: core.easeOfMovement,
     negativeVolumeIndex: core.negativeVolumeIndex,
     leastSquaresMovingAverage: core.leastSquaresMovingAverage,

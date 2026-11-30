@@ -1,5 +1,5 @@
 import { validIndicatorPeriod } from './market-core'
-import type { AroonValue, Bar, BollingerMeasures, CloseOrderStatistics, CloseRegressionValues, CumulativeVolume, FloorPivotLevels, MarketCore, OhlcVolatility, PriceBand } from './market-core'
+import type { AroonValue, Bar, BollingerMeasures, CloseOrderStatistics, CloseRegressionValues, CumulativeVolume, FloorPivotLevels, LogVolatility, MarketCore, OhlcVolatility, PriceBand } from './market-core'
 import type { ExportOverlay } from './chart-export'
 
 export const STUDIES = {
@@ -20,6 +20,14 @@ export const STUDIES = {
     minPeriod: 1, defaultPeriod: 20, color: '#92cbd6' },
   rogers_satchell: { name: 'Rogers–Satchell Volatility', label: 'Rogers–Satchell Volatility',
     minPeriod: 1, defaultPeriod: 20, color: '#deae98' },
+  parkinson: { name: 'Parkinson Volatility', label: 'Parkinson Volatility',
+    minPeriod: 1, defaultPeriod: 20, color: '#80c7bd' },
+  yang_zhang: { name: 'Yang–Zhang Volatility', label: 'Yang–Zhang Volatility',
+    minPeriod: 2, defaultPeriod: 20, color: '#b7adf1' },
+  realized_volatility: { name: 'Realized Volatility', label: 'Realized Volatility',
+    minPeriod: 1, defaultPeriod: 20, color: '#d8bc83' },
+  bipower_volatility: { name: 'Bipower Volatility', label: 'Bipower Volatility',
+    minPeriod: 2, defaultPeriod: 20, color: '#8eb6e7' },
   rolling_median: { name: 'Rolling Median', label: 'Rolling Median', minPeriod: 2, defaultPeriod: 20, color: '#6fcac9' },
   close_percentile_rank: { name: 'Close Percentile Rank', label: 'Close Percentile Rank',
     minPeriod: 2, defaultPeriod: 20, color: '#d5ad87' },
@@ -243,12 +251,18 @@ const PIVOT_LINES: readonly { field: Exclude<keyof FloorPivotLevels, 'priorClose
   { field: 'resistanceTwo', key: 'resistance_2', label: 'R2', color: '#b9778d' },
 ]
 
+const LOG_VOLATILITY_FIELDS = {
+  parkinson: 'parkinson', yang_zhang: 'yangZhang',
+  realized_volatility: 'closeRealized', bipower_volatility: 'bipower',
+} as const
+
 export function computeStudies(core: MarketCore, settings: StudySet | undefined, bars: readonly Bar[], sourceBars = bars): StudyValues[] {
   const measuresByPeriod = new Map<number, BollingerMeasures[]>()
   const aroonByPeriod = new Map<number, (AroonValue | null)[]>()
   const regressionByPeriod = new Map<number, CloseRegressionValues[]>()
   const orderStatsByPeriod = new Map<number, CloseOrderStatistics[]>()
   const volatilityByPeriod = new Map<number, OhlcVolatility[]>()
+  const logVolatilityByPeriod = new Map<number, LogVolatility[]>()
   let cumulative: CumulativeVolume[] | undefined
   return STUDY_KINDS.flatMap<StudyValues>(kind => {
     const study = settings?.[kind]
@@ -295,6 +309,17 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
         volatilityByPeriod.set(period, values)
       }
       const key = kind === 'garman_klass' ? 'garmanKlass' : 'rogersSatchell'
+      return [{ kind, periods: [period], zeroLine: true, lines: [
+        { color: STUDIES[kind].color, series: values.map(row => row[key]) },
+      ] }]
+    }
+    if (kind === 'parkinson' || kind === 'yang_zhang' || kind === 'realized_volatility' || kind === 'bipower_volatility') {
+      let values = logVolatilityByPeriod.get(period)
+      if (!values) {
+        values = core.rollingLogVolatility(period, bars)
+        logVolatilityByPeriod.set(period, values)
+      }
+      const key = LOG_VOLATILITY_FIELDS[kind]
       return [{ kind, periods: [period], zeroLine: true, lines: [
         { color: STUDIES[kind].color, series: values.map(row => row[key]) },
       ] }]

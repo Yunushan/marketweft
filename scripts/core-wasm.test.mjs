@@ -3228,6 +3228,20 @@ test('harami and harami cross use both bodies and close-time observation without
   }
 });
 
+test('log volatility keeps range and close availability independent and rewinds each estimate', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const result = core.rollingLogVolatility(2, bars);
+  assert.deepEqual(result[2], { parkinson: 2_627_571n, yangZhang: 2_786_610n, closeRealized: 2_493_560n, bipower: 2_988_191n });
+  assert.deepEqual(result[4], { parkinson: null, yangZhang: null, closeRealized: 670_248n, bipower: 0n });
+  assert.deepEqual(result[8], { parkinson: null, yangZhang: null, closeRealized: null, bipower: null });
+  assert.deepEqual(result[11], { parkinson: 0n, yangZhang: 0n, closeRealized: 0n, bipower: 0n });
+  assert.deepEqual(result.at(-1), { parkinson: 2_612_214n, yangZhang: 2_651_254n, closeRealized: 2_609_510n, bipower: 3_269_979n });
+  for (let end = 0; end <= bars.length; end++) {
+    assert.deepEqual(core.rollingLogVolatility(2, bars.slice(0, end)), result.slice(0, end));
+  }
+});
+
 test('OHLC volatility returns the exact rounded pair for each complete observed window', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-ohlc-volatility.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

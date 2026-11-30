@@ -9,6 +9,17 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the public SDK distinguishes four rolling log volatility estimates in percentage millionths', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const results = engine.rollingLogVolatility(3, bars)
+  assert.deepEqual(results[2], { parkinson: 2_254_703n, yangZhang: null, closeRealized: null, bipower: null })
+  assert.deepEqual(results[4], { parkinson: null, yangZhang: null, closeRealized: 1_237_864n, bipower: 0n })
+  assert.deepEqual(results.at(-1), { parkinson: 2_132_864n, yangZhang: 2_175_758n, closeRealized: 2_130_656n, bipower: 2_312_224n })
+  assert.deepEqual(engine.rollingLogVolatility(3, bars.slice(0, 9)), results.slice(0, 9))
+})
+
 test('the public SDK returns both intrabar volatility estimates in percentage millionths', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ohlc-volatility.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

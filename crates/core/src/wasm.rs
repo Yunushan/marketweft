@@ -4289,6 +4289,25 @@ pub extern "C" fn mw_rolling_ohlc_volatility(period: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_rolling_log_volatility(period: usize) -> u32 {
+    process(|input| {
+        let rows = crate::rolling_log_volatility(period, &decode_bars(input)?)?;
+        let mut bytes = Vec::with_capacity(rows.len() * 32);
+        for row in rows {
+            for value in [
+                row.parkinson,
+                row.yang_zhang,
+                row.close_realized,
+                row.bipower,
+            ] {
+                bytes.extend_from_slice(&value.unwrap_or(i64::MIN).to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_donchian_channels(period: usize) -> u32 {
     process(|input| crate::donchian_channels(period, &decode_bars(input)?).map(encode_price_bands))
 }

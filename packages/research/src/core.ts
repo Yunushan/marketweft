@@ -1399,6 +1399,12 @@ export type RegressionChannel = { observations: number; startTicks: bigint; endT
 export type CloseRegressionValues = { slope: bigint | null; forecast: bigint | null };
 export type CloseOrderStatistics = { median: bigint | null; percentileRank: bigint | null };
 export type OhlcVolatility = { garmanKlass: bigint | null; rogersSatchell: bigint | null };
+export type LogVolatility = {
+  parkinson: bigint | null;
+  yangZhang: bigint | null;
+  closeRealized: bigint | null;
+  bipower: bigint | null;
+};
 
 export interface MarketCore {
   evaluateFormula(source: string, bars: readonly Bar[], functions?: readonly FormulaFunction[]): FormulaResult;
@@ -1441,6 +1447,7 @@ export interface MarketCore {
   rollingCloseStandardDeviation(period: number, bars: readonly Bar[]): (bigint | null)[];
   rollingCloseOrderStatistics(period: number, bars: readonly Bar[]): CloseOrderStatistics[];
   rollingOhlcVolatility(period: number, bars: readonly Bar[]): OhlcVolatility[];
+  rollingLogVolatility(period: number, bars: readonly Bar[]): LogVolatility[];
   donchianChannels(period: number, bars: readonly Bar[]): (PriceBand | null)[];
   accelerationBands(period: number, bars: readonly Bar[]): (PriceBand | null)[];
   keltnerChannels(emaPeriod: number, atrPeriod: number, bars: readonly Bar[]): (PriceBand | null)[];
@@ -1664,6 +1671,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_rolling_close_standard_deviation(period: number): number;
   mw_rolling_close_order_statistics(period: number): number;
   mw_rolling_ohlc_volatility(period: number): number;
+  mw_rolling_log_volatility(period: number): number;
   mw_donchian_channels(period: number): number;
   mw_acceleration_bands(period: number): number;
   mw_keltner_channels(emaPeriod: number, atrPeriod: number): number;
@@ -1841,12 +1849,14 @@ function readListingRiskPoint(out: DataView, start: number): ListingRiskPoint {
   };
 }
 
+function indicatorValue(out: DataView, offset: number): bigint | null {
+  const ticks = out.getBigInt64(offset, true);
+  return ticks === MISSING ? null : ticks;
+}
+
 function readIndicatorTicks(out: DataView, length: number): (bigint | null)[] {
   if (out.byteLength !== length * 8) throw new Error('Invalid indicator response size.');
-  return Array.from({ length }, (_, index) => {
-    const ticks = out.getBigInt64(index * 8, true);
-    return ticks === MISSING ? null : ticks;
-  });
+  return Array.from({ length }, (_, index) => indicatorValue(out, index * 8));
 }
 
 function readWideIndicator(out: DataView, length: number): (bigint | null)[] {
@@ -2360,11 +2370,7 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
   }
 
   function readIndicatorPairs<T>(out: DataView, length: number, pair: (first: bigint | null, second: bigint | null) => T): T[] {
-    function value(offset: number) {
-      const ticks = out.getBigInt64(offset, true);
-      return ticks === MISSING ? null : ticks;
-    }
-    return Array.from({ length }, (_, index) => pair(value(index * 16), value(index * 16 + 8)));
+    return Array.from({ length }, (_, index) => pair(indicatorValue(out, index * 16), indicatorValue(out, index * 16 + 8)));
   }
 
   function readStochasticValues(out: DataView, length: number): StochasticValue[] {
@@ -2959,6 +2965,21 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       putIndicatorBars(bars, 'OHLC volatility');
       return readIndicatorPairs(output(api.mw_rolling_ohlc_volatility(period)), bars.length,
         (garmanKlass, rogersSatchell) => ({ garmanKlass, rogersSatchell }));
+    },
+    rollingLogVolatility(period, bars) {
+      validateIndicatorHistory(period, bars.length);
+      putIndicatorBars(bars, 'Log volatility');
+      const result = output(api.mw_rolling_log_volatility(period));
+      if (result.byteLength !== bars.length * 32) throw new Error('Invalid log volatility response size.');
+      return Array.from({ length: bars.length }, (_, index) => {
+        const offset = index * 32;
+        return {
+          parkinson: indicatorValue(result, offset),
+          yangZhang: indicatorValue(result, offset + 8),
+          closeRealized: indicatorValue(result, offset + 16),
+          bipower: indicatorValue(result, offset + 24),
+        };
+      });
     },
     donchianChannels(period, bars) {
       validateIndicatorHistory(period, bars.length);

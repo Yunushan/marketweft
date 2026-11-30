@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.312.0 · Rolling log volatility
+
+- Rust matches independent high-precision Parkinson, Yang–Zhang, Realized and Bipower results, verifies every observed prefix, and runs the largest supported history with wide log returns.
+- Wasm, the TypeScript SDK and offline Chromium distinguish a range failure, a missing close and an exact zero. Chromium verifies independent periods, exact analysis CSV and restoration of both the preceding workspace and version 96.
+
 ## 0.311.0 · Recorded trade markout transports
 
 - Screen-scoped REST, resumed WebSocket and typed gRPC return matching pages with exact half ticks, original quote evidence, unavailable values and cutoff rewind.

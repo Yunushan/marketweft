@@ -42,6 +42,8 @@ Call `easeOfMovement(period, bars)` or `negativeVolumeIndex(bars)` for exact val
 
 Call `rollingOhlcVolatility(period, bars)` for both intrabar estimates. Each row carries `garmanKlass` and `rogersSatchell` as `bigint` millionths of a percentage point. Both values are `null` until the window is full and while it contains a nonpositive price. [Garman–Klass and Rogers–Satchell volatility](../../docs/chart-workspace.md#garmanklass-and-rogerssatchell-volatility)
 
+Call `rollingLogVolatility(period, bars)` for `parkinson`, `yangZhang`, `closeRealized` and `bipower` at each observed bar. Each field is a `bigint` millionth of a percentage point or `null` when its own inputs are unavailable. At period one, Yang–Zhang and Bipower stay unavailable. [Rolling log volatility](../../docs/chart-workspace.md#rolling-log-volatility)
+
 Call `recordedTradeMarkouts(instrument, tradesCsv, depthCsv, query)` with UTC `from`, `through`, and `known` strings plus `horizonSeconds` and `maxQuoteAgeSeconds`. Each row includes the classified trade, horizon UTC in Unix seconds, exact quote evidence and a status. The signed `markoutHalfTicks` is a `bigint` in units of 0.0000005 or `null` when unavailable. [Recorded trade markouts](../../docs/recorded-footprint.md#recorded-trade-markouts)
 
 Call `sessionRelativeVolume(calendar, intervalSeconds, bars, lookbackSessions, knownAt)` for causal session-relative volume with integer UTC observation cutoffs, exact offset and duration, and the count of comparable earlier sessions. [Session relative volume](../../docs/historical-replay.md#session-relative-volume)

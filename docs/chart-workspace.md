@@ -412,6 +412,19 @@ For positive open `O`, high `H`, low `L` and close `C`, the simplified Garman–
 
 Warm-up and any window containing a nonpositive price leave both values blank. Flat positive bars contribute zero. A missing timestamp adds no observation. The bundled `ohlc-volatility.csv` example ends at 13.207976% and 13.417559% with two-bar periods. The research CSV columns are `garman_klass_2` and `rogers_satchell_2`. Workspace backups with these settings use version 95. [Synthetic volatility fixture](../crates/core/tests/fixtures/synthetic-ohlc-volatility.csv)
 
+### Rolling log volatility
+
+Enable **Parkinson Volatility**, **Yang–Zhang Volatility**, **Realized Volatility**, or **Bipower Volatility** in **Indicators**. Each reports a per-observation percentage without annualization and saves its own period in each pane. The default is 20 observations. Parkinson and Realized accept periods starting at one. Yang–Zhang and Bipower start at two.
+
+- **Parkinson** averages `ln(high / low)² / (4 ln(2))` over the selected number of bars, then takes the square root. Each high and low must be positive. [Parkinson, 1980](https://www-2.rotman.utoronto.ca/~kan/3032/pdf/FinancialAssetReturns/Parkinson_JB_1980.pdf)
+- **Yang–Zhang** uses the preceding close for each bar. It adds the sample variance of prior-close-to-open log returns, the sample variance of open-to-close log returns weighted by `k`, and the mean Rogers–Satchell variance weighted by `1 − k`. The weight is `0.34 / [1.34 + (n + 1) / (n − 1)]` for `n` bars. The estimate is the square root of that sum. [Yang and Zhang, 2000](https://doi.org/10.1086/209650)
+- **Realized** takes the square root of the mean squared close-to-close log return over the selected number of returns. Each close in the return window must be positive. [Barndorff-Nielsen and Shephard, 2004](https://doi.org/10.1093/jjfinec/nbh001)
+- **Bipower** takes the square root of π/2 times the mean of the absolute products of adjacent close-to-close log returns. A window of `n` returns contains `n − 1` pairs. [Barndorff-Nielsen and Shephard, 2004](https://doi.org/10.1093/jjfinec/nbh001)
+
+A close-to-close return connects adjacent observed closes, including across a missing timestamp. The close-based studies can remain available when a bar's low is zero or negative. A nonpositive close invalidates the return across that close in either direction. Warm-up and unsupported windows leave empty CSV cells. A complete flat window produces zero. The result rounds to six decimal places.
+
+With a two-observation window, the bundled example ends at 2.612214%, 2.651254%, 2.60951% and 3.269979% respectively. The analysis columns are `parkinson_2`, `yang_zhang_2`, `realized_volatility_2` and `bipower_volatility_2`. Workspace backups that contain these studies use version 96. [Synthetic fixture](../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv)
+
 ### Rolling Median and Close Percentile Rank
 
 **Rolling Median** overlays the middle close in the sorted trailing window. An even window averages its two middle closes. The average rounds once to the nearest millionth with half ticks rounded away from zero.
