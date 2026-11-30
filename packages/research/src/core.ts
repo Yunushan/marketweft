@@ -1651,6 +1651,7 @@ export interface MarketCore {
   anchoredTwap(anchorAt: number, bars: readonly Bar[]): (AnchoredTwapPoint | null)[];
   regressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
   raffRegressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
+  theilSenRegression(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
   rollingCloseRegression(period: number, bars: readonly Bar[]): CloseRegressionValues[];
   rollingCloseForecastErrors(period: number, bars: readonly Bar[]): CloseForecastErrors[];
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
@@ -1909,6 +1910,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_observed_close_distributions(size: number): number;
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_raff_regression_channel(startAt: bigint, endAt: bigint): number;
+  mw_theil_sen_regression(startAt: bigint, endAt: bigint): number;
   mw_rolling_close_regression(period: number): number;
   mw_rolling_close_forecast_errors(period: number): number;
   mw_least_squares_moving_average(period: number): number;
@@ -3411,6 +3413,9 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     },
     raffRegressionChannel(startAt, endAt, bars) {
       return readRegressionChannel(startAt, endAt, bars, api.mw_raff_regression_channel);
+    },
+    theilSenRegression(startAt, endAt, bars) {
+      return readRegressionChannel(startAt, endAt, bars, api.mw_theil_sen_regression);
     },
     rollingCloseRegression(period, bars) {
       if (period < 2) throw new Error('Regression studies need at least two bars per window.');

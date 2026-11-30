@@ -12,12 +12,12 @@ pub struct RegressionChannel {
     pub observations: usize,
     pub start_ticks: i64,
     pub end_ticks: i64,
-    /// Symmetric half-width measured from the rounded fitted endpoints.
+    /// Symmetric half-width. Each fit defines how it measures residuals.
     pub residual_ticks: i64,
 }
 
 fn squared_centered_indexes(count: i128) -> i128 {
-    // Sum of (2i - (count - 1))² for i from 0 through count - 1.
+    // Sum of (2i - (count - 1))Â² for i from 0 through count - 1.
     count * (count * count - 1) / 3
 }
 
@@ -185,12 +185,81 @@ pub fn raff_regression_channel(
     fit_regression_channel(start_at, end_at, bars, |bar| (bar.low, bar.high))
 }
 
-fn fit_regression_channel(
+/// Fit closes by observation index using the median of all paired slopes and
+/// the median intercept at that slope. The half-width is the median absolute
+/// close residual. Up to 512 observed closes keeps pair selection bounded.
+pub fn theil_sen_regression(
     start_at: i64,
     end_at: i64,
     bars: &[Bar],
-    bounds: impl Fn(&Bar) -> (i64, i64),
 ) -> Result<Option<RegressionChannel>, String> {
+    let Some(window) = regression_window(start_at, end_at, bars)? else {
+        return Ok(None);
+    };
+    let observations = window.len();
+    if observations > 512 {
+        return Err(
+            "Theil–Sen regression accepts up to 512 observed closes between the anchors.".into(),
+        );
+    }
+
+    let mut slopes = Vec::with_capacity(observations * (observations - 1) / 2);
+    for (left_index, left) in window.iter().enumerate() {
+        for (offset, right) in window[left_index + 1..].iter().enumerate() {
+            slopes.push((
+                i128::from(right.close) - i128::from(left.close),
+                (offset + 1) as i128,
+            ));
+        }
+    }
+    let compare = |&(rise_a, run_a): &(i128, i128), &(rise_b, run_b): &(i128, i128)| {
+        (rise_a * run_b).cmp(&(rise_b * run_a))
+    };
+    let even = slopes.len().is_multiple_of(2);
+    let middle = slopes.len() / 2;
+    let (lower, &mut (upper_rise, upper_run), _) = slopes.select_nth_unstable_by(middle, compare);
+    let (rise, run) = if even {
+        let &(lower_rise, lower_run) = lower.iter().max_by(|a, b| compare(a, b)).unwrap();
+        (
+            lower_rise * upper_run + upper_rise * lower_run,
+            2 * lower_run * upper_run,
+        )
+    } else {
+        (upper_rise, upper_run)
+    };
+
+    // Keep both medians and both fitted prices rational until final tick rounding.
+    let mut intercepts: Vec<i128> = window
+        .iter()
+        .enumerate()
+        .map(|(index, bar)| i128::from(bar.close) * run - rise * index as i128)
+        .collect();
+    let start = doubled_median(&mut intercepts);
+    let end = start + 2 * rise * (observations - 1) as i128;
+    for intercept in &mut intercepts {
+        *intercept = (2 * *intercept - start).abs();
+    }
+    Ok(Some(RegressionChannel {
+        observations,
+        start_ticks: rounded_div(start, 2 * run) as i64,
+        end_ticks: rounded_div(end, 2 * run) as i64,
+        residual_ticks: rounded_div(doubled_median(&mut intercepts), 4 * run) as i64,
+    }))
+}
+
+fn doubled_median(values: &mut [i128]) -> i128 {
+    let even = values.len().is_multiple_of(2);
+    let middle = values.len() / 2;
+    let (lower, &mut upper, _) = values.select_nth_unstable(middle);
+    upper
+        + if even {
+            *lower.iter().max().unwrap()
+        } else {
+            upper
+        }
+}
+
+fn regression_window(start_at: i64, end_at: i64, bars: &[Bar]) -> Result<Option<&[Bar]>, String> {
     if !valid_second(start_at)
         || !valid_second(end_at)
         || end_at <= start_at
@@ -212,7 +281,18 @@ fn fit_regression_channel(
     let Ok(last) = bars.binary_search_by_key(&end_at, |bar| bar.time) else {
         return Ok(None);
     };
-    let window = &bars[first..=last];
+    Ok(Some(&bars[first..=last]))
+}
+
+fn fit_regression_channel(
+    start_at: i64,
+    end_at: i64,
+    bars: &[Bar],
+    bounds: impl Fn(&Bar) -> (i64, i64),
+) -> Result<Option<RegressionChannel>, String> {
+    let Some(window) = regression_window(start_at, end_at, bars)? else {
+        return Ok(None);
+    };
     let observations = window.len();
     let count = observations as i128;
     let span = count - 1;

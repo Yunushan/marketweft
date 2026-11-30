@@ -1,7 +1,7 @@
 import { fixed } from './fixed-point'
 import { useState } from 'react'
 import {
-  ANNOTATION_NAMES, bezierMidpoint, cyclicTimeLines, fibonacciArcLevels, fibonacciExtensions, fibonacciFanLevels, fibonacciTimeZones, formatAnnotationAnchor, hasPointList, hasRange, hasTwoPoints, isBezier, parseAnnotationAnchor, rangeBounds, rangeCoordinate, sineLineLevels, validateAnnotationGeometry, validateBezier, validateNoteText, validatePolyline, validateThreePoints,
+  ANNOTATION_NAMES, bezierMidpoint, cyclicTimeLines, fibonacciArcLevels, fibonacciExtensions, fibonacciFanLevels, fibonacciTimeZones, formatAnnotationAnchor, hasPointList, hasRange, isRegressionDrawing, hasTwoPoints, isBezier, parseAnnotationAnchor, rangeBounds, rangeCoordinate, sineLineLevels, validateAnnotationGeometry, validateBezier, validateNoteText, validatePolyline, validateThreePoints,
 } from './chart-annotations'
 import type { AnnotationCoordinate, AnnotationKind, ChartAnnotation } from './chart-annotations'
 import type { DrawingEndpoint, MarketCore, RiskRewardMeasurement, RiskRewardSide } from './market-core'
@@ -115,6 +115,7 @@ function describeAnnotation(entry: ChartAnnotation): string {
     case 'time-range':
     case 'regression-channel':
     case 'raff-regression-channel':
+    case 'theil-sen-regression':
     case 'cyclic-lines':
     case 'fibonacci-time-zones': {
       const coordinate = rangeCoordinate(entry.kind)
@@ -204,7 +205,7 @@ export function ChartAnnotations({
     }
     if (kind === 'anchored-vwap' || kind === 'anchored-twap')
       points[0].time = formatAnnotationAnchor('time', kind === 'anchored-twap' ? sourceDefaults.start : sourceDefaults.end)
-    if (kind === 'regression-channel' || kind === 'raff-regression-channel' || kind === 'fibonacci-time-zones' || kind === 'cyclic-lines') {
+    if (isRegressionDrawing(kind) || kind === 'fibonacci-time-zones' || kind === 'cyclic-lines') {
       points[0].time = formatAnnotationAnchor('time', sourceDefaults.start)
       points[1].time = formatAnnotationAnchor('time', sourceDefaults.end)
     }
@@ -243,8 +244,8 @@ export function ChartAnnotations({
 
   function pick(point: number) {
     if (!draft || picking === point) { setPicker(null); return }
-    setPicker({ point, sourceTime: draft.kind === 'anchored-vwap' || draft.kind === 'anchored-twap' || draft.kind === 'regression-channel' ||
-      draft.kind === 'raff-regression-channel' || draft.kind === 'fibonacci-extension' || draft.kind === 'fibonacci-time-zones' || draft.kind === 'cyclic-lines', accept(anchor) {
+    setPicker({ point, sourceTime: draft.kind === 'anchored-vwap' || draft.kind === 'anchored-twap' || isRegressionDrawing(draft.kind) ||
+      draft.kind === 'fibonacci-extension' || draft.kind === 'fibonacci-time-zones' || draft.kind === 'cyclic-lines', accept(anchor) {
       setError('')
       setDraft(current => current && {
         ...current, points: current.points.map((value, index) => index === point ? pointFields(anchor) : value),

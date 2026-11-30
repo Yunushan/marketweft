@@ -5043,6 +5043,14 @@ pub extern "C" fn mw_raff_regression_channel(start_at: i64, end_at: i64) -> u32 
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_theil_sen_regression(start_at: i64, end_at: i64) -> u32 {
+    process(|input| {
+        crate::theil_sen_regression(start_at, end_at, &decode_bars(input)?)
+            .map(encode_regression_channel)
+    })
+}
+
 fn encode_regression_channel(fit: Option<crate::RegressionChannel>) -> Vec<u8> {
     fit.map_or_else(Vec::new, |fit| {
         format!(

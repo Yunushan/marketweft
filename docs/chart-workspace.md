@@ -479,6 +479,14 @@ Choose **New risk/reward** in **Chart drawings**, then set **Direction**, **Entr
 
 The drawing shades the reward and risk zones on opposite sides of the entry line. Values in the drawings panel show each price distance and reward divided by risk. The calculation supports signed prices and rounds the ratio to millionths. Edits and restores keep the exact input ticks. Version 48 stores the direction, stop and both endpoints. Each pane projects the same saved drawing against its own viewport.
 
+## Theil–Sen Regression
+
+In **Chart drawings**, choose **New theil–sen regression** and select two observed UTC source times. The fit uses the median slope of all pairs of closes and the median intercept at that slope. It uses observation order across missing UTC intervals. Choose up to 512 observed closes, including both anchors. [Sen’s original estimator](https://doi.org/10.2307/2285891) · [Joint intercept definition](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.theilslopes.html)
+
+The outer lines sit one median absolute close residual above and below the fitted line. This gives a descriptive measure of typical deviation around the unrounded fit. The displayed endpoints and half-width round to the nearest price millionth. A zero half-width shows a single line. Rolled views project the fit from the original closes, and a rewind before the final anchor hides the fit until that close becomes known again.
+
+Import `theil-sen-regression.csv` and choose June 3, 2025 at 14:00 and 14:11 UTC. The seven closes include an observed outlier of 100. The fitted endpoints are −5 and 9.4, with a median absolute residual of 0.6. With the later anchor at 14:07 UTC, the five closes yield endpoints −4.5 and 4, with a residual of 0.5. Workspace version 116 retains the exact anchors. [Generated fixture](../crates/core/tests/fixtures/synthetic-theil-sen-regression.csv) · [Workspace backup](workspace-backup.md)
+
 ## Raff Regression Channel
 
 Choose **New Raff Regression Channel** under **Chart drawings** and pick two observed source times. The centre line fits the closes in the inclusive window by observation index. The channel measures the furthest high or low from the displayed fit and rounds its symmetric half-width up to a whole price tick. Observation order keeps the calculation consistent across irregular UTC gaps. [StockCharts’ Raff Regression Channel definition](https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-annotation-tools/raff-regression-channel).

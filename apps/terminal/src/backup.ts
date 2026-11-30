@@ -121,10 +121,13 @@ const RETURN_LAG_CORRELATION_BACKUP_VERSION = 112
 const DRAWDOWN_EPISODES_BACKUP_VERSION = 113
 const MONTHLY_SEASONALITY_BACKUP_VERSION = 114
 const ANNUAL_RETURN_PATHS_BACKUP_VERSION = 115
+const THEIL_SEN_REGRESSION_BACKUP_VERSION = 116
 const SAMPLE_VERSION = 1
 
 function backupVersion({ preferences, series }: CatalogData) {
   const studies = Object.values(preferences.studies ?? {})
+  if (Object.values(preferences.annotations ?? {}).some(entries => entries.some(entry => entry.kind === 'theil-sen-regression')))
+    return THEIL_SEN_REGRESSION_BACKUP_VERSION
   if (Object.values(preferences.chartTypes ?? {}).includes('annual-return-paths')) return ANNUAL_RETURN_PATHS_BACKUP_VERSION
   if (Object.values(preferences.chartTypes ?? {}).includes('monthly-seasonality')) return MONTHLY_SEASONALITY_BACKUP_VERSION
   if (Object.values(preferences.chartTypes ?? {}).includes('drawdown-episodes')) return DRAWDOWN_EPISODES_BACKUP_VERSION
@@ -414,6 +417,7 @@ export async function verifyWorkspaceBackup(
     DRAWDOWN_EPISODES_BACKUP_VERSION,
     MONTHLY_SEASONALITY_BACKUP_VERSION,
     ANNUAL_RETURN_PATHS_BACKUP_VERSION,
+    THEIL_SEN_REGRESSION_BACKUP_VERSION,
     PRICE_VOLUME_SCATTER_BACKUP_VERSION,
     NORMALIZED_PRICE_AND_RANGE_BACKUP_VERSION,
     STOCHASTIC_RSI_AND_ULTIMATE_BACKUP_VERSION,

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.348.0 · Theil–Sen Regression drawing
+
+- Native Rust verifies exact signed medians across UTC gaps and a close outlier, tick rounding and the 512-close limit alongside the existing least-squares and Raff fixtures.
+- Wasm and TypeScript reproduce the five- and seven-observation fits. Offline Chromium verifies exact observed anchors, a rewind one second before the final close, rollups, invalid range rejection and workspace version 116 restoration.
+
 ## 0.347.0 · Annual return paths
 
 - Native Rust verifies exact December baselines across years, month completion at the final UTC second, missing and zero baselines, wide values and regression coverage for the monthly calendar.

@@ -236,6 +236,21 @@ test('Raff regression fits exact closes and uses the furthest high or low inside
   assert.equal(engine.raffRegressionChannel(bars[0].time, bars[4].time, bars.slice(0, 4)), null)
 })
 
+test('Theil–Sen regression keeps exact signed endpoints and median close residuals', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-theil-sen-regression.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const fit = engine.theilSenRegression(bars[0].time, bars[6].time, bars)
+  assert.deepEqual(fit, { observations: 7, startTicks: -5000000n, endTicks: 9400000n, residualTicks: 600000n })
+  assert.deepEqual(engine.theilSenRegression(bars[0].time, bars[6].time, bars.slice(0, 7)), fit)
+  assert.deepEqual(engine.theilSenRegression(bars[0].time, bars[4].time, bars), {
+    observations: 5, startTicks: -4500000n, endTicks: 4000000n, residualTicks: 500000n,
+  })
+  assert.equal(engine.theilSenRegression(bars[0].time, bars[6].time, bars.slice(0, 6)), null)
+  const tooLong = Array.from({ length: 513 }, (_, index) => ({ ...bars[0], time: bars[0].time + index }))
+  assert.throws(() => engine.theilSenRegression(tooLong[0].time, tooLong[512].time, tooLong), /512 observed closes/)
+})
+
 test('Ichimoku Lagging Span preserves exact source and displayed UTC evidence', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ichimoku-lagging.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

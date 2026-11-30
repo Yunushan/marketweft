@@ -266,8 +266,8 @@ pub use range_oscillators::{balance_of_power, vortex_indicator, VortexValue};
 pub use range_position::williams_percent_r;
 pub use regression_channel::{
     least_squares_moving_average, raff_regression_channel, regression_channel,
-    rolling_close_forecast_errors, rolling_close_regression, CloseForecastErrors,
-    CloseRegressionValues, RegressionChannel,
+    rolling_close_forecast_errors, rolling_close_regression, theil_sen_regression,
+    CloseForecastErrors, CloseRegressionValues, RegressionChannel,
 };
 pub use renko::renko;
 pub use return_distribution::{observed_return_distribution, ReturnBin, ReturnDistribution};

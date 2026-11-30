@@ -1,7 +1,7 @@
 use marketweft_core::{
     least_squares_moving_average, parse_csv, raff_regression_channel, regression_channel,
-    rolling_close_regression, Bar, CloseRegressionValues, RegressionChannel, MAX_BARS, MAX_TICKS,
-    SCALE,
+    rolling_close_regression, theil_sen_regression, Bar, CloseRegressionValues, RegressionChannel,
+    MAX_BARS, MAX_TICKS, SCALE,
 };
 
 fn bar(time: i64, price: i64) -> Bar {
@@ -226,4 +226,79 @@ fn raff_fits_closes_and_sets_width_from_the_furthest_observed_high_or_low() {
         .unwrap()
         .is_none());
     assert!(raff_regression_channel(end, start, &bars).is_err());
+}
+
+#[test]
+fn theil_sen_preserves_exact_signed_medians_around_an_outlier() {
+    let bars = parse_csv(include_str!("fixtures/synthetic-theil-sen-regression.csv")).unwrap();
+    let start = bars[0].time;
+    let full = RegressionChannel {
+        observations: 7,
+        start_ticks: -5 * SCALE,
+        end_ticks: 9_400_000,
+        residual_ticks: 600_000,
+    };
+    assert_eq!(
+        theil_sen_regression(start, bars[6].time, &bars).unwrap(),
+        Some(full)
+    );
+    assert_eq!(
+        theil_sen_regression(start, bars[6].time, &bars[..7]).unwrap(),
+        Some(full)
+    );
+    assert_eq!(
+        theil_sen_regression(start, bars[4].time, &bars).unwrap(),
+        Some(RegressionChannel {
+            observations: 5,
+            start_ticks: -4_500_000,
+            end_ticks: 4 * SCALE,
+            residual_ticks: 500_000,
+        })
+    );
+    assert!(theil_sen_regression(start, bars[6].time, &bars[..6])
+        .unwrap()
+        .is_none());
+    assert!(theil_sen_regression(start, bars[4].time + 1, &bars)
+        .unwrap()
+        .is_none());
+    assert!(theil_sen_regression(start, start, &bars).is_err());
+}
+
+#[test]
+fn theil_sen_rounds_only_after_the_exact_medians_and_bounds_pair_count() {
+    let closes = [-6, -4, 100, 0, 3];
+    let samples: Vec<_> = closes
+        .iter()
+        .enumerate()
+        .map(|(index, &close)| Bar {
+            time: index as i64 + 1,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 0,
+        })
+        .collect();
+    assert_eq!(
+        theil_sen_regression(1, 5, &samples).unwrap(),
+        Some(RegressionChannel {
+            observations: 5,
+            start_ticks: -6,
+            end_ticks: 3,
+            residual_ticks: 0,
+        })
+    );
+    let limit: Vec<_> = (1..=513).map(|time| Bar { time, ..samples[0] }).collect();
+    assert_eq!(
+        theil_sen_regression(1, 512, &limit).unwrap(),
+        Some(RegressionChannel {
+            observations: 512,
+            start_ticks: -6,
+            end_ticks: -6,
+            residual_ticks: 0,
+        })
+    );
+    assert!(theil_sen_regression(1, 513, &limit)
+        .unwrap_err()
+        .contains("512 observed closes"));
 }

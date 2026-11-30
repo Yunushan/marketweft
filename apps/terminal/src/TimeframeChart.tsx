@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import type { ComponentProps } from 'react'
-import { formatAnnotationAnchor, parseAnnotationAnchor } from './chart-annotations'
+import { formatAnnotationAnchor, isRegressionAnnotation, parseAnnotationAnchor } from './chart-annotations'
 import { Chart } from './Chart'
 import type { RegressionDrawingView } from './Chart'
 import { ChartExport } from './ChartExport'
@@ -460,10 +460,20 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       values: projectAnchoredAverage(values, sourceBars, sourceWindows) }]
   }) ?? [], [core, annotations, sourceBars, sourceWindows])
   const regressionDrawings = useMemo<RegressionDrawingView[]>(() => annotations?.flatMap<RegressionDrawingView>(annotation => {
+    if (!isRegressionAnnotation(annotation)) return []
     const { kind } = annotation
-    if (kind !== 'regression-channel' && kind !== 'raff-regression-channel') return []
-    const measure = kind === 'regression-channel' ? core.regressionChannel : core.raffRegressionChannel
-    const fit = measure(annotation.lower, annotation.upper, sourceBars)
+    const measure = {
+      'regression-channel': core.regressionChannel,
+      'raff-regression-channel': core.raffRegressionChannel,
+      'theil-sen-regression': core.theilSenRegression,
+    }[kind]
+    let fit
+    try {
+      fit = measure(annotation.lower, annotation.upper, sourceBars)
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : 'Could not fit the regression drawing.'
+      return [{ id: annotation.id, kind, fit: null, error, values: [] }]
+    }
     if (!fit) return [{ id: annotation.id, kind, fit, values: [] }]
     const first = sourceBars.findIndex(bar => bar.time === annotation.lower)
     const last = sourceBars.findIndex(bar => bar.time === annotation.upper)
@@ -769,9 +779,11 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
           if ((after?.kind === 'anchored-vwap' || after?.kind === 'anchored-twap') &&
               !sourceBars.some(bar => bar.time === after.time))
             throw Error('Choose the exact UTC time of an observed source bar.')
-          if ((after?.kind === 'regression-channel' || after?.kind === 'raff-regression-channel') &&
+          if (after && isRegressionAnnotation(after) &&
               ![after.lower, after.upper].every(time => sourceBars.some(bar => bar.time === time)))
             throw Error('Choose two exact UTC times from observed source bars.')
+          if (after?.kind === 'theil-sen-regression')
+            core.theilSenRegression(after.lower, after.upper, sourceBars)
           await drawingTools.saveAnnotation(before, after)
         } }}
         sma={sma} ema={ema} periods={periods} studies={studies}
