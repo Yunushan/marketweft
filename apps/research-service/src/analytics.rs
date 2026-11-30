@@ -18,23 +18,24 @@ use crate::{
         RecordedNotionalBarsQuery, RecordedPriceProfilePage, RecordedPriceProfileQuery,
         RecordedProfileArea, RecordedProfileLevel, RecordedTradeMarkoutRow,
         RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery, RecordedTradePrint,
-        RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenBreadth, ScreenPage, ScreenQuery,
+        RecordedTradePrintsPage, RecordedTradePrintsQuery, ReturnDistributionBin,
+        ReturnDistributionPage, ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery,
         ScreenRow, SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
     },
     ApiError,
 };
 use axum::http::StatusCode;
 use marketweft_core::{
-    monthly_returns, parse_csv, parse_dividend_positions, parse_dividends, parse_exact_utc,
-    parse_replay_dividends, parse_sessions, parse_universe, session_relative_volume,
-    AmericanValuationRequest, BestQuote, CashOptionError, DepthStatus, DepthTape, DividendKind,
-    EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount,
-    FxBook, Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose,
-    OptionAnalytics, OptionBook, OptionSide, PortfolioBook, PortfolioScenarioConfig,
-    PortfolioVarianceQuery, PriceBook, PriceObservation, ProfileArea, ReportKind,
-    ScenarioAllocation, ScenarioConfig, ScreenComparisonLeg, ScreenCutoff, StampedDepthLevel,
-    ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction, FORMULA_VERSION,
-    MAX_AMERICAN_STEPS, MAX_BARS, MAX_MONTHLY_RETURN_YEARS,
+    monthly_returns, observed_return_distribution, parse_csv, parse_dividend_positions,
+    parse_dividends, parse_exact_utc, parse_replay_dividends, parse_sessions, parse_universe,
+    session_relative_volume, AmericanValuationRequest, BestQuote, CashOptionError, DepthStatus,
+    DepthTape, DividendKind, EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition,
+    FormulaLibrary, FxAmount, FxBook, Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth,
+    MonthWindow, MonthlyClose, OptionAnalytics, OptionBook, OptionSide, PortfolioBook,
+    PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook, PriceObservation, ProfileArea,
+    ReportKind, ScenarioAllocation, ScenarioConfig, ScreenComparisonLeg, ScreenCutoff,
+    StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction,
+    FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS, MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -48,6 +49,7 @@ const MAX_FX_CURRENCIES: usize = 26_usize.pow(3);
 pub(crate) enum ResearchPage {
     Formula(FormulaPage),
     MonthlyReturns(MonthlyReturnsPage),
+    ReturnDistribution(ReturnDistributionPage),
     MacroCalendar(MacroCalendarPage),
     Screen(ScreenPage),
     MarketBreadthSeries(MarketBreadthSeriesPage),
@@ -159,6 +161,63 @@ pub(crate) fn formula(
     evaluate_formula(request(bytes)?, &mut |page| {
         emit(ResearchPage::Formula(page))
     })
+}
+
+pub(crate) fn return_distribution(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_return_distribution(request(bytes)?, &mut |page| {
+        emit(ResearchPage::ReturnDistribution(page))
+    })
+}
+
+pub(crate) fn evaluate_return_distribution(
+    query: ReturnDistributionQuery,
+    emit: &mut dyn FnMut(ReturnDistributionPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, MAX_BARS as u64)?;
+    let known = parse_exact_utc(&query.known_through).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.",
+        )
+    })?;
+    let bars = parse_csv(&query.history_csv).map_err(analytical_error)?;
+    let closes: Vec<_> = bars
+        .iter()
+        .take_while(|bar| bar.time <= known)
+        .map(|bar| (bar.time, Some(bar.close)))
+        .collect();
+    let report = observed_return_distribution(query.width_basis_points, &closes)
+        .map_err(analytical_error)?;
+    pages(
+        offset,
+        limit,
+        report.bins.len(),
+        emit,
+        |offset, range, next_offset| ReturnDistributionPage {
+            known_through: query.known_through.clone(),
+            width_basis_points: query.width_basis_points,
+            pairs: report.pairs,
+            unavailable: report.unavailable,
+            unchanged: report.unchanged,
+            total_bins: report.bins.len() as u32,
+            offset,
+            next_offset,
+            bins: report.bins[range]
+                .iter()
+                .map(|bin| ReturnDistributionBin {
+                    lower: bin.lower.to_string(),
+                    upper: bin.upper.to_string(),
+                    count: bin.count,
+                    first_at: bin.first_at,
+                    last_at: bin.last_at,
+                })
+                .collect(),
+        },
+    );
+    Ok(())
 }
 
 pub(crate) fn monthly_return_page(

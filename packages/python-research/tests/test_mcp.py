@@ -75,7 +75,7 @@ class McpTest(unittest.TestCase):
                           mcp.LISTING_DOWNSIDE_RISK_TOOL_NAME, mcp.RECORDED_TRADE_PRINTS_TOOL_NAME,
                           mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
                           mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
-                          mcp.RECORDED_PRICE_PROFILE_TOOL_NAME])
+                          mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, mcp.RETURN_DISTRIBUTION_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
         self.assertIn("outputSchema", tools[0])
         pages = [message["result"]["structuredContent"] for message in replies[3:6]]
@@ -678,6 +678,46 @@ class McpTest(unittest.TestCase):
         self.assertEqual(replies["ambiguous"]["error"]["code"], -32602)
         self.assertEqual(replies["invalid"]["error"]["code"], -32602)
         self.assertEqual(replies["rewind"]["result"]["structuredContent"], pay)
+
+    def test_return_distribution_pages_keep_full_counters_and_rewind(self):
+        history = (ROOT / "crates/core/tests/fixtures/synthetic-return-distribution.csv").read_text(encoding="utf-8")
+        early, late = "2025-06-05T14:04:00Z", "2025-06-05T14:12:00Z"
+        arguments = {"history_csv": history, "known_through": late, "width_basis_points": 100, "limit": 3}
+
+        def request(request_id, **overrides):
+            return rpc("tools/call", request_id, {
+                "name": mcp.RETURN_DISTRIBUTION_TOOL_NAME, "arguments": {**arguments, **overrides},
+            })
+
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", 1, INITIALIZE), rpc("notifications/initialized"), rpc("tools/list", 2),
+                       request(3, known_through=early), request(4), request(5, offset=3),
+                       request(6, known_through="1970-01-01T00:00:00Z"), request(7, width_basis_points=True),
+                       request(8, history_file="history.csv"), request(9, known_through=early)),
+            timeout=15, capture_output=True, check=True,
+        )
+        self.assertEqual(result.stderr, b"")
+        replies = {message["id"]: message for message in map(json.loads, result.stdout.splitlines())}
+        tool = next(item for item in replies[2]["result"]["tools"] if item["name"] == mcp.RETURN_DISTRIBUTION_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertIn("width_basis_points", tool["inputSchema"]["required"])
+        first, second, tail, empty = (replies[index]["result"]["structuredContent"] for index in range(3, 7))
+        self.assertEqual((first["pairs"], first["unavailable"], first["unchanged"]), (4, 0, 1))
+        self.assertEqual(first["bins"][2], {
+            "lower": "1000000", "upper": "2000000", "count": 2,
+            "first_at": 1749132180, "last_at": 1749132240,
+        })
+        self.assertEqual((second["pairs"], second["unavailable"], second["unchanged"]), (8, 2, 1))
+        self.assertEqual((tail["pairs"], tail["unavailable"], tail["unchanged"]), (8, 2, 1))
+        self.assertEqual((second["next_offset"], tail["next_offset"]), (3, None))
+        self.assertEqual([bin["lower"] for bin in second["bins"] + tail["bins"]],
+                         ["-4000000", "-1000000", "0", "1000000", "2000000"])
+        self.assertEqual((empty["pairs"], empty["bins"], empty["next_offset"]), (0, [], None))
+        self.assertEqual(replies[7]["error"]["code"], -32602)
+        self.assertEqual(replies[8]["error"]["code"], -32602)
+        self.assertEqual(replies[9]["result"]["structuredContent"], first)
+        self.assertEqual(json.loads(replies[9]["result"]["content"][0]["text"]), first)
 
     def test_recorded_price_profile_matches_full_areas_on_resume_and_rewind(self):
         trades = (ROOT / "crates/core/tests/fixtures/synthetic-footprint.csv").read_text(encoding="utf-8")

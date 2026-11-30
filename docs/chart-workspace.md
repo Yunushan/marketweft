@@ -178,6 +178,8 @@ assert result.bins[-1].count == 2
 
 The Python result retains all exact fields as integers. The command and SDK use source observation times. To use complete rolled bars, supply their close timestamps as the observation times. A request before the first observation returns an empty distribution.
 
+REST, WebSocket, gRPC and read-only MCP also expose the same bins. Continue with the last `next_offset` and original inputs to keep the full coverage counters on each page. [Return distribution service](local-rest-research.md#return-distribution) · [Read-only MCP](local-mcp-research.md#return-distribution)
+
 ### Close distribution chart
 
 Choose **Close distribution** in either chart pane. MarketWeft divides the observed closes into groups of five from the beginning of the selected timeframe. The box spans the first and third quartiles, the center line marks the median, and the whiskers show the minimum and maximum. Each box appears at the last observation in its group. An incomplete aggregation bucket or an unobserved timestamp contributes no close. A trailing group appears once it has all five observations.

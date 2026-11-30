@@ -36,6 +36,15 @@ The response carries exact integer values as decimal strings. Alongside each scr
 
 The service accepts at most 16 MiB per JSON body and reads each body within five seconds. The server returns 401 for missing or invalid tokens, 403 for a different scope or origin, and 422 for inputs rejected by the research engine.
 
+## Return distribution
+
+Send `POST /v1/return-distribution` with a formula bearer credential. Supply source OHLCV in `history_csv`, an exact inclusive UTC `known_through` and `width_basis_points` from 1 to 10,000. The CSV accepts up to 100,000 observations or 8 MiB. Pages default to an `offset` of zero and a `limit` of 200, with a maximum of 1,000 bins per page.
+
+Every page echoes the cutoff and width, with full coverage in `pairs`, `unavailable`, `unchanged` and `total_bins`. Each ascending bin gives `lower` and exclusive `upper` as exact signed strings in millionths of a percentage point. Each bin also gives its `count` and `first_at` and `last_at` in Unix seconds. An empty cutoff returns no bins and zero eligible pairs. The last page has no continuation.
+
+Connect to `/v1/return-distribution/stream` and send the same query to stream pages. Resume using the original data and settings and the last received `next_offset`. Use the unary gRPC call `marketweft.research.v1.Research/GetReturnDistribution` for one matching typed page. The three transports share formula authorization, admission and audit. [Protobuf schema](../apps/research-service/proto/research.proto) · [Read-only MCP](local-mcp-research.md#return-distribution)
+
+
 ## Monthly returns
 
 Send `POST /v1/monthly-returns` with a formula credential on the loopback or configured private TLS listener. Supply the OHLCV CSV contents as `history_csv` and up to 30 consecutive UTC years in `first_year` and `last_year`. `observed_through` is an inclusive `YYYY-MM-DDTHH:MM:SSZ` timestamp. The route shares the formula scope's admission limits, managed quotas and audit receipts. [Monthly returns calendar](chart-workspace.md#monthly-returns-calendar).
@@ -204,6 +213,7 @@ Use a Protobuf client over HTTP/2 at the printed service address. The default lo
 | --- | --- |
 | `EvaluateFormula` | `MARKETWEFT_FORMULA_TOKEN` |
 | `GetMonthlyReturns` | `MARKETWEFT_FORMULA_TOKEN` |
+| `GetReturnDistribution` | `MARKETWEFT_FORMULA_TOKEN` |
 | `GetMacroCalendar` | `MARKETWEFT_FORMULA_TOKEN` |
 | `ScreenUniverse` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetMarketBreadthSeries` | `MARKETWEFT_SCREEN_TOKEN` |

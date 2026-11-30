@@ -34,6 +34,13 @@ Call `compare_universe_ranks_as_of` to compare two snapshots using a shared base
 
 The server negotiates protocol revision 2025-11-25 during initialization. A malformed RPC request returns a protocol error. A rejected tool query leaves the connection ready for another request. [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).
 
+## Return distribution
+
+Call the read-only `return_distribution_as_of` tool with `history_csv`, inclusive UTC `known_through` and `width_basis_points` from 1 to 10,000. The optional `limit` defaults to 200 and accepts up to 1,000 bins. Reuse the same inputs and `next_offset` to continue.
+
+Both the text and structured page include the exact signed bounds and full eligible, unavailable and unchanged counts. With the sample, the late snapshot has eight returns, two unavailable pairs and one unchanged pair on every page. Rewind `known_through` to 14:04 UTC to recover the four earlier returns. [Shared service fields](local-rest-research.md#return-distribution) · [Chart and example](chart-workspace.md#return-distribution-chart)
+
+
 ## Monthly returns
 
 Call the read-only `monthly_returns_as_of` tool with `history_csv`, `first_year`, `last_year` and an inclusive `observed_through` in `YYYY-MM-DDTHH:MM:SSZ` format. Supply up to 8 MiB of UTF-8 OHLCV and a range of up to 30 consecutive UTC years. The native engine applies the same close selection and return calculation as the browser calendar. [Monthly returns calendar](chart-workspace.md#monthly-returns-calendar).

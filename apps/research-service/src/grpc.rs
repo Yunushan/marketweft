@@ -12,8 +12,9 @@ use crate::{
         PortfolioScenariosPage, PortfolioScenariosQuery, RankComparisonPage, RankComparisonQuery,
         RecordedNotionalBarsPage, RecordedNotionalBarsQuery, RecordedPriceProfilePage,
         RecordedPriceProfileQuery, RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery,
-        RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenPage, ScreenQuery,
-        SessionRelativeVolumePage, SessionRelativeVolumeQuery,
+        RecordedTradePrintsPage, RecordedTradePrintsQuery, ReturnDistributionPage,
+        ReturnDistributionQuery, ScreenPage, ScreenQuery, SessionRelativeVolumePage,
+        SessionRelativeVolumeQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -43,6 +44,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
         )
         .route_service(
             "/marketweft.research.v1.Research/GetMonthlyReturns",
+            service.clone(),
+        )
+        .route_service(
+            "/marketweft.research.v1.Research/GetReturnDistribution",
             service.clone(),
         )
         .route_service(
@@ -221,6 +226,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<FormulaQuery>,
     ) -> Result<GrpcResponse<FormulaPage>, Status> {
         unary(request, analytics::evaluate_formula).await
+    }
+
+    async fn get_return_distribution(
+        &self,
+        request: GrpcRequest<ReturnDistributionQuery>,
+    ) -> Result<GrpcResponse<ReturnDistributionPage>, Status> {
+        unary(request, analytics::evaluate_return_distribution).await
     }
 
     async fn get_monthly_returns(

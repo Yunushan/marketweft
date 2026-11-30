@@ -6,6 +6,7 @@ package marketweft.research.v1;
 service Research {
   rpc EvaluateFormula(FormulaQuery) returns (FormulaPage);
   rpc GetMonthlyReturns(MonthlyReturnsQuery) returns (MonthlyReturnsPage);
+  rpc GetReturnDistribution(ReturnDistributionQuery) returns (ReturnDistributionPage);
   rpc GetMacroCalendar(MacroCalendarQuery) returns (MacroCalendarPage);
   rpc ScreenUniverse(ScreenQuery) returns (ScreenPage);
   rpc GetMarketBreadthSeries(MarketBreadthSeriesQuery) returns (MarketBreadthSeriesPage);
@@ -24,6 +25,34 @@ service Research {
   rpc GetEquityTargetDrift(EquityTargetDriftQuery) returns (EquityTargetDriftPage);
   rpc SnapshotOptions(OptionQuery) returns (OptionPage);
   rpc ValueAmericanOption(AmericanOptionQuery) returns (AmericanOptionResponse);
+}
+
+message ReturnDistributionQuery {
+  string history_csv = 1;
+  string known_through = 2;
+  uint32 width_basis_points = 3;
+  optional uint64 offset = 4;
+  optional uint64 limit = 5;
+}
+
+message ReturnDistributionBin {
+  string lower = 1;
+  string upper = 2;
+  uint32 count = 3;
+  int64 first_at = 4;
+  int64 last_at = 5;
+}
+
+message ReturnDistributionPage {
+  string known_through = 1;
+  uint32 width_basis_points = 2;
+  uint32 pairs = 3;
+  uint32 unavailable = 4;
+  uint32 unchanged = 5;
+  uint32 total_bins = 6;
+  uint32 offset = 7;
+  optional uint32 next_offset = 8;
+  repeated ReturnDistributionBin bins = 9;
 }
 
 message RecordedPriceProfileQuery {

@@ -247,6 +247,8 @@ The MCP server offers the same records as read-only pages with exact decimal str
 
 Call `ResearchEngine.return_distribution(history_csv, known_through=..., width_basis_points=100)` with the source OHLCV and an inclusive UTC cutoff. The result echoes the cutoff and width, includes exact signed bounds and timestamps for each occupied bin, and counts eligible, unavailable and unchanged pairs. [Native command and Python example](../../docs/chart-workspace.md#native-and-python-return-distribution).
 
+The read-only MCP tool `return_distribution_as_of` uses the same result and repeats the full counters on every page. [Tool contract](../../docs/local-mcp-research.md#return-distribution).
+
 ## Recorded price profiles
 
 Call `ResearchEngine.recorded_price_profile` with the recorded trades, inclusive UTC execution and observation cutoffs, bracket seconds and decimal price width. The result includes its query, exact signed bins, volume by aggressor, observed bracket count and both value areas. Empty profiles return `None` for both areas. [Recorded price profile examples](../../docs/price-profiles.md#research-interfaces).

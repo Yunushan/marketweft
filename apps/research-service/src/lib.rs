@@ -518,6 +518,11 @@ fn route_authority(
     Router::new()
         .route("/v1/formula", post(formula))
         .route("/v1/monthly-returns", post(monthly_returns))
+        .route("/v1/return-distribution", post(return_distribution))
+        .route(
+            "/v1/return-distribution/stream",
+            get(websocket::return_distribution),
+        )
         .route("/v1/macro-calendar", post(macro_calendar))
         .route("/v1/macro-calendar/stream", get(websocket::macro_calendar))
         .route(
@@ -778,6 +783,19 @@ async fn formula(
     request: Request,
 ) -> Result<Json<ResearchPage>, ApiError> {
     execute(state, request, Scope::Formula, analytics::formula).await
+}
+
+async fn return_distribution(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Formula,
+        analytics::return_distribution,
+    )
+    .await
 }
 
 async fn monthly_returns(

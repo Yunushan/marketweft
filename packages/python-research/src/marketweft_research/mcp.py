@@ -20,7 +20,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.26.0"
+SERVER_VERSION = "0.27.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -33,6 +33,7 @@ FINANCIAL_TOOL_NAME = "financial_snapshot_as_of"
 OPTION_SNAPSHOT_TOOL_NAME = "option_snapshot_as_of"
 AMERICAN_OPTION_TOOL_NAME = "american_option_valuation_as_of"
 MONTHLY_RETURNS_TOOL_NAME = "monthly_returns_as_of"
+RETURN_DISTRIBUTION_TOOL_NAME = "return_distribution_as_of"
 MACRO_CALENDAR_TOOL_NAME = "macro_calendar_as_of"
 PORTFOLIO_SCENARIOS_TOOL_NAME = "portfolio_scenarios_as_of"
 PORTFOLIO_ALLOCATION_TOOL_NAME = "portfolio_allocation_as_of"
@@ -853,6 +854,32 @@ RECORDED_TRADE_PRINTS_TOOL = {
     "outputSchema": RECORDED_TRADE_PRINTS_OUTPUT,
 }
 
+_RETURN_WIDTH = {"type": "integer", "minimum": 1, "maximum": 10_000}
+_RETURN_BIN_COUNT = {"type": "integer", "minimum": 0, "maximum": 99_999}
+RETURN_DISTRIBUTION_INPUT = _object_schema({
+    "history_csv": _MONTHLY_INPUT["history_csv"], "known_through": _UTC_SCHEMA,
+    "width_basis_points": _RETURN_WIDTH, "offset": _NOTIONAL_BAR_COUNT,
+    "limit": INPUT_SCHEMA["properties"]["limit"],
+}, optional=("offset", "limit"))
+RETURN_DISTRIBUTION_OUTPUT = _object_schema({
+    "known_through": _UTC_SCHEMA, "width_basis_points": _RETURN_WIDTH,
+    **dict.fromkeys(("pairs", "unavailable", "unchanged", "total_bins"), _RETURN_BIN_COUNT),
+    "offset": _NOTIONAL_BAR_COUNT,
+    "next_offset": {**_RETURN_BIN_COUNT, "type": ["integer", "null"]},
+    "bins": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
+        "lower": _TICKS_SCHEMA, "upper": _TICKS_SCHEMA,
+        "count": {**_RETURN_BIN_COUNT, "minimum": 1},
+        "first_at": _TIME_SCHEMA, "last_at": _TIME_SCHEMA,
+    })},
+})
+RETURN_DISTRIBUTION_TOOL = {
+    "name": RETURN_DISTRIBUTION_TOOL_NAME,
+    "description": "Page exact signed close-return bins through an inclusive UTC cutoff, with full coverage counts on every page.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": RETURN_DISTRIBUTION_INPUT,
+    "outputSchema": RETURN_DISTRIBUTION_OUTPUT,
+}
+
 _TRADE_WINDOW = dict.fromkeys(("from_at", "through_at", "known_at"), _UTC_SCHEMA)
 _PROFILE_SETTINGS = {
     "bracket_seconds": {"type": "integer", "minimum": 1, "maximum": _U32_MAX},
@@ -1161,7 +1188,7 @@ class ResearchServer:
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
-                              BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL]}
+                              BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL]}
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments")
@@ -1179,6 +1206,8 @@ class ResearchServer:
                 return self._option_snapshot(arguments)
             if name == AMERICAN_OPTION_TOOL_NAME:
                 return self._american_option(arguments)
+            if name == RETURN_DISTRIBUTION_TOOL_NAME:
+                return self._return_distribution(arguments)
             if name == MONTHLY_RETURNS_TOOL_NAME:
                 return self._monthly_returns(arguments)
             if name == MACRO_CALENDAR_TOOL_NAME:
@@ -1353,6 +1382,30 @@ class ResearchServer:
             "instrument": report.instrument, "known_at": known, "total_prints": len(report.prints),
             "offset": offset, "next_offset": end if end < len(report.prints) else None,
             "prints": [_fixed_fields(row, "sequence", "price_ticks", "size_ticks") for row in page],
+        })
+
+    def _return_distribution(self, arguments) -> dict:
+        schema = RETURN_DISTRIBUTION_INPUT
+        if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
+                or set(schema["required"]) - arguments.keys()):
+            raise RequestError(-32602, "Supply the documented return distribution arguments.")
+        history, known = arguments["history_csv"], arguments["known_through"]
+        if not isinstance(history, str) or not history or not isinstance(known, str):
+            raise RequestError(-32602, "Supply the history CSV and UTC cutoff as text.")
+        width = _integer(arguments, "width_basis_points", 0, 1, 10_000)
+        offset = _integer(arguments, "offset", 0, 0, 100_000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.return_distribution(history, known_through=known, width_basis_points=width)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        page = report.bins[offset:offset + limit]
+        end = offset + len(page)
+        return _structured({
+            "known_through": known, "width_basis_points": width, "pairs": report.pairs,
+            "unavailable": report.unavailable, "unchanged": report.unchanged, "total_bins": len(report.bins),
+            "offset": offset, "next_offset": end if end < len(report.bins) else None,
+            "bins": [_fixed_fields(bin, "lower", "upper") for bin in page],
         })
 
     def _recorded_price_profile(self, arguments) -> dict:

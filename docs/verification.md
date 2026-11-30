@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.336.0 · Return distribution transports
+
+- Linux x64 Rust integration tests verify formula scope, exact signed bounds above 64-bit range, empty prefixes and matching REST, WebSocket and gRPC pages. Resumed pages carry the same full coverage counts.
+- The installed Python wheel passes 82 tests. The official MCP client verifies read-only schemas, exact signed bins, page resume and rewind.
+
 ## 0.335.0 · Native and Python Return distribution
 
 - The native protocol and executable emit the exact bin and query rows for the inclusive early cutoff, later observations and rewind. They also verify an empty prefix and reject invalid dates and protocol versions.
