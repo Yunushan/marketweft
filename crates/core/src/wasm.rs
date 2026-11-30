@@ -1381,6 +1381,15 @@ pub extern "C" fn mw_portfolio_spin_off_basis_as_of(
 
 #[no_mangle]
 pub extern "C" fn mw_universe_screen(membership_bytes: usize) -> u32 {
+    universe_screen(membership_bytes, false)
+}
+
+#[no_mangle]
+pub extern "C" fn mw_universe_screen_report(membership_bytes: usize) -> u32 {
+    universe_screen(membership_bytes, true)
+}
+
+fn universe_screen(membership_bytes: usize, include_breadth: bool) -> u32 {
     use std::fmt::Write;
     process(|input| {
         let ([baseline_at, effective_at, known_at], csvs) = screen_inputs(input)?;
@@ -1390,7 +1399,21 @@ pub extern "C" fn mw_universe_screen(membership_bytes: usize) -> u32 {
         let universe = parse_universe(membership)?;
         let prices = PriceBook::parse(&universe, closes)?;
         let mut text = String::new();
-        for row in prices.screen(baseline_at, effective_at, known_at)? {
+        let rows = prices.screen(baseline_at, effective_at, known_at)?;
+        if include_breadth {
+            let breadth = crate::MarketBreadth::from_screen(&rows);
+            let net = breadth
+                .net_advances()
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            writeln!(
+                text,
+                "{}\t{}\t{}\t{}\t{}",
+                breadth.advancing, breadth.declining, breadth.unchanged, breadth.missing, net
+            )
+            .unwrap();
+        }
+        for row in rows {
             write!(
                 &mut text,
                 "{}\t{}\t",

@@ -52,6 +52,40 @@ pub struct ScreenRow<'a> {
     pub return_units: Option<i128>,
 }
 
+/// Exact close direction among active listings in a point-in-time screen.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct MarketBreadth {
+    pub advancing: usize,
+    pub declining: usize,
+    pub unchanged: usize,
+    pub missing: usize,
+}
+
+impl MarketBreadth {
+    pub fn from_screen(rows: &[ScreenRow<'_>]) -> Self {
+        let mut breadth = Self::default();
+        for row in rows {
+            match (row.baseline, row.current) {
+                (Some(base), Some(current)) => match current.ticks.cmp(&base.ticks) {
+                    Ordering::Greater => breadth.advancing += 1,
+                    Ordering::Less => breadth.declining += 1,
+                    Ordering::Equal => breadth.unchanged += 1,
+                },
+                _ => breadth.missing += 1,
+            }
+        }
+        breadth
+    }
+
+    /// A complete comparison is needed to distinguish a balanced zero from missing evidence.
+    pub fn net_advances(self) -> Option<i64> {
+        if self.advancing == 0 && self.declining == 0 && self.unchanged == 0 {
+            return None;
+        }
+        Some(self.advancing as i64 - self.declining as i64)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScreenCutoff {
     pub effective_at: i64,

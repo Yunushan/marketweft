@@ -10,6 +10,26 @@ const [wasm, csv] = await Promise.all([
 ]);
 const core = await instantiateMarketCore(Uint8Array.from(wasm).buffer);
 
+test('universe breadth retains exact active coverage and the existing rank evidence', async () => {
+  const read = name => readFile(new URL('../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8');
+  const [membership, prices] = await Promise.all([read('synthetic-universe'), read('synthetic-universe-prices')]);
+  const when = time => '2025-06-02T' + time + ':00Z';
+  const query = (baseline, effective, known) => core.universeScreenReport(membership, prices,
+    when(baseline), when(effective), when(known));
+  const pending = query('14:00', '14:10', '14:11');
+  assert.deepEqual(pending.breadth, { advancing: 1, declining: 0, unchanged: 0, missing: 1, netAdvances: 1 });
+  assert.deepEqual(pending.rows, core.universeScreen(membership, prices, when('14:00'), when('14:10'), when('14:11')));
+  assert.deepEqual(query('14:00', '14:10', '14:12').breadth,
+    { advancing: 2, declining: 0, unchanged: 0, missing: 0, netAdvances: 2 });
+  assert.deepEqual(query('14:20', '14:25', '14:25').breadth,
+    { advancing: 0, declining: 1, unchanged: 0, missing: 0, netAdvances: -1 });
+  assert.deepEqual(query('14:00', '14:35', '14:35'),
+    { breadth: { advancing: 0, declining: 0, unchanged: 0, missing: 0, netAdvances: null }, rows: [] });
+  assert.deepEqual(query('14:00', '14:45', '14:45').breadth,
+    { advancing: 0, declining: 0, unchanged: 0, missing: 1, netAdvances: null });
+  assert.deepEqual(query('14:00', '14:10', '14:11'), pending);
+});
+
 test('reported dividend withholding reconciles gross and net balances at each observed cutoff', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-dividend-withholding.csv', import.meta.url), 'utf8');
   const events = core.dividendLedger('DEMO:DIVIDEND', source, 100);

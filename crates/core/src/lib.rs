@@ -265,12 +265,12 @@ pub use rsi::relative_strength_index;
 pub use scenarios::{run_scenarios, ScenarioConfig, ScenarioReport, ScenarioStats, ThreeQuantiles};
 pub use screen::{
     HistoricalAllocation, ListingDownsideRiskPoint, ListingRiskPoint, ListingRiskQuery,
-    PortfolioAllocationListing, PortfolioAllocationReport, PortfolioAllocationSample,
-    PortfolioScenarioConfig, PortfolioScenarioPath, PortfolioScenarioReport,
-    PortfolioVarianceAllocation, PortfolioVarianceQuery, PortfolioVarianceReport,
-    PortfolioVarianceSample, PriceBook, PriceObservation, RelativeLegPoint, RelativePoint,
-    ScenarioAllocation, ScenarioCoverage, ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
-    ScreenRow,
+    MarketBreadth, PortfolioAllocationListing, PortfolioAllocationReport,
+    PortfolioAllocationSample, PortfolioScenarioConfig, PortfolioScenarioPath,
+    PortfolioScenarioReport, PortfolioVarianceAllocation, PortfolioVarianceQuery,
+    PortfolioVarianceReport, PortfolioVarianceSample, PriceBook, PriceObservation,
+    RelativeLegPoint, RelativePoint, ScenarioAllocation, ScenarioCoverage, ScreenComparisonLeg,
+    ScreenComparisonRow, ScreenCutoff, ScreenRow,
 };
 pub use sector::{Classification, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup};
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};

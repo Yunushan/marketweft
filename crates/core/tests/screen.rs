@@ -1,4 +1,4 @@
-use marketweft_core::{parse_universe, PriceBook, ScreenRow};
+use marketweft_core::{parse_universe, MarketBreadth, PriceBook, ScreenRow};
 
 const MEMBERSHIP: &str = include_str!("fixtures/synthetic-universe.csv");
 const PRICES: &str = include_str!("fixtures/synthetic-universe-prices.csv");
@@ -70,6 +70,56 @@ fn screen_tracks_membership_and_never_uses_a_close_before_observation() {
 }
 
 #[test]
+fn market_breadth_replays_late_closes_revisions_delistings_and_rewind() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(&universe, PRICES).unwrap();
+    let start = universe.checkpoints()[0];
+    let report = |base, end, known| {
+        MarketBreadth::from_screen(
+            &prices
+                .screen(start + base, start + end, start + known)
+                .unwrap(),
+        )
+    };
+    let check = |breadth: MarketBreadth, expected, net| {
+        assert_eq!(
+            [
+                breadth.advancing,
+                breadth.declining,
+                breadth.unchanged,
+                breadth.missing
+            ],
+            expected
+        );
+        assert_eq!(breadth.net_advances(), net);
+    };
+    check(report(0, 0, 0), [0, 0, 1, 0], Some(0));
+    check(report(0, 300, 300), [1, 0, 0, 0], Some(1));
+    let pending = report(0, 600, 719);
+    check(pending, [1, 0, 0, 1], Some(1));
+    check(report(0, 600, 720), [2, 0, 0, 0], Some(2));
+    check(report(600, 1200, 900), [0, 0, 0, 2], None);
+    let both = report(600, 1200, 1499);
+    check(both, [2, 0, 0, 0], Some(2));
+    check(report(600, 1200, 1500), [1, 0, 0, 0], Some(1));
+    check(report(1200, 1500, 1500), [0, 1, 0, 0], Some(-1));
+    check(report(0, 2100, 2100), [0, 0, 0, 0], None);
+    check(report(0, 2700, 2700), [0, 0, 0, 1], None);
+    let late = PRICES.replace("2025-06-02T14:16:00Z,50.5", "2025-06-02T14:24:00Z,50.5");
+    let delayed_prices = PriceBook::parse(&universe, &late).unwrap();
+    let delayed = |known| {
+        MarketBreadth::from_screen(
+            &delayed_prices
+                .screen(start + 600, start + 1200, start + known)
+                .unwrap(),
+        )
+    };
+    check(delayed(1439), [1, 1, 0, 0], Some(0));
+    assert_eq!(delayed(1440), both);
+    assert_eq!(report(0, 600, 719), pending);
+}
+
+#[test]
 fn exact_rank_is_deterministic_even_when_display_values_tie() {
     let membership = format!("{MEMBERSHIP}DEMO-BASKET,GAMMA-BASE,GAMMA-001,DEMO:GAMMA,2025-06-02T14:00:00Z,2025-06-02T14:00:00Z,add\n");
     let universe = parse_universe(&membership).unwrap();
@@ -102,6 +152,17 @@ fn exact_rank_is_deterministic_even_when_display_values_tie() {
             ("ALFA-001", Some(3), Some(0))
         ]
     );
+    let breadth = MarketBreadth::from_screen(&run(&exact));
+    assert_eq!(
+        breadth,
+        MarketBreadth {
+            advancing: 1,
+            declining: 1,
+            unchanged: 1,
+            missing: 0
+        }
+    );
+    assert_eq!(breadth.net_advances(), Some(0));
     let tie = input("1999999999.999999");
     assert_eq!(
         ranks(&run(&tie)),

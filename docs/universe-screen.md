@@ -38,6 +38,14 @@ DEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:12:00Z,56
 
 Screening is local and available offline after the app installs its asset cache. Membership reports and close prices stay in the current replay view. Use the sector heatmap below the screen to add dated classifications, coverage and attribution for the same listings. [Relative returns](relative-returns.md) · [Sector heatmap](sector-heatmap.md) · [Architecture decision](adr/0007-point-in-time-screen.md).
 
+## Market breadth
+
+The **Market breadth** readout counts advancing, declining, unchanged and missing listings among members effective at the target and known by the selected cutoff. Direction compares the exact stored close ticks, so a price move can count even when the displayed return rounds to zero. A missing endpoint counts toward **Missing**. A delisted or removed member leaves all four counts once that change is effective and known.
+
+Net advances equals advancing minus declining. A balanced result or a flat comparison can produce zero. The readout says **unavailable** when no member has both closes. The ranking rows beneath the counts retain each selected close and its observation time. [Nasdaq’s definition of advance–decline](https://www.nasdaq.com/glossary/b/ad).
+
+With the 14:00 UTC baseline, query effective 14:10 UTC on June 2, 2025. At a known cutoff of 14:11:59, there is one advance and one missing close. At 14:12:00, there are two advances and no missing closes. Effective 14:45 UTC after the delisting and new listing gives one missing baseline and unavailable net advances. Restoring the earlier cutoff restores the earlier counts. [TypeScript report](research-universe-screen.md#market-breadth-report).
+
 ## Compare ranks at two cutoffs
 
 Open **Compare ranks at two cutoffs** after loading the price reports. Enter a separate effective time and known time for **Before** and **After**, or copy the current replay pair into either side. Both sides use the selected screen baseline. Each rank calculation uses the reports known at its own cutoff, including revisions to the baseline close.

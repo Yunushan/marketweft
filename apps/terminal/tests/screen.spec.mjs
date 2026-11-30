@@ -22,6 +22,12 @@ test('screen ranks offline across additions, late prices, corrections and remova
   const results = () => table.locator('tbody tr').evaluateAll((rows) =>
     rows.map(row => [0, 1, 3].map(index => row.cells[index].textContent)),
   )
+  const breadth = screen.getByRole('group', { name: 'Market breadth', exact: true })
+  const expectBreadth = async (counts, net) => {
+    await expect(breadth.getByText(counts, { exact: true })).toBeVisible()
+    await expect(breadth.getByText('Net advances ' + net, { exact: true })).toBeVisible()
+  }
+  await expectBreadth('0 advancing · 0 declining · 1 unchanged · 0 missing', 0)
   const next = page.getByRole('button', { name: 'Next cutoff' })
   await next.click()
   expect(await results()).toEqual([['1', 'ALFA-001', '1%']])
@@ -29,6 +35,7 @@ test('screen ranks offline across additions, late prices, corrections and remova
   expect(await results()).toEqual([['1', 'ALFA-001', '2%'], ['Unranked', 'BETA-001', '—']])
   const beta = table.getByRole('row', { name: /BETA-001/ })
   await expect(beta.getByRole('cell').last()).toHaveText('Missing')
+  await expectBreadth('1 advancing · 0 declining · 0 unchanged · 1 missing', 1)
   const query = async (effective, known) => {
     await page.getByLabel('Effective time (UTC)').fill(utc(effective))
     await page.getByLabel('Known time (UTC)').fill(utc(known))
@@ -37,6 +44,7 @@ test('screen ranks offline across additions, late prices, corrections and remova
   await query('14:10:00', '14:12:00')
   expect(await results()).toEqual([['1', 'BETA-001', '12%'], ['2', 'ALFA-001', '2%']])
   await expect(beta).toContainText('Known ' + utc('14:12:00'))
+  await expectBreadth('2 advancing · 0 declining · 0 unchanged · 0 missing', 2)
   await query('14:10:00', '14:16:00')
   expect(await results()).toEqual([['1', 'ALFA-001', '2%'], ['2', 'BETA-001', '1%']])
   await query('14:20:00', '14:24:59')
@@ -45,11 +53,14 @@ test('screen ranks offline across additions, late prices, corrections and remova
   expect(await results()).toEqual([['1', 'BETA-001', '8%']])
   await query('14:35:00', '14:35:00')
   await expect(screen.getByText('No members at these cutoffs.')).toBeVisible()
+  await expectBreadth('0 advancing · 0 declining · 0 unchanged · 0 missing', 'unavailable')
   await query('14:45:00', '14:45:00')
   expect(await results()).toEqual([['Unranked', 'BETA-002', '—']])
   await expect(table.getByRole('row', { name: /BETA-002/ })).toContainText('Missing')
+  await expectBreadth('0 advancing · 0 declining · 0 unchanged · 1 missing', 'unavailable')
   await query('14:10:00', '14:11:59')
   expect(await results()).toEqual([['1', 'ALFA-001', '2%'], ['Unranked', 'BETA-001', '—']])
+  await expectBreadth('1 advancing · 0 declining · 0 unchanged · 1 missing', 1)
   await page.setViewportSize({ width: 360, height: 800 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
 })

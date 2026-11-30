@@ -35,6 +35,20 @@ const rows = research.universeScreen(
 
 With the bundled fixtures, BETA-001 ranks first with a return of 120,000 units, followed by ALFA-001 with 20,000. Each unit represents 0.0001 percentage points. Python exposes integers and TypeScript exposes `bigint` for exact returns, including values beyond the JavaScript safe-integer range.
 
+## Market breadth report
+
+The TypeScript SDK provides the counts alongside the same ranked evidence as `universeScreen`.
+
+```ts
+const { breadth, rows } = research.universeScreenReport(
+  membershipCsv, pricesCsv,
+  '2025-06-02T14:00:00Z', '2025-06-02T14:10:00Z', '2025-06-02T14:12:00Z',
+)
+// breadth = { advancing: 2, declining: 0, unchanged: 0, missing: 0, netAdvances: 2 }
+```
+
+Counts use exact closes at both endpoints. `netAdvances` is `null` when every active listing is missing an endpoint or when the universe is empty. [Market breadth rules](universe-screen.md#market-breadth).
+
 ## MCP
 
 Call `screen_universe_as_of` with `membership_csv`, `prices_csv`, `baseline_at`, `effective_at` and `known_at`. Each MCP row includes the selected membership change and its effective and observation times, the two close observations, rank and return. Close ticks and return units are decimal strings. Unavailable closes, returns or ranks are `null`.

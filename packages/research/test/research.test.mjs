@@ -9,6 +9,22 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the public SDK reports exact market breadth and preserves the ranking rows on rewind', async () => {
+  const read = name => readFile(new URL('../../../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices] = await Promise.all([read('synthetic-universe'), read('synthetic-universe-prices')])
+  const engine = await createResearchEngine(wasm)
+  const when = time => '2025-06-02T' + time + ':00Z'
+  const args = [membership, prices, when('14:00'), when('14:10')]
+  const early = engine.universeScreenReport(...args, when('14:11'))
+  assert.deepEqual(early.breadth, { advancing: 1, declining: 0, unchanged: 0, missing: 1, netAdvances: 1 })
+  assert.deepEqual(early.rows, engine.universeScreen(...args, when('14:11')))
+  assert.deepEqual(engine.universeScreenReport(...args, when('14:12')).breadth,
+    { advancing: 2, declining: 0, unchanged: 0, missing: 0, netAdvances: 2 })
+  assert.deepEqual(engine.universeScreenReport(...args, when('14:11')), early)
+  assert.deepEqual(engine.universeScreenReport(membership, prices, when('14:00'), when('14:00'), when('14:00')).breadth,
+    { advancing: 0, declining: 0, unchanged: 1, missing: 0, netAdvances: 0 })
+})
+
 test('the public SDK opts into consecutive inside and outside ranges at exact cutoffs', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8')
   const [calendar, source] = await Promise.all([fixture('synthetic-candle-pattern-sessions'), fixture('synthetic-inside-outside')])

@@ -580,6 +580,20 @@ export interface ScreenRow {
 }
 
 export type ScreenCutoff = { effective: string; known: string };
+export interface MarketBreadth {
+  advancing: number;
+  declining: number;
+  unchanged: number;
+  missing: number;
+  /** Advancing minus declining, or null when no listing has both closes. */
+  netAdvances: number | null;
+}
+
+export interface UniverseScreenReport {
+  breadth: MarketBreadth;
+  rows: ScreenRow[];
+}
+
 export type ScreenComparisonLeg = Pick<ScreenRow, 'rank' | 'returnUnits' | 'baseline' | 'current'> & {
   membership: { state: (typeof universeStatuses)[number]; changeId: string; effectiveAt: number; observedAt: number } | null;
 };
@@ -1584,6 +1598,8 @@ export interface MarketCore {
     before: ScreenCutoff, after: ScreenCutoff): ScreenComparisonRow[];
   universeScreen(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): ScreenRow[];
+  universeScreenReport(membership: string, prices: string, baselineAt: string,
+    effectiveAt: string, knownAt: string): UniverseScreenReport;
   relativeSeries(membership: string, prices: string, leftId: string, rightId: string,
     baselineAt: string, effectiveAt: string, knownAt: string): RelativePoint[];
   portfolioAllocation(membership: string, prices: string, listings: readonly string[],
@@ -1800,6 +1816,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_portfolio_spin_off_cash_as_of(membershipBytes: number, holdingsBytes: number, actionBytes: number): number;
   mw_portfolio_spin_off_basis_as_of(membershipBytes: number, holdingsBytes: number, actionBytes: number): number;
   mw_universe_screen(membershipBytes: number): number;
+  mw_universe_screen_report(membershipBytes: number): number;
   mw_compare_universe_ranks(membershipBytes: number): number;
   mw_relative_series(membershipBytes: number): number;
   mw_portfolio_allocation(membershipBytes: number, intervalSeconds: number): number;
@@ -2057,6 +2074,16 @@ function validateInterval(interval: number) {
   if (!Number.isInteger(interval) || interval < 1 || interval > 86400) {
     throw new Error('Replay interval must be 1–86,400 seconds.');
   }
+}
+
+function decodeScreenRows(text: string): ScreenRow[] {
+  if (!text) return [];
+  return text.slice(0, -1).split('\n').map(line => {
+    const [listingId, instrument, rank, change, baseline, current] = line.split('\t');
+    return { listingId, instrument, rank: rank === '' ? null : Number(rank),
+      returnUnits: change === '' ? null : BigInt(change), baseline: decodeScreenPrice(baseline),
+      current: decodeScreenPrice(current) };
+  });
 }
 
 function decodeScreenPrice(field: string): ScreenPrice | null {
@@ -4101,14 +4128,18 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     universeScreen(membership, prices, baselineAt, effectiveAt, knownAt) {
       screenInput([baselineAt, effectiveAt, knownAt], membership, prices);
       const membershipBytes = encoder.encode(membership).length;
-      const text = decoder.decode(output(api.mw_universe_screen(membershipBytes)));
-      if (!text) return [];
-      return text.slice(0, -1).split('\n').map(line => {
-        const [listingId, instrument, rank, change, baseline, current] = line.split('\t');
-        return { listingId, instrument, rank: rank === '' ? null : Number(rank),
-          returnUnits: change === '' ? null : BigInt(change), baseline: decodeScreenPrice(baseline),
-          current: decodeScreenPrice(current) };
-      });
+      return decodeScreenRows(decoder.decode(output(api.mw_universe_screen(membershipBytes))));
+    },
+    universeScreenReport(membership, prices, baselineAt, effectiveAt, knownAt) {
+      screenInput([baselineAt, effectiveAt, knownAt], membership, prices);
+      const text = decoder.decode(output(api.mw_universe_screen_report(encoder.encode(membership).length)));
+      const firstBreak = text.indexOf('\n');
+      const [advancing, declining, unchanged, missing, net] = text.slice(0, firstBreak).split('\t');
+      return {
+        breadth: { advancing: Number(advancing), declining: Number(declining), unchanged: Number(unchanged),
+          missing: Number(missing), netAdvances: net === '' ? null : Number(net) },
+        rows: decodeScreenRows(text.slice(firstBreak + 1)),
+      };
     },
     relativeSeries(membership, prices, leftId, rightId, baselineAt, effectiveAt, knownAt) {
       putPairInput(membership, prices, leftId, rightId, [baselineAt, effectiveAt, knownAt]);

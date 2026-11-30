@@ -49,7 +49,7 @@ export function UniverseScreen({
   const report = useMemo(() => {
     if (!prices) return null
     try {
-      return { rows: core.universeScreen(membership, prices.csv, baseline, effective, known) }
+      return { report: core.universeScreenReport(membership, prices.csv, baseline, effective, known) }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not rank this universe.' }
     }
@@ -99,7 +99,8 @@ export function UniverseScreen({
     }
   }
 
-  const rows = report?.rows
+  const rows = report?.report?.rows
+  const breadth = report?.report?.breadth
   const ranked = rows?.filter((row) => row.rank !== null).length
   return (
     <section className="side-card replay-panel replay-results" aria-labelledby="universe-screen">
@@ -130,10 +131,14 @@ export function UniverseScreen({
             </label>
             <button className="outline">Set baseline</button>
           </form>
-          {rows && (
+          {rows && breadth && (
             <>
               <p role="status">{ranked} ranked · {rows.length - (ranked ?? 0)} unranked</p>
               <p>{prices.source} · Baseline {baseline}</p>
+              <div role="group" aria-label="Market breadth">
+                <p>{breadth.advancing} advancing · {breadth.declining} declining · {breadth.unchanged} unchanged · {breadth.missing} missing</p>
+                <p>Net advances {breadth.netAdvances === null ? 'unavailable' : breadth.netAdvances}</p>
+              </div>
               {rows.length === 0 ? <p>No members at these cutoffs.</p> : (
                 <div className="replay-table-scroll">
                   <table aria-label="Universe price rankings" className="universe-table">

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.320.0 · Point-in-time market breadth
+
+- Rust verifies all four counts and net advances from the exact close pairs. It covers one-tick moves that round to zero, missing prices, close revisions, delayed membership reports, delisting and a successor with no baseline.
+- Wasm, TypeScript and offline Chromium verify late prices, empty and fully missing snapshots, exact ranking evidence and rewind at the same effective time.
+
 ## 0.319.0 · Inside and Outside Bars
 
 - Rust, Wasm and TypeScript verify strict full-range containment and expansion, equal-boundary exclusion, missing intervals and inclusive candle observation cutoffs.
