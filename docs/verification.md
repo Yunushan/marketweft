@@ -1,5 +1,9 @@
 # MarketWeft verification
 
+## 0.314.0 · Bézier curve drawings
+
+- Offline Chromium verifies exact signed prices through sub-tick midpoint resolution, fractional UTC times, projection onto irregular bars, edit persistence and version 98 restoration. The test also restores the previous backup and rejects a control outside the endpoint times.
+
 ## 0.313.0 · Adaptive and digital filters
 
 - Rust matches independently calculated signed price ticks at every observed prefix, retains exact flat-price and zero responses over the maximum history, and rejects invalid periods and out-of-order bars.

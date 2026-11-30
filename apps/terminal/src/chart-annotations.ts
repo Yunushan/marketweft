@@ -4,6 +4,7 @@ import { pitchforkOrigin } from './pitchfork-geometry'
 import { utc } from './workspace'
 
 type TrianglePoints = [DrawingEndpoint, DrawingEndpoint, DrawingEndpoint]
+type BezierKind = 'quadratic-curve' | 'cubic-curve'
 export type AnnotationCoordinate = 'price' | 'time'
 export type ChartAnnotation = { id: string } & (
   { kind: 'price'; ticks: number } | { kind: 'time'; time: number } |
@@ -14,6 +15,8 @@ export type ChartAnnotation = { id: string } & (
   { kind: 'rectangle'; start: DrawingEndpoint; end: DrawingEndpoint } |
   { kind: 'channel'; start: DrawingEndpoint; end: DrawingEndpoint; offsetTicks: number } |
   { kind: 'polyline'; points: DrawingEndpoint[] } |
+  { kind: 'quadratic-curve'; points: DrawingEndpoint[] } |
+  { kind: 'cubic-curve'; points: DrawingEndpoint[] } |
   { kind: 'fibonacci'; start: DrawingEndpoint; end: DrawingEndpoint } |
   { kind: 'fibonacci-fan'; start: DrawingEndpoint; end: DrawingEndpoint } |
   { kind: 'fibonacci-circles'; start: DrawingEndpoint; end: DrawingEndpoint } |
@@ -53,6 +56,8 @@ export const ANNOTATION_NAMES = {
   rectangle: 'Rectangle',
   channel: 'Parallel channel',
   polyline: 'Polyline',
+  'quadratic-curve': 'Quadratic Bézier curve',
+  'cubic-curve': 'Cubic Bézier curve',
   fibonacci: 'Fibonacci retracement',
   'fibonacci-fan': 'Fibonacci fan',
   'fibonacci-circles': 'Fibonacci circles',
@@ -107,6 +112,8 @@ export function sameAnnotation(first: ChartAnnotation, second: ChartAnnotation):
     case 'note':
       return second.kind === 'note' && first.text === second.text && sameEndpoint(first.start, second.start)
     case 'polyline':
+    case 'quadratic-curve':
+    case 'cubic-curve':
     case 'triangle':
     case 'pitchfork':
     case 'schiff-pitchfork':
@@ -127,8 +134,12 @@ export function sameAnnotation(first: ChartAnnotation, second: ChartAnnotation):
   }
 }
 
-export function hasPointList(kind: AnnotationKind): kind is 'polyline' | ThreePointKind {
-  return kind === 'polyline' || kind === 'triangle' || kind === 'pitchfork' ||
+export function isBezier(kind: AnnotationKind): kind is BezierKind {
+  return kind === 'quadratic-curve' || kind === 'cubic-curve'
+}
+
+export function hasPointList(kind: AnnotationKind): kind is 'polyline' | ThreePointKind | BezierKind {
+  return kind === 'polyline' || isBezier(kind) || kind === 'triangle' || kind === 'pitchfork' ||
     kind === 'schiff-pitchfork' || kind === 'modified-schiff-pitchfork' ||
     kind === 'fibonacci-extension' || kind === 'fibonacci-channel'
 }
@@ -205,6 +216,58 @@ export function validatePolyline(points: readonly DrawingEndpoint[]): void {
   if (points.length < 3) throw Error('A polyline needs at least three points.')
   if (points.some((point, index) => index > 0 && sameEndpoint(points[index - 1], point)))
     throw Error('Consecutive polyline points must differ.')
+}
+
+export function validateBezier(points: readonly DrawingEndpoint[], kind: BezierKind): void {
+  const count = kind === 'quadratic-curve' ? 3 : 4
+  if (points.length !== count) throw Error(ANNOTATION_NAMES[kind] + ' needs exactly ' + count + ' points.')
+  if (points[0].time >= points[count - 1].time ||
+      points.some((point, index) => index > 0 && point.time < points[index - 1].time))
+    throw Error('Curve control times must run from start to end, with the end later than the start.')
+}
+
+export function bezierMidpoint(points: readonly DrawingEndpoint[]) {
+  const weights = points.length === 3 ? [1n, 2n, 1n] : [1n, 3n, 3n, 1n]
+  const scale = points.length === 3 ? 250n : 125n
+  const timeMilliseconds = points.reduce((sum, point, index) => sum + BigInt(point.time) * weights[index], 0n) * scale
+  const priceBillionths = points.reduce((sum, point, index) => sum + BigInt(point.ticks) * weights[index], 0n) * scale
+  return { time: new Date(Number(timeMilliseconds)).toISOString().replace('.000Z', 'Z'), price: fixed(priceBillionths, 9) }
+}
+
+export function bezierCurve(points: readonly DrawingEndpoint[], from: number, through: number): DrawingEndpoint[] {
+  const start = points[0].time
+  const end = points[points.length - 1].time
+  if (through < start || from > end || through <= from) return []
+
+  const times = points.map(point => point.time - start)
+  const prices = points.map(point => point.ticks)
+  const coordinate = (values: number[], t: number) => {
+    const mix = (a: number, b: number) => a + t * (b - a)
+    const first = mix(values[0], values[1])
+    const second = mix(values[1], values[2])
+    if (values.length === 3) return mix(first, second)
+    return mix(mix(first, second), mix(second, mix(values[2], values[3])))
+  }
+  const parameter = (time: number) => {
+    if (time <= start) return 0
+    if (time >= end) return 1
+    let lower = 0
+    let upper = 1
+    for (let step = 0; step < 44; step++) {
+      const middle = (lower + upper) / 2
+      if (coordinate(times, middle) < time - start) lower = middle
+      else upper = middle
+    }
+    return (lower + upper) / 2
+  }
+  const first = parameter(from)
+  const last = parameter(through)
+  const segments = 96
+  return Array.from({ length: segments + 1 }, (_, index) => {
+    const t = index === segments ? last : first + (last - first) * index / segments
+    const time = Math.max(from, Math.min(through, start + coordinate(times, t)))
+    return { time, ticks: coordinate(prices, t) }
+  })
 }
 
 export function validateThreePoints(points: DrawingEndpoint[], kind: ThreePointKind, core: MarketCore): asserts points is TrianglePoints {

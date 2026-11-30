@@ -2,7 +2,7 @@
 
 # MarketWeft
 
-**0.313.0 · 0BSD**
+**0.314.0 · 0BSD**
 
 **दस्तावेज़ की भाषाएँ**
 
@@ -15,14 +15,14 @@
 
 MarketWeft विश्लेषकों, डेवलपरों और संचालकों के लिए स्थानीय शोध टर्मिनल है। यह अधिकृत OHLCV फ़ाइलें खोलता है, कैंडल और मात्रा दिखाता है, स्थिर दशमलव में SMA और EMA निकालता है और निगरानी सूची, चयन तथा संकेतक IndexedDB में रखता है। संसाधनों की कैशिंग के बाद ऑफ़लाइन चलता है। शामिल भाव और मात्राएँ कृत्रिम हैं और खाता नहीं चाहिए।
 
-MarketWeft 0.307.0 REST, WebSocket, gRPC और केवल पढ़ने वाले MCP से सत्र का सापेक्ष वॉल्यूम देता है। MarketWeft 0.7.0 किसी समय पर उपलब्ध जानकारी से मूल्य प्रतिफल के अनुसार यूनिवर्स स्क्रीनिंग जोड़ता है। सत्र-आधारित रीप्ले में शेयर विभाजन, नकद लाभांश, सदस्यता और डीलिस्टिंग हैं। रिपॉज़िटरी में अलग trading-bot सेवा के लिए केवल-पठन TypeScript ऑब्ज़र्वर और प्रायोगिक Tauri रैपर भी हैं। प्रदाता फ़ीड, ऑर्डर, हस्ताक्षरित इंस्टॉलर और बहु-उपयोगकर्ता होस्टिंग रोडमैप में हैं। Indicators मेनू में अब प्रति बार प्रतिशत के रूप में Garman–Klass और Rogers–Satchell अस्थिरता दिखती है। दो बार की अवधि चुनने पर दिए गए उदाहरण के अंतिम मान 13.207976% और 13.417559% हैं। [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) Recorded footprint में ट्रेड मार्कआउट का उदाहरण निष्पादन के दो सेकंड बाद ज्ञात कोट और प्रति इकाई 1.0000005 का मार्कआउट दिखाता है। [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) नेटिव कमांड और Python SDK टर्मिनल जैसे ही ट्रेड मार्कआउट और मूल कोट के प्रमाण लौटाते हैं। [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST, WebSocket, gRPC और केवल-पठन MCP वही ट्रेड मार्कआउट पृष्ठ लौटाते हैं। [Trade markout service](../local-rest-research.md#recorded-trade-markouts) Indicators मेनू में Parkinson, Yang–Zhang, Realized और Bipower Volatility की अलग अवधियाँ और सटीक विश्लेषण CSV हैं। [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) Indicators मेनू में FRAMA, SuperSmoother, दो-पोल हाई-पास फ़िल्टर और Roofing Filter हैं, हर पैनल की अपनी सेटिंग और सटीक विश्लेषण CSV के साथ। [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters)
+MarketWeft 0.307.0 REST, WebSocket, gRPC और केवल पढ़ने वाले MCP से सत्र का सापेक्ष वॉल्यूम देता है। MarketWeft 0.7.0 किसी समय पर उपलब्ध जानकारी से मूल्य प्रतिफल के अनुसार यूनिवर्स स्क्रीनिंग जोड़ता है। सत्र-आधारित रीप्ले में शेयर विभाजन, नकद लाभांश, सदस्यता और डीलिस्टिंग हैं। रिपॉज़िटरी में अलग trading-bot सेवा के लिए केवल-पठन TypeScript ऑब्ज़र्वर और प्रायोगिक Tauri रैपर भी हैं। प्रदाता फ़ीड, ऑर्डर, हस्ताक्षरित इंस्टॉलर और बहु-उपयोगकर्ता होस्टिंग रोडमैप में हैं। Indicators मेनू में अब प्रति बार प्रतिशत के रूप में Garman–Klass और Rogers–Satchell अस्थिरता दिखती है। दो बार की अवधि चुनने पर दिए गए उदाहरण के अंतिम मान 13.207976% और 13.417559% हैं। [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) Recorded footprint में ट्रेड मार्कआउट का उदाहरण निष्पादन के दो सेकंड बाद ज्ञात कोट और प्रति इकाई 1.0000005 का मार्कआउट दिखाता है। [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) नेटिव कमांड और Python SDK टर्मिनल जैसे ही ट्रेड मार्कआउट और मूल कोट के प्रमाण लौटाते हैं। [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST, WebSocket, gRPC और केवल-पठन MCP वही ट्रेड मार्कआउट पृष्ठ लौटाते हैं। [Trade markout service](../local-rest-research.md#recorded-trade-markouts) Indicators मेनू में Parkinson, Yang–Zhang, Realized और Bipower Volatility की अलग अवधियाँ और सटीक विश्लेषण CSV हैं। [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) Indicators मेनू में FRAMA, SuperSmoother, दो-पोल हाई-पास फ़िल्टर और Roofing Filter हैं, हर पैनल की अपनी सेटिंग और सटीक विश्लेषण CSV के साथ। [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters) आरेखण टूल में संपादन योग्य द्विघात और घन Bézier वक्र हैं, जिनके मध्य बिंदु पर चिह्न सहित सटीक कीमत और UTC समय दिखता है। [Bézier curves](../chart-workspace.md#bézier-curves)
 
 [ROADMAP.md](../../ROADMAP.md) · [docs/coverage.md](../../docs/coverage.md) · [Session relative volume service](../local-rest-research.md#session-relative-volume) · [Equity target research SDKs](../portfolio-replay.md#equity-target-research-sdks)
 
 <!-- section:02 -->
 ## पोर्टेबल टर्मिनल शुरू करें
 
-सफल GitHub सत्यापन से browser-terminal-attempt-N डाउनलोड करें। MarketWeft-browser-0.313.0.zip खोलें, dist/ को serve-terminal.mjs के साथ रखें और उसी फ़ोल्डर में आदेश चलाएँ। WebAssembly, Canvas, BigInt और IndexedDB वाले आधुनिक ब्राउज़र में http://127.0.0.1:4173/ खोलें। Node.js 22.12 या नया चाहिए। npm इंस्टॉल नहीं चाहिए। नेटवर्क बंद करने से पहले Offline ready देखें।
+सफल GitHub सत्यापन से browser-terminal-attempt-N डाउनलोड करें। MarketWeft-browser-0.314.0.zip खोलें, dist/ को serve-terminal.mjs के साथ रखें और उसी फ़ोल्डर में आदेश चलाएँ। WebAssembly, Canvas, BigInt और IndexedDB वाले आधुनिक ब्राउज़र में http://127.0.0.1:4173/ खोलें। Node.js 22.12 या नया चाहिए। npm इंस्टॉल नहीं चाहिए। नेटवर्क बंद करने से पहले Offline ready देखें।
 
 ```sh
 node serve-terminal.mjs

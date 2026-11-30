@@ -1,7 +1,7 @@
 import { fixed } from './fixed-point'
 import { useState } from 'react'
 import {
-  ANNOTATION_NAMES, cyclicTimeLines, fibonacciExtensions, fibonacciFanLevels, fibonacciTimeZones, formatAnnotationAnchor, hasPointList, hasRange, hasTwoPoints, parseAnnotationAnchor, rangeBounds, rangeCoordinate, sineLineLevels, validateAnnotationGeometry, validateNoteText, validatePolyline, validateThreePoints,
+  ANNOTATION_NAMES, bezierMidpoint, cyclicTimeLines, fibonacciExtensions, fibonacciFanLevels, fibonacciTimeZones, formatAnnotationAnchor, hasPointList, hasRange, hasTwoPoints, isBezier, parseAnnotationAnchor, rangeBounds, rangeCoordinate, sineLineLevels, validateAnnotationGeometry, validateBezier, validateNoteText, validatePolyline, validateThreePoints,
 } from './chart-annotations'
 import type { AnnotationCoordinate, AnnotationKind, ChartAnnotation } from './chart-annotations'
 import type { DrawingEndpoint, MarketCore, RiskRewardMeasurement, RiskRewardSide } from './market-core'
@@ -36,6 +36,10 @@ function draftAnnotation(draft: Draft, id: string, core: MarketCore): ChartAnnot
     return { id, kind, time: parseAnnotationAnchor('time', points[0].time) }
   if (hasPointList(kind)) {
     const anchors = points.map(pointValue)
+    if (isBezier(kind)) {
+      validateBezier(anchors, kind)
+      return { id, kind, points: anchors }
+    }
     if (kind !== 'polyline') {
       validateThreePoints(anchors, kind, core)
       return { id, kind, points: anchors }
@@ -92,6 +96,14 @@ function SineCycleValues({ start, end }: { start: DrawingEndpoint; end: DrawingE
   </dl>
 }
 
+function CurveMidpoint({ points }: { points: readonly DrawingEndpoint[] }) {
+  const { price, time } = bezierMidpoint(points)
+  return <dl className="ohlc chart-overlay-values" aria-label="Curve midpoint">
+    <div><dt>Price at t = 0.5</dt><dd>{price}</dd></div>
+    <div><dt>Time at t = 0.5 (UTC)</dt><dd>{time}</dd></div>
+  </dl>
+}
+
 function describeAnnotation(entry: ChartAnnotation): string {
   const name = ANNOTATION_NAMES[entry.kind] + ' '
   switch (entry.kind) {
@@ -113,6 +125,8 @@ function describeAnnotation(entry: ChartAnnotation): string {
       return name + entry.points.length + ' points, ' +
         describePoint(entry.points[0]) + ' to ' + describePoint(entry.points[entry.points.length - 1])
     case 'triangle':
+    case 'quadratic-curve':
+    case 'cubic-curve':
     case 'pitchfork':
     case 'fibonacci-extension':
     case 'fibonacci-channel':
@@ -170,9 +184,14 @@ export function ChartAnnotations({
   function edit(kind: AnnotationKind, original?: ChartAnnotation) {
     setPicker(null)
     setError('')
+    const curveControl = (fraction: number) => ({
+      time: defaults.start.time + Math.round((defaults.end.time - defaults.start.time) * fraction),
+      ticks: defaults.start.ticks + Math.round((defaults.end.ticks - defaults.start.ticks) * fraction),
+    })
     const defaultsForPointList = kind === 'fibonacci-channel'
       ? [defaults.prior, defaults.end, defaults.start]
-      : [defaults.prior, defaults.start, defaults.end]
+      : kind === 'cubic-curve' ? [defaults.start, curveControl(1 / 3), curveControl(2 / 3), defaults.end]
+        : [defaults.prior, defaults.start, defaults.end]
     const points = hasPointList(kind) ?
       (original && 'points' in original ? original.points : defaultsForPointList).map(pointFields) :
       hasTwoPoints(kind) || hasRange(kind) ?
@@ -249,6 +268,8 @@ export function ChartAnnotations({
       kind === 'fibonacci-channel' ? ['Baseline start', 'Baseline end', 'Width anchor'][point] :
       kind === 'fibonacci-circles' ? ['Centre', 'Radius anchor'][point] :
       kind === 'sine-line' ? ['Midline', 'First extremum'][point] :
+      kind === 'quadratic-curve' ? ['Start', 'Control', 'End'][point] :
+      kind === 'cubic-curve' ? ['Start', 'First control', 'Second control', 'End'][point] :
       vertex ? 'Point ' + (point + 1) :
       twoPoints ? point === 0 ? 'Start' : 'End' : ANNOTATION_NAMES[kind]
     const pickLabel = plan || vertex || twoPoints ? 'Pick ' + label.toLowerCase() + ' on chart' : 'Pick on chart'
@@ -352,6 +373,7 @@ export function ChartAnnotations({
                     </span>)}
                 </div>
               </details>}
+              {(entry.kind === 'quadratic-curve' || entry.kind === 'cubic-curve') && <CurveMidpoint points={entry.points} />}
               {entry.kind === 'sine-line' && <details className="research-details">
                 <summary>Sine cycle</summary>
                 <SineCycleValues start={entry.start} end={entry.end} />

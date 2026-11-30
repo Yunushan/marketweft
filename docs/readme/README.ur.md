@@ -2,7 +2,7 @@
 
 # MarketWeft
 
-**0.313.0 · 0BSD**
+**0.314.0 · 0BSD**
 
 **دستاویز کی زبانیں**
 
@@ -23,7 +23,7 @@ MarketWeft تجزیہ کاروں، ڈویلپرز اور آپریٹرز کا م�
 
 MarketWeft 0.307.0 REST، WebSocket، gRPC اور صرف پڑھنے والے MCP کے ذریعے سیشن کا نسبتی حجم فراہم کرتا ہے۔ MarketWeft 0.7.0 کسی وقت پر دستیاب معلومات کے مطابق قیمت کی واپسی سے یونیورس کی درجہ بندی شامل کرتا ہے۔ سیشن پر مبنی ری پلے میں اسٹاک اسپلٹ، نقد منافع، رکنیت اور ڈی لسٹنگ شامل ہیں۔ مخزن میں الگ trading-bot سروس کے لیے صرف پڑھنے والا TypeScript آبزرور اور تجرباتی Tauri ریپر بھی ہے۔ ڈیٹا فیڈز، آرڈرز، دستخط شدہ انسٹالر اور کثیر صارف ہوسٹنگ روڈمیپ میں ہیں۔
 
-</div> Indicators مینو میں اب Garman–Klass اور Rogers–Satchell کا اتار چڑھاؤ ہر بار کے لیے فیصد میں دکھایا جاتا ہے۔ دو بار کا دورانیہ منتخب کرنے پر شامل مثال کے آخری نتائج 13.207976% اور 13.417559% ہیں۔ [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) Recorded footprint میں ٹریڈ مارک آؤٹ کی مثال عمل درآمد کے دو سیکنڈ بعد معلوم کوٹ اور فی اکائی 1.0000005 کا مارک آؤٹ دکھاتی ہے۔ [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) نیٹو کمانڈ اور Python SDK ٹرمینل جیسے ہی ٹریڈ مارک آؤٹ اور اصل کوٹ کے شواہد دیتے ہیں۔ [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST، WebSocket، gRPC اور صرف پڑھنے والا MCP ٹریڈ مارک آؤٹ کے ایک جیسے صفحات دیتے ہیں۔ [Trade markout service](../local-rest-research.md#recorded-trade-markouts) Indicators مینو میں Parkinson، Yang–Zhang، Realized اور Bipower Volatility الگ دورانیوں اور درست تجزیاتی CSV کے ساتھ دستیاب ہیں۔ [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) Indicators مینو میں FRAMA، SuperSmoother، دو پول ہائی پاس فلٹر اور Roofing Filter ہر پینل کی الگ ترتیبات اور درست تجزیاتی CSV کے ساتھ دستیاب ہیں۔ [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters)
+</div> Indicators مینو میں اب Garman–Klass اور Rogers–Satchell کا اتار چڑھاؤ ہر بار کے لیے فیصد میں دکھایا جاتا ہے۔ دو بار کا دورانیہ منتخب کرنے پر شامل مثال کے آخری نتائج 13.207976% اور 13.417559% ہیں۔ [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) Recorded footprint میں ٹریڈ مارک آؤٹ کی مثال عمل درآمد کے دو سیکنڈ بعد معلوم کوٹ اور فی اکائی 1.0000005 کا مارک آؤٹ دکھاتی ہے۔ [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) نیٹو کمانڈ اور Python SDK ٹرمینل جیسے ہی ٹریڈ مارک آؤٹ اور اصل کوٹ کے شواہد دیتے ہیں۔ [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST، WebSocket، gRPC اور صرف پڑھنے والا MCP ٹریڈ مارک آؤٹ کے ایک جیسے صفحات دیتے ہیں۔ [Trade markout service](../local-rest-research.md#recorded-trade-markouts) Indicators مینو میں Parkinson، Yang–Zhang، Realized اور Bipower Volatility الگ دورانیوں اور درست تجزیاتی CSV کے ساتھ دستیاب ہیں۔ [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) Indicators مینو میں FRAMA، SuperSmoother، دو پول ہائی پاس فلٹر اور Roofing Filter ہر پینل کی الگ ترتیبات اور درست تجزیاتی CSV کے ساتھ دستیاب ہیں۔ [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters) ڈرائنگ ٹولز میں قابلِ تدوین دو درجی اور سہ درجی Bézier منحنی خطوط شامل ہیں، جن کے وسطی نقطے کی علامت سمیت قیمت اور UTC وقت درست دکھائے جاتے ہیں۔ [Bézier curves](../chart-workspace.md#bézier-curves)
 
 [ROADMAP.md](../../ROADMAP.md) · [docs/coverage.md](../../docs/coverage.md) · [Session relative volume service](../local-rest-research.md#session-relative-volume) · [Equity target research SDKs](../portfolio-replay.md#equity-target-research-sdks)
 
@@ -32,7 +32,7 @@ MarketWeft 0.307.0 REST، WebSocket، gRPC اور صرف پڑھنے والے MCP
 
 <div dir="rtl">
 
-کامیاب GitHub رن سے browser-terminal-attempt-N حاصل کریں۔ MarketWeft-browser-0.313.0.zip کھولیں، dist/ کو serve-terminal.mjs کے ساتھ رکھیں اور اسی فولڈر میں کمانڈ چلائیں۔ WebAssembly، Canvas، BigInt اور IndexedDB والے براؤزر میں http://127.0.0.1:4173/ کھولیں۔ Node.js 22.12 یا نیا چاہیے۔ npm کی تنصیب درکار نہیں۔ نیٹ بند کرنے سے پہلے Offline ready دیکھیں۔
+کامیاب GitHub رن سے browser-terminal-attempt-N حاصل کریں۔ MarketWeft-browser-0.314.0.zip کھولیں، dist/ کو serve-terminal.mjs کے ساتھ رکھیں اور اسی فولڈر میں کمانڈ چلائیں۔ WebAssembly، Canvas، BigInt اور IndexedDB والے براؤزر میں http://127.0.0.1:4173/ کھولیں۔ Node.js 22.12 یا نیا چاہیے۔ npm کی تنصیب درکار نہیں۔ نیٹ بند کرنے سے پہلے Offline ready دیکھیں۔
 
 </div>
 

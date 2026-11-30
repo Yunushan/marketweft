@@ -220,6 +220,14 @@ Each horizontal ray starts at the projection anchor. Its price is the anchor pri
 
 Workspace backup version 50 retains the exact UTC seconds and signed prices of the three anchors. [Backup format](workspace-backup.md).
 
+## Bézier curves
+
+Choose **New quadratic Bézier curve** or **New cubic Bézier curve** in **Chart drawings**. Both tools save a start and an end. A quadratic curve uses one control point, and a cubic curve uses two. Enter each price and UTC time or pick them from the chart. Control times must be in nondecreasing order between the start and end, and the end must be later than the start.
+
+The controls shape the curve between the two endpoints. The curve is computed in price and UTC coordinates, then projected onto the visible chart. Spacing between recorded observations uses the chart’s UTC interpolation. The drawing list shows the exact price and UTC time at curve parameter 0.5, including fractions of a price tick and a second. Asymmetric control times can move that point away from the middle of the elapsed time.
+
+For the bundled example on June 3, 2025, set the quadratic curve's three UTC anchors to 14:00:00, 14:00:59 and 14:04:00 and its prices to −3, −1.000001 and 3. It reads −0.5000005 at 14:01:29.500 UTC. A cubic curve with UTC anchors at 14:00:00, 14:00:59, 14:02:37 and 14:06:59 and prices −3, 5.000001, −5 and 3 reads 0.000000375 at 14:02:13.375 UTC. Both drawings are editable offline and restore with workspace backup version 98. [Synthetic drawing fixture](../crates/core/tests/fixtures/synthetic-bezier-drawings.csv)
+
 ## Sine line
 
 Choose **New sine line** and place the midline anchor and a later first extremum. Their price difference sets the signed amplitude. The elapsed UTC time between them is one quarter of the cycle. MarketWeft draws one complete cycle. It returns to the midline halfway through, reaches the opposite extremum at three quarters and finishes on the midline. [Sine drawing reference](https://www.tradingview.com/support/solutions/43000791685-sine-line-drawing-tool/)

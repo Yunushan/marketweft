@@ -4,7 +4,7 @@ import { Icon } from './Icons'
 import { fixed, MAX_CHART_PRICE_TICKS, tickPrice } from './fixed-point'
 import { ChartAnnotations } from './ChartAnnotations'
 import type { AnnotationPicker } from './ChartAnnotations'
-import { EMPTY_ANNOTATIONS, cyclicTimeLines, fibonacciExtensions, fibonacciFanLevels, fibonacciRetracements, fibonacciTimeZones, formatAnnotationAnchor, markerColumn, markerTimeWindow, sineLineCurve } from './chart-annotations'
+import { EMPTY_ANNOTATIONS, bezierCurve, cyclicTimeLines, fibonacciExtensions, fibonacciFanLevels, fibonacciRetracements, fibonacciTimeZones, formatAnnotationAnchor, markerColumn, markerTimeWindow, sineLineCurve } from './chart-annotations'
 import type { ChartAnnotation, TimeColumn } from './chart-annotations'
 import { isPriceStudy, studyOverlays, STUDIES } from './studies'
 import type { PanelLine, PanelStudy, StudyValue, StudyValues } from './studies'
@@ -892,12 +892,15 @@ function draw(
           const axis = x(column)
           line(axis, top, axis, priceBottom, '#70c0ab')
         }
-      } else if (annotation.kind === 'sine-line') {
+      } else if (annotation.kind === 'sine-line' || annotation.kind === 'quadratic-curve' || annotation.kind === 'cubic-curve') {
         const window = markerTimeWindow(markerTimeline, start - 0.5, view.end - 0.5)
         if (!window) continue
+        const points = annotation.kind === 'sine-line' ?
+          sineLineCurve(annotation.start, annotation.end, window.from, window.through) :
+          bezierCurve(annotation.points, window.from, window.through)
         let started = false
         ctx.beginPath()
-        for (const point of sineLineCurve(annotation.start, annotation.end, window.from, window.through)) {
+        for (const point of points) {
           const column = markerColumn(markerTimeline, point.time)
           if (column === null) continue
           const axis = x(column)
@@ -907,7 +910,8 @@ function draw(
           started = true
         }
         if (started) {
-          ctx.strokeStyle = '#da9eb9'
+          ctx.strokeStyle = annotation.kind === 'quadratic-curve' ? '#83cdbc' :
+            annotation.kind === 'cubic-curve' ? '#aaa7ec' : '#da9eb9'
           ctx.stroke()
         }
       } else if (annotation.kind === 'price-range') {

@@ -63,6 +63,8 @@ studies leave a blank while the close-based studies still have valid prices.
 Import digital-filters.csv and enable FRAMA, SuperSmoother, Two-Pole High-Pass
 and Roofing. Use period four for the first three and three and five for
 Roofing to compare the exact signed results in the analysis CSV.
+Import bezier-drawings.csv to try the quadratic and cubic curves in Chart
+drawings. The chart workspace guide lists exact anchors and midpoint values.
 Import rolling-regression.csv and enable Least Squares Moving Average with a
 three-bar period. The last fitted close is -3.5.
 Import true-range.csv and choose True Range histogram to inspect exact
@@ -376,6 +378,7 @@ def main():
     files["ohlc-volatility.csv"] = (fixture / "synthetic-ohlc-volatility.csv").read_bytes()
     files["rolling-log-volatility.csv"] = (fixture / "synthetic-rolling-log-volatility.csv").read_bytes()
     files["digital-filters.csv"] = (fixture / "synthetic-digital-filters.csv").read_bytes()
+    files["bezier-drawings.csv"] = (fixture / "synthetic-bezier-drawings.csv").read_bytes()
     files["time-underwater.csv"] = (fixture / "synthetic-time-underwater.csv").read_bytes()
     files["candle-pattern-sessions.csv"] = (fixture / "synthetic-candle-pattern-sessions.csv").read_bytes()
     for kind in ("underlying", "quotes"):

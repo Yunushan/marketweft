@@ -1,5 +1,5 @@
 import type { DrawingEndpoint, MarketCore, MeasuredDrawing } from './market-core'
-import { hasPointList, hasRange, rangeBounds, validAnnotationAnchor, validateAnnotationGeometry, validateNoteText, validatePolyline, validateThreePoints } from './chart-annotations'
+import { hasPointList, hasRange, isBezier, rangeBounds, validAnnotationAnchor, validateAnnotationGeometry, validateBezier, validateNoteText, validatePolyline, validateThreePoints } from './chart-annotations'
 import type { ChartAnnotation } from './chart-annotations'
 import { MAX_CHART_PRICE_TICKS } from './fixed-point'
 import { validIndicatorPeriod, validRsiPeriod } from './market-core'
@@ -214,7 +214,8 @@ export function preferences(core: MarketCore, value: unknown, ids: Set<string>):
         const coordinateFields = {
           price: ['ticks'], time: ['time'], 'anchored-vwap': ['time'], 'anchored-twap': ['time'], ray: ['start'], trend: ['start', 'end'],
           rectangle: ['start', 'end'], channel: ['start', 'end', 'offsetTicks'],
-          polyline: ['points'], fibonacci: ['start', 'end'], ellipse: ['start', 'end'], triangle: ['points'], pitchfork: ['points'], note: ['start', 'text'], arrow: ['start', 'end'],
+          polyline: ['points'], 'quadratic-curve': ['points'], 'cubic-curve': ['points'],
+          fibonacci: ['start', 'end'], ellipse: ['start', 'end'], triangle: ['points'], pitchfork: ['points'], note: ['start', 'text'], arrow: ['start', 'end'],
           'schiff-pitchfork': ['points'], 'modified-schiff-pitchfork': ['points'],
           'fibonacci-extension': ['points'], 'fibonacci-fan': ['start', 'end'], 'gann-fan': ['start', 'end'],
           'fibonacci-channel': ['points'], 'fibonacci-circles': ['start', 'end'], 'sine-line': ['start', 'end'],
@@ -243,6 +244,10 @@ export function preferences(core: MarketCore, value: unknown, ids: Set<string>):
         if (hasPointList(type)) {
           if (!Array.isArray(entry.points)) throw Error('Invalid chart annotation points.')
           const points = Array.from(entry.points, annotationEndpoint)
+          if (isBezier(type)) {
+            validateBezier(points, type)
+            return { id, kind: type, points }
+          }
           if (type !== 'polyline') {
             validateThreePoints(points, type, core)
             return { id, kind: type, points }
