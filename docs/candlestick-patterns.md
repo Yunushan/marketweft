@@ -51,6 +51,36 @@ Import `long-shadow-patterns.csv` and use `long-shadow-sessions.csv` with a 60-s
 
 A saved alert retains the exact current candle and all three chronologically ordered prior trend candles in `data.trend`. Each carries its opening and observed-close UTC times and integer OHLCV ticks. Discovery, saving and export use the existing source permissions. The TypeScript SDK runs the same rules with `replayCandlePatterns(calendar, interval, bars, cutoff, "long-shadow")`.
 
+## Native and Python pattern scans
+
+Build the local scanner with `cargo build --locked --release -p marketweft-core --bin marketweft-research`. The `candle-patterns` command accepts the family, nominal bar interval and exact inclusive UTC cutoff. Choose `classic`, `range` or `long-shadow`. The tab-delimited header ends with the calendar byte length. Follow it with a newline and the calendar and OHLCV files in that order.
+
+```sh
+calendar=crates/core/tests/fixtures/synthetic-long-shadow-sessions.csv
+history=crates/core/tests/fixtures/synthetic-long-shadow-patterns.csv
+calendar_bytes=$(wc -c < "$calendar" | tr -d '[:space:]')
+{
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+    marketweft-candle-patterns 1 long-shadow 60 2025-06-12T14:03:40Z "$calendar_bytes"
+  cat "$calendar" "$history"
+} | target/release/marketweft-research candle-patterns
+```
+
+The response header gives the version and hit count. The `Q` row echoes the family, interval and cutoff in Unix seconds. Each `C` row gives the pattern, the match and first context indexes in the original zero-based input, the two opening times and the observed close in Unix seconds. A scan with no hits returns its query row and an empty result.
+
+The installed Python SDK accepts the same CSV contents and returns typed hits. This example uses an initialized `ResearchEngine`.
+
+```python
+scan = engine.replay_candle_patterns(
+    calendar_csv, history_csv, interval_seconds=60,
+    known_at="2025-06-12T14:03:40Z", selection="long-shadow",
+)
+hit = scan.hits[-1]
+assert (hit.kind, hit.context_start_index, hit.bar_index) == ("shooting-star", 12, 15)
+```
+
+At 14:03:39 UTC the scan has only the first three matches. The fourth includes the 14:00 UTC context start and the 14:03:00 UTC candle open. The native and Python interfaces use the same completed-session replay as the terminal and TypeScript SDK.
+
 ## Morning and Evening Stars
 
 MarketWeft classifies three consecutive completed candles. The first real body must cover at least half its high–low range. The middle real body can be at most half the first body's width and must be separated from it by a strict price gap. The third real body must be wider than the middle, point in the opposite direction from the first, and close strictly past the first body's midpoint. A falling first candle with a gap below its body gives a Morning Star. A rising first candle with a gap above its body gives an Evening Star. A middle candle that meets the Doji rule selects the corresponding Doji Star. [Morning Star reference](https://ta-lib.org/functions/cdlmorningstar.html) · [Evening Star reference](https://ta-lib.org/functions/cdleveningstar.html)

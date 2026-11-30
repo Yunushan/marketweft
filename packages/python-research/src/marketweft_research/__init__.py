@@ -10,6 +10,7 @@ from typing import Sequence
 
 __all__ = [
     "AmericanOptionValuation", "OptionCashDividend",
+    "CandlePatternHit", "CandlePatternScan",
     "DividendLedgerEvent", "DividendLedgerMovement", "DividendLedgerSnapshot",
     "EquityConcentration", "EquityConcentrationPosition", "EquityConcentrationSnapshot",
     "EquityTargetDrift", "EquityTargetReport", "EquityTargetSnapshot",
@@ -51,6 +52,17 @@ _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _BREADTH_SERIES_PROTOCOL = "marketweft-breadth-series"
 _MONTHLY_PROTOCOL = "marketweft-monthly-returns"
 _RETURN_DISTRIBUTION_PROTOCOL = "marketweft-return-distribution"
+_CANDLE_PATTERN_PROTOCOL = "marketweft-candle-patterns"
+_CANDLE_CONTEXT = {
+    "classic": {
+        "doji": 0,
+        **dict.fromkeys(("bullish-engulfing", "bearish-engulfing", "piercing", "dark-cloud-cover",
+                         "bullish-harami", "bearish-harami", "bullish-harami-cross", "bearish-harami-cross"), 1),
+        **dict.fromkeys(("morning-star", "evening-star", "morning-doji-star", "evening-doji-star"), 2),
+    },
+    "range": dict.fromkeys(("inside-bar", "outside-bar"), 1),
+    "long-shadow": dict.fromkeys(("hammer", "hanging-man", "inverted-hammer", "shooting-star"), 3),
+}
 _MACRO_PROTOCOL = "marketweft-macro-calendar"
 _NOTIONAL_BARS_PROTOCOL = "marketweft-notional-bars"
 _TRADE_PRINTS_PROTOCOL = "marketweft-recorded-trade-prints"
@@ -122,6 +134,24 @@ class ScalarPluginPoint:
     time: int
     close: int
     value: int
+
+
+@dataclass(frozen=True)
+class CandlePatternHit:
+    kind: str
+    bar_index: int
+    context_start_index: int
+    opened_at: int
+    context_start_at: int
+    observed_at: int
+
+
+@dataclass(frozen=True)
+class CandlePatternScan:
+    selection: str
+    interval_seconds: int
+    known_at: int
+    hits: tuple[CandlePatternHit, ...]
 
 
 @dataclass(frozen=True)
@@ -1443,6 +1473,44 @@ def _epoch_second(instant: datetime) -> int:
             + instant.hour * 3600 + instant.minute * 60 + instant.second)
 
 
+def _candle_patterns(output: bytes, selection: str, interval: int, known: int) -> CandlePatternScan:
+    count, lines = _response(output, _CANDLE_PATTERN_PROTOCOL)
+    size = _whole(count)
+    if not 0 <= size <= 300_000 or len(lines) != size + 1:
+        raise ResearchError("Invalid candle pattern match count.")
+    if lines[0].split("\t") != ["Q", selection, str(interval), str(known)]:
+        raise ResearchError("Candle pattern settings differ from the request.")
+    prior_bars = _CANDLE_CONTEXT[selection]
+    hits = []
+    same_bar = set()
+    for line in lines[1:]:
+        fields = line.split("\t")
+        if len(fields) != 7 or fields[0] != "C" or fields[1] not in prior_bars:
+            raise ResearchError("Invalid candle pattern match.")
+        kind = fields[1]
+        index, context, opened, context_at, observed = map(_whole, fields[2:])
+        prior = prior_bars[kind]
+        if (not 0 <= context <= index < 100_000 or index - context != prior
+                or not _MIN_UTC_SECOND <= context_at <= opened < observed <= known
+                or observed - opened > interval or opened - context_at != prior * interval):
+            raise ResearchError("Invalid candle pattern evidence.")
+        if hits:
+            last = hits[-1]
+            if index < last.bar_index or observed < last.observed_at:
+                raise ResearchError("Candle pattern matches are out of order.")
+            if index == last.bar_index and (opened, observed) != (last.opened_at, last.observed_at):
+                raise ResearchError("Candle pattern matches disagree on the same bar.")
+            if index != last.bar_index:
+                if opened < last.observed_at:
+                    raise ResearchError("Candle pattern matches are out of order.")
+                same_bar.clear()
+        if kind in same_bar:
+            raise ResearchError("Duplicate candle pattern match.")
+        same_bar.add(kind)
+        hits.append(CandlePatternHit(kind, index, context, opened, context_at, observed))
+    return CandlePatternScan(selection, interval, known, tuple(hits))
+
+
 def _return_distribution(output: bytes, through: int, width_basis_points: int) -> ReturnDistribution:
     count, lines = _response(output, _RETURN_DISTRIBUTION_PROTOCOL)
     size = _whole(count)
@@ -2007,6 +2075,30 @@ class ResearchEngine:
                 raise ResearchError("Scalar plugin series rows must be ordered within the requested UTC range.")
             points.append(point)
         return tuple(points)
+
+    def replay_candle_patterns(
+        self, calendar_csv: str, history_csv: str, *, interval_seconds: int, known_at: str,
+        selection: str = "classic",
+    ) -> CandlePatternScan:
+        """Scan completed candles and return their original context indexes and UTC evidence."""
+        if not isinstance(selection, str) or selection not in _CANDLE_CONTEXT:
+            raise ValueError("Choose classic, range or long-shadow patterns.")
+        if type(interval_seconds) is not int or not 1 <= interval_seconds <= 0xffffffff:
+            raise ValueError("Use a positive whole bar interval in seconds.")
+        if not isinstance(known_at, str) or not _UTC.fullmatch(known_at):
+            raise ValueError("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")
+        try:
+            known = _epoch_second(datetime.fromisoformat(known_at[:-1]))
+        except ValueError as exc:
+            raise ValueError("Use a valid UTC observation cutoff.") from exc
+        calendar, history = calendar_csv.encode("utf-8"), history_csv.encode("utf-8")
+        if len(calendar) > _MAX_SESSION_CALENDAR_BYTES or len(history) > _MAX_CSV:
+            raise ValueError("Use a session calendar up to 1 MiB and OHLCV history up to 8 MiB.")
+        header = (
+            f"{_CANDLE_PATTERN_PROTOCOL}\t1\t{selection}\t{interval_seconds}\t{known_at}\t{len(calendar)}\n"
+        ).encode("ascii")
+        output = self._invoke(header + calendar + history, "candle-patterns")
+        return _candle_patterns(output, selection, interval_seconds, known)
 
     def return_distribution(
         self, csv: str, *, known_through: str, width_basis_points: int = 100,

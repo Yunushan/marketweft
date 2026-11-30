@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.338.0 · Native and Python candle scans
+
+- The native protocol and executable verify all three pattern sets, exact context indexes, original opening times and the shortened 14:03:40 UTC close.
+- The installed Python wheel passes 85 tests. It verifies empty prefixes, exact rewind, the observed context and rejection of inconsistent native records.
+
 ## 0.337.0 · Long-shadow candlestick patterns
 
 - Rust, Wasm and TypeScript verify all four shapes, signed prices, exact shadow boundaries, tied and missing trend context, and the inclusive shortened session close.

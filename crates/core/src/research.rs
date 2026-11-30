@@ -23,8 +23,9 @@ use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES}
 use crate::tick_bars::write_price_profile;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::{
-    observed_return_distribution, parse_csv, parse_dividends, parse_universe, AggressorSide,
-    AmericanValuation, AmericanValuationRequest, FinancialBook, Formula, Instrument,
+    observed_return_distribution, parse_csv, parse_dividends, parse_sessions, parse_universe,
+    replay_candle_patterns, replay_candle_range_patterns, replay_long_shadow_patterns,
+    AggressorSide, AmericanValuation, AmericanValuationRequest, FinancialBook, Formula, Instrument,
     ListingRiskQuery, OptionBook, PriceBook, ScreenComparisonRow, ScreenCutoff,
     TradeClassificationConfig, TradeTape, FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_INPUT_BYTES,
 };
@@ -51,6 +52,7 @@ pub const MAX_PRICE_PROFILE_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 256;
 pub const MAX_TRADE_MARKOUTS_REQUEST_BYTES: usize = 2 * MAX_INPUT_BYTES + 256;
 pub const MAX_DIVIDEND_LEDGER_REQUEST_BYTES: usize = 2 * MAX_CASH_DIVIDEND_CSV_BYTES + 256;
 pub const MAX_SESSION_VOLUME_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
+pub const MAX_CANDLE_PATTERN_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 128;
 pub const MAX_LISTING_RISK_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + 256;
 pub const MAX_PORTFOLIO_ALLOCATION_REQUEST_BYTES: usize =
     MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + 1024;
@@ -654,6 +656,56 @@ pub fn macro_calendar_request(bytes: &[u8]) -> Result<String, String> {
     Ok(format!(
         "marketweft-macro-calendar\t{PROTOCOL_VERSION}\t{count}\n{rows}"
     ))
+}
+
+/// Scan completed candles and return their exact closing and context observations.
+pub fn candle_pattern_request(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > MAX_CANDLE_PATTERN_REQUEST_BYTES {
+        return Err("Candle pattern request exceeds its byte limit.".into());
+    }
+    let request = std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 candle pattern request.")?;
+    let (header, payload) = request
+        .split_once('\n')
+        .ok_or("Missing candle pattern request header.")?;
+    let fields: Vec<_> = header.splitn(7, '\t').collect();
+    let ["marketweft-candle-patterns", "1", selection, interval, known, calendar_length] =
+        fields.as_slice()
+    else {
+        return Err("Invalid candle pattern request or protocol version.".into());
+    };
+    let interval = interval
+        .parse::<u32>()
+        .map_err(|_| "Use a whole bar interval in seconds.")?;
+    let known = exact_utc(known).ok_or("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")?;
+    let length = calendar_length
+        .parse::<usize>()
+        .map_err(|_| "Invalid session calendar byte length.")?;
+    let (calendar, history) = payload
+        .split_at_checked(length)
+        .ok_or("Invalid session calendar byte length.")?;
+    let calendar = parse_sessions(calendar)?;
+    let bars = parse_csv(history)?;
+    let hits = match *selection {
+        "classic" => replay_candle_patterns(&calendar, interval, &bars, known),
+        "range" => replay_candle_range_patterns(&calendar, interval, &bars, known),
+        "long-shadow" => replay_long_shadow_patterns(&calendar, interval, &bars, known),
+        _ => return Err("Choose classic, range or long-shadow patterns.".into()),
+    }?;
+    let mut result = format!(
+        "marketweft-candle-patterns\t{PROTOCOL_VERSION}\t{}\nQ\t{selection}\t{interval}\t{known}\n",
+        hits.len(),
+    );
+    for hit in hits {
+        let (name, prior) = hit.kind.wire();
+        let start = hit.bar_index - prior;
+        writeln!(
+            result,
+            "C\t{name}\t{}\t{start}\t{}\t{}\t{}",
+            hit.bar_index, bars[hit.bar_index].time, bars[start].time, hit.observed_at
+        )
+        .unwrap();
+    }
+    Ok(result)
 }
 
 /// Group observed adjacent close returns through an inclusive UTC cutoff.

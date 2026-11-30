@@ -24,6 +24,32 @@ pub enum CandlePattern {
     ShootingStar = 18,
 }
 
+impl CandlePattern {
+    pub(crate) fn wire(self) -> (&'static str, usize) {
+        match self {
+            Self::Doji => ("doji", 0),
+            Self::BullishEngulfing => ("bullish-engulfing", 1),
+            Self::BearishEngulfing => ("bearish-engulfing", 1),
+            Self::Piercing => ("piercing", 1),
+            Self::DarkCloudCover => ("dark-cloud-cover", 1),
+            Self::BullishHarami => ("bullish-harami", 1),
+            Self::BearishHarami => ("bearish-harami", 1),
+            Self::BullishHaramiCross => ("bullish-harami-cross", 1),
+            Self::BearishHaramiCross => ("bearish-harami-cross", 1),
+            Self::MorningStar => ("morning-star", 2),
+            Self::EveningStar => ("evening-star", 2),
+            Self::MorningDojiStar => ("morning-doji-star", 2),
+            Self::EveningDojiStar => ("evening-doji-star", 2),
+            Self::InsideBar => ("inside-bar", 1),
+            Self::OutsideBar => ("outside-bar", 1),
+            Self::Hammer => ("hammer", 3),
+            Self::HangingMan => ("hanging-man", 3),
+            Self::InvertedHammer => ("inverted-hammer", 3),
+            Self::ShootingStar => ("shooting-star", 3),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CandlePatternHit {
     pub kind: CandlePattern,

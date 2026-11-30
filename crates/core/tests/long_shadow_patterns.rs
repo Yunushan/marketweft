@@ -62,3 +62,76 @@ fn excludes_a_short_shadow_a_zero_body_and_an_incomplete_trend() {
             .is_empty()
     );
 }
+
+#[test]
+fn native_scan_preserves_context_open_times_and_an_exact_shortened_close() {
+    use marketweft_core::research::candle_pattern_request;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let request = |selection, known| {
+        format!(
+            "marketweft-candle-patterns\t1\t{selection}\t60\t{known}\t{}\n{CALENDAR}{SOURCE}",
+            CALENDAR.len()
+        )
+    };
+    let before = request("long-shadow", "2025-06-12T14:03:39Z");
+    let through = request("long-shadow", "2025-06-12T14:03:40Z");
+    let early = candle_pattern_request(before.as_bytes()).unwrap();
+    let late = candle_pattern_request(through.as_bytes()).unwrap();
+    assert!(early.starts_with("marketweft-candle-patterns\t1\t3\n"));
+    assert!(late.starts_with("marketweft-candle-patterns\t1\t4\n"));
+    assert_eq!(
+        early.lines().skip(2).collect::<Vec<_>>(),
+        late.lines().skip(2).take(3).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        late.lines().last().unwrap(),
+        format!(
+            "C\tshooting-star\t15\t12\t{}\t{}\t{}",
+            utc("2025-06-12T14:03:00Z"),
+            utc("2025-06-12T14:00:00Z"),
+            utc("2025-06-12T14:03:40Z")
+        )
+    );
+    let sessions = include_str!("fixtures/synthetic-candle-pattern-sessions.csv");
+    for (selection, source, name) in [
+        (
+            "classic",
+            include_str!("fixtures/synthetic-candle-patterns.csv"),
+            "doji",
+        ),
+        (
+            "range",
+            include_str!("fixtures/synthetic-inside-outside.csv"),
+            "inside-bar",
+        ),
+    ] {
+        let input = format!(
+            "marketweft-candle-patterns\t1\t{selection}\t60\t2026-01-12T14:06:00Z\t{}\n{sessions}{source}",
+            sessions.len(),
+        );
+        let result = candle_pattern_request(input.as_bytes()).unwrap();
+        assert!(result.contains(&format!("C\t{name}\t")));
+        assert!(!result.contains("shooting-star"));
+    }
+    assert!(
+        candle_pattern_request(request("anything", "2025-06-12T14:03:40Z").as_bytes()).is_err()
+    );
+
+    let mut process = Command::new(env!("CARGO_BIN_EXE_marketweft-research"))
+        .arg("candle-patterns")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    process
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(through.as_bytes())
+        .unwrap();
+    let output = process.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, late.as_bytes());
+}
