@@ -1,5 +1,5 @@
 import { validIndicatorPeriod } from './market-core'
-import type { AroonValue, Bar, BollingerMeasures, CloseOrderStatistics, CloseRegressionValues, CumulativeVolume, FloorPivotLevels, LogVolatility, MarketCore, OhlcVolatility, PriceBand } from './market-core'
+import type { AroonValue, Bar, BollingerMeasures, CloseOrderStatistics, CloseRegressionValues, CumulativeVolume, DigitalCloseFilters, FloorPivotLevels, LogVolatility, MarketCore, OhlcVolatility, PriceBand } from './market-core'
 import type { ExportOverlay } from './chart-export'
 
 export const STUDIES = {
@@ -74,6 +74,14 @@ export const STUDIES = {
   trima: { name: 'TRIMA', label: 'Triangular Moving Average', minPeriod: 1, defaultPeriod: 20, color: '#a3d0b1' },
   t3: { name: 'T3', label: 'Tillson T3', minPeriod: 1, defaultPeriod: 5, color: '#dbb3df' },
   kama: { name: 'KAMA', label: 'Kaufman Adaptive Moving Average', minPeriod: 1, defaultPeriod: 10, color: '#e2b764' },
+  frama: { name: 'Fractal Adaptive Moving Average', label: 'Fractal Adaptive Moving Average',
+    minPeriod: 2, defaultPeriod: 16, color: '#9ccfc8' },
+  super_smoother: { name: 'SuperSmoother', label: 'SuperSmoother',
+    minPeriod: 3, defaultPeriod: 10, color: '#dbbb87' },
+  high_pass_filter: { name: 'Two-Pole High-Pass Filter', label: 'Two-Pole High-Pass Filter',
+    minPeriod: 3, defaultPeriod: 48, color: '#8bb8eb' },
+  roofing_filter: { name: 'Roofing Filter', label: 'Roofing Filter', periodLabel: 'Roofing smoothing',
+    minPeriod: 3, defaultPeriod: 10, color: '#c9adf0' },
   kaufman_efficiency: { name: 'Kaufman Efficiency Ratio', label: 'Kaufman Efficiency Ratio',
     minPeriod: 1, defaultPeriod: 10, color: '#81d2c0' },
   dmi: { name: 'DMI', label: 'Directional Movement System', minPeriod: 1, defaultPeriod: 14, periodLabel: 'DI', color: '#aaa3f0' },
@@ -134,6 +142,7 @@ export const EXTRA_STUDY_PERIODS = {
   coppockFirstPeriod: { label: 'Coppock first change', defaultPeriod: 11 },
   coppockSecondPeriod: { label: 'Coppock second change', defaultPeriod: 14 },
   adxPeriod: { label: 'ADX smoothing', defaultPeriod: 14 },
+  roofingHighPeriod: { label: 'Roofing high-pass', defaultPeriod: 48 },
 } as const
 type ExtraStudyPeriod = keyof typeof EXTRA_STUDY_PERIODS
 const EXTRA_PERIODS_BY_STUDY: Partial<Record<StudyKind, readonly ExtraStudyPeriod[]>> = {
@@ -153,6 +162,7 @@ const EXTRA_PERIODS_BY_STUDY: Partial<Record<StudyKind, readonly ExtraStudyPerio
   coppock: ['coppockFirstPeriod', 'coppockSecondPeriod'],
   dmi: ['adxPeriod'],
   adxr: ['adxPeriod'],
+  roofing_filter: ['roofingHighPeriod'],
 }
 export function extraStudyPeriods(kind: StudyKind): readonly ExtraStudyPeriod[] {
   return EXTRA_PERIODS_BY_STUDY[kind] ?? []
@@ -189,7 +199,7 @@ const PRICE_AVERAGES = {
 } as const
 type PriceAverageKind = keyof typeof PRICE_AVERAGES
 type PriceStudyKind = BandKind | PriceAverageKind | 't3' | 'daily_pivots' | 'rolling_median' |
-  'time_series_forecast' | 'supertrend' | 'chandelier_exit'
+  'time_series_forecast' | 'supertrend' | 'chandelier_exit' | 'frama' | 'super_smoother'
 function isPriceAverage(kind: StudyKind): kind is PriceAverageKind {
   return Object.hasOwn(PRICE_AVERAGES, kind)
 }
@@ -263,6 +273,7 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
   const orderStatsByPeriod = new Map<number, CloseOrderStatistics[]>()
   const volatilityByPeriod = new Map<number, OhlcVolatility[]>()
   const logVolatilityByPeriod = new Map<number, LogVolatility[]>()
+  const digitalFiltersByPeriod = new Map<number, DigitalCloseFilters[]>()
   let cumulative: CumulativeVolume[] | undefined
   return STUDY_KINDS.flatMap<StudyValues>(kind => {
     const study = settings?.[kind]
@@ -346,6 +357,28 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
     if (isPriceAverage(kind)) {
       return [{ kind, periods: [period], heading: STUDIES[kind].name, priceOverlay: true,
         lines: [{ color: STUDIES[kind].color, series: core[PRICE_AVERAGES[kind]](period, bars) }],
+      }]
+    }
+    if (kind === 'frama') return [{ kind, periods: [period], heading: STUDIES[kind].name, priceOverlay: true,
+      lines: [{ color: STUDIES[kind].color, series: core.fractalAdaptiveMovingAverage(period, bars) }],
+    }]
+    if (kind === 'super_smoother' || kind === 'high_pass_filter') {
+      let values = digitalFiltersByPeriod.get(period)
+      if (!values) {
+        values = core.digitalCloseFilters(period, bars)
+        digitalFiltersByPeriod.set(period, values)
+      }
+      if (kind === 'super_smoother') return [{ kind, periods: [period], heading: STUDIES[kind].name,
+        priceOverlay: true, lines: [{ color: STUDIES[kind].color, series: values.map(row => row.superSmoother) }],
+      }]
+      return [{ kind, periods: [period], unit: 'price', zeroLine: true,
+        lines: [{ color: STUDIES[kind].color, series: values.map(row => row.highPass) }],
+      }]
+    }
+    if (kind === 'roofing_filter') {
+      const high = study.roofingHighPeriod ?? EXTRA_STUDY_PERIODS.roofingHighPeriod.defaultPeriod
+      return [{ kind, periods: [period, high], unit: 'price', zeroLine: true,
+        lines: [{ color: STUDIES[kind].color, series: core.roofingFilter(period, high, bars) }],
       }]
     }
     if (kind === 't3') {
@@ -604,6 +637,11 @@ const ORDERED_SLOW_PERIODS: Partial<Record<StudyKind, ExtraStudyPeriod>> = {
   volume_oscillator: 'volumeOscillatorSlowPeriod',
 }
 export function studyPeriodOrderError(kind: StudyKind, settings: StudySettings): string | undefined {
+  if (kind === 'roofing_filter') {
+    if (settings.period === undefined || settings.roofingHighPeriod === undefined || settings.period >= settings.roofingHighPeriod)
+      return 'The Roofing Filter smoothing period must be shorter than its high-pass period.'
+    return
+  }
   if (kind === 'ultimate') {
     const { period, ultimateMiddlePeriod: medium, ultimateLongPeriod: long } = settings
     if (period === undefined || medium === undefined || long === undefined || period >= medium || medium >= long)
@@ -619,5 +657,6 @@ export function studyPeriodOrderError(kind: StudyKind, settings: StudySettings):
 
 export function validStudyPeriod(kind: StudyKind, period: unknown): period is number {
   const description = STUDIES[kind]
-  return 'minPeriod' in description && validIndicatorPeriod(period) && period >= description.minPeriod
+  return 'minPeriod' in description && validIndicatorPeriod(period) &&
+    period >= description.minPeriod && (kind !== 'frama' || period % 2 === 0)
 }

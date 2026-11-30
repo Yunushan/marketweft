@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.313.0 · Adaptive and digital filters
+
+- Rust matches independently calculated signed price ticks at every observed prefix, retains exact flat-price and zero responses over the maximum history, and rejects invalid periods and out-of-order bars.
+- Wasm and the TypeScript SDK match the native results. Offline Chromium verifies both price overlays, signed filter panels, the exact analysis CSV, independent pane periods and restoration from the preceding workspace and version 97.
+
 ## 0.312.0 · Rolling log volatility
 
 - Rust matches independent high-precision Parkinson, Yang–Zhang, Realized and Bipower results, verifies every observed prefix, and runs the largest supported history with wide log returns.

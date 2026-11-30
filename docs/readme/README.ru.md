@@ -2,7 +2,7 @@
 
 # MarketWeft
 
-**0.312.0 · 0BSD**
+**0.313.0 · 0BSD**
 
 **Языки документации**
 
@@ -15,14 +15,14 @@
 
 MarketWeft — локальный исследовательский терминал для аналитиков, разработчиков и операторов. Он открывает разрешённые файлы OHLCV, показывает свечи и объёмы, рассчитывает SMA и EMA с фиксированной точкой и сохраняет список наблюдения, инструмент и индикаторы в IndexedDB. После кэширования работает офлайн. Встроенные цены и объёмы синтетические, учётная запись поставщика не нужна.
 
-MarketWeft 0.307.0 предоставляет относительный объём сессии через REST, WebSocket, gRPC и MCP в режиме чтения. MarketWeft 0.7.0 добавляет отбор по ценовой доходности среди участников с учётом данных, известных на момент запроса. Воспроизведение торговых сессий учитывает дробления, денежные дивиденды, состав выборки и делистинги. В репозитории также есть модуль TypeScript с доступом для чтения к отдельному сервису trading-bot и экспериментальная оболочка Tauri. Подключение поставщиков данных, заявки, подписанные установщики и многопользовательский режим остаются в плане. В меню Indicators теперь доступна волатильность Гармана–Класса и Роджерса–Сатчелла в процентах на бар. При окне из двух баров последние значения в прилагаемом примере равны 13,207976% и 13,417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) В Recorded footprint пример показывает котировку, известную через две секунды после сделки, и маркаут 1,0000005 на единицу. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) Нативная команда и Python SDK возвращают те же маркауты сделок и сведения об исходных котировках, что и терминал. [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST, WebSocket, gRPC и MCP только для чтения возвращают одинаковые страницы маркаутов. [Trade markout service](../local-rest-research.md#recorded-trade-markouts) В Indicators доступны волатильность Паркинсона, Янга–Чжана, реализованная и бистепенная волатильность с отдельными периодами и точным CSV. [Rolling log volatility](../chart-workspace.md#rolling-log-volatility)
+MarketWeft 0.307.0 предоставляет относительный объём сессии через REST, WebSocket, gRPC и MCP в режиме чтения. MarketWeft 0.7.0 добавляет отбор по ценовой доходности среди участников с учётом данных, известных на момент запроса. Воспроизведение торговых сессий учитывает дробления, денежные дивиденды, состав выборки и делистинги. В репозитории также есть модуль TypeScript с доступом для чтения к отдельному сервису trading-bot и экспериментальная оболочка Tauri. Подключение поставщиков данных, заявки, подписанные установщики и многопользовательский режим остаются в плане. В меню Indicators теперь доступна волатильность Гармана–Класса и Роджерса–Сатчелла в процентах на бар. При окне из двух баров последние значения в прилагаемом примере равны 13,207976% и 13,417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) В Recorded footprint пример показывает котировку, известную через две секунды после сделки, и маркаут 1,0000005 на единицу. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) Нативная команда и Python SDK возвращают те же маркауты сделок и сведения об исходных котировках, что и терминал. [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST, WebSocket, gRPC и MCP только для чтения возвращают одинаковые страницы маркаутов. [Trade markout service](../local-rest-research.md#recorded-trade-markouts) В Indicators доступны волатильность Паркинсона, Янга–Чжана, реализованная и бистепенная волатильность с отдельными периодами и точным CSV. [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) В Indicators доступны FRAMA, SuperSmoother, двухполюсный фильтр верхних частот и Roofing Filter с отдельными настройками для каждой панели и точным CSV. [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters)
 
 [ROADMAP.md](../../ROADMAP.md) · [docs/coverage.md](../../docs/coverage.md) · [Session relative volume service](../local-rest-research.md#session-relative-volume) · [Equity target research SDKs](../portfolio-replay.md#equity-target-research-sdks)
 
 <!-- section:02 -->
 ## Запуск переносимого терминала
 
-Откройте успешный запуск GitHub, скачайте browser-terminal-attempt-N и извлеките MarketWeft-browser-0.312.0.zip. Оставьте dist/ рядом с serve-terminal.mjs и выполните команду в этой папке. Откройте http://127.0.0.1:4173/ в актуальном браузере с WebAssembly, Canvas, BigInt и IndexedDB. Нужен Node.js 22.12 или новее. Установка npm не нужна. Перед отключением дождитесь Offline ready.
+Откройте успешный запуск GitHub, скачайте browser-terminal-attempt-N и извлеките MarketWeft-browser-0.313.0.zip. Оставьте dist/ рядом с serve-terminal.mjs и выполните команду в этой папке. Откройте http://127.0.0.1:4173/ в актуальном браузере с WebAssembly, Canvas, BigInt и IndexedDB. Нужен Node.js 22.12 или новее. Установка npm не нужна. Перед отключением дождитесь Offline ready.
 
 ```sh
 node serve-terminal.mjs

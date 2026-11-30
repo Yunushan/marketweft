@@ -9,6 +9,16 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the public SDK returns adaptive, low-pass, high-pass and roofing ticks', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-digital-filters.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  assert.equal(engine.fractalAdaptiveMovingAverage(4, bars).at(-1), 2_101_229n)
+  assert.deepEqual(engine.digitalCloseFilters(4, bars).at(-1), { superSmoother: 1_313_225n, highPass: 2_674_707n })
+  assert.equal(engine.roofingFilter(3, 5, bars).at(-1), -189_554n)
+  assert.equal(engine.roofingFilter(3, 6, bars).at(-1), -598_389n)
+})
+
 test('the public SDK distinguishes four rolling log volatility estimates in percentage millionths', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

@@ -3,7 +3,7 @@ import type { Bar, EquityConcentration, EquityTargetDrift, FormulaFunction, Form
 
 export type {
   AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, Bar, CandlePatternHit, CloseOrderStatistics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
-  DividendEvent, DividendMovement,
+  DigitalCloseFilters, DividendEvent, DividendMovement,
   CrossSectionActions, CrossSectionConfig, CrossSectionDividendPosting, CrossSectionReport,
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,
   FormulaFunction, FormulaResult, MacroRecord, MacroRelease, MonthlyClose, MonthlyReturn, NotionalBar, OptionAnalytics, OptionCashDividendReport, OptionReport, OptionSnapshot, OptionSource,
@@ -84,6 +84,9 @@ export interface MarketResearch {
   rollingCloseOrderStatistics: MarketCore['rollingCloseOrderStatistics']
   rollingOhlcVolatility: MarketCore['rollingOhlcVolatility']
   rollingLogVolatility: MarketCore['rollingLogVolatility']
+  digitalCloseFilters: MarketCore['digitalCloseFilters']
+  roofingFilter: MarketCore['roofingFilter']
+  fractalAdaptiveMovingAverage: MarketCore['fractalAdaptiveMovingAverage']
   easeOfMovement: MarketCore['easeOfMovement']
   negativeVolumeIndex: MarketCore['negativeVolumeIndex']
   leastSquaresMovingAverage: MarketCore['leastSquaresMovingAverage']
@@ -155,6 +158,9 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     rollingCloseOrderStatistics: core.rollingCloseOrderStatistics,
     rollingOhlcVolatility: core.rollingOhlcVolatility,
     rollingLogVolatility: core.rollingLogVolatility,
+    digitalCloseFilters: core.digitalCloseFilters,
+    roofingFilter: core.roofingFilter,
+    fractalAdaptiveMovingAverage: core.fractalAdaptiveMovingAverage,
     easeOfMovement: core.easeOfMovement,
     negativeVolumeIndex: core.negativeVolumeIndex,
     leastSquaresMovingAverage: core.leastSquaresMovingAverage,

@@ -4308,6 +4308,37 @@ pub extern "C" fn mw_rolling_log_volatility(period: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_digital_close_filters(period: usize) -> u32 {
+    process(|input| {
+        let rows = crate::digital_close_filters(period, &indicator_closes(input)?)?;
+        let mut bytes = Vec::with_capacity(rows.len() * 16);
+        for row in rows {
+            let [smoothed, high_pass] =
+                row.map_or([i64::MIN; 2], |row| [row.super_smoother, row.high_pass]);
+            bytes.extend_from_slice(&smoothed.to_le_bytes());
+            bytes.extend_from_slice(&high_pass.to_le_bytes());
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_roofing_filter(low_period: usize, high_period: usize) -> u32 {
+    process(|input| {
+        crate::roofing_filter(low_period, high_period, &indicator_closes(input)?)
+            .map(encode_indicator_values)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_fractal_adaptive_moving_average(period: usize) -> u32 {
+    process(|input| {
+        crate::fractal_adaptive_moving_average(period, &decode_bars(input)?)
+            .map(encode_indicator_values)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_donchian_channels(period: usize) -> u32 {
     process(|input| crate::donchian_channels(period, &decode_bars(input)?).map(encode_price_bands))
 }

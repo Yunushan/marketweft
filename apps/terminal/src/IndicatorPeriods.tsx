@@ -67,7 +67,7 @@ export function StudyControls({ kind, label, settings, saving, onApply }: {
       if (minPeriod !== undefined) {
         const bars = Number(period)
         if (!/^\d+$/.test(period.trim()) || !validStudyPeriod(kind, bars)) {
-          setError('period')
+          setError(kind === 'frama' ? 'Enter an even period from 2 to 100,000 bars.' : 'period')
           return
         }
         next.period = bars

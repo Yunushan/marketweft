@@ -23,6 +23,7 @@ mod cross_section_liquidity;
 mod cumulative_volume;
 mod delisting;
 mod depth;
+mod digital_filters;
 mod directional;
 mod displaced_price_and_mass;
 mod dividend;
@@ -139,6 +140,9 @@ pub use delisting::{
 pub use depth::{
     BestQuote, DepthExecution, DepthLevel, DepthStamp, DepthStatus, DepthSweep, DepthTape,
     DepthView, PaperDepthReplay, PaperDepthReport, StampedDepthLevel,
+};
+pub use digital_filters::{
+    digital_close_filters, fractal_adaptive_moving_average, roofing_filter, DigitalCloseFilters,
 };
 pub use directional::{adx_rating, directional_movement, DirectionalMovement};
 pub use displaced_price_and_mass::{detrended_price_oscillator, mass_index};

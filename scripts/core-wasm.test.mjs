@@ -3228,6 +3228,25 @@ test('harami and harami cross use both bodies and close-time observation without
   }
 });
 
+test('digital filters round exact signed ticks after calculating the complete observed prefix', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-digital-filters.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const adaptive = core.fractalAdaptiveMovingAverage(4, bars);
+  const paired = core.digitalCloseFilters(4, bars);
+  const roof = core.roofingFilter(3, 5, bars);
+  assert.deepEqual(adaptive.slice(0, 4), [null, null, null, 3_094_329n]);
+  assert.deepEqual(paired.at(-1), { superSmoother: 1_313_225n, highPass: 2_674_707n });
+  assert.equal(adaptive.at(-1), 2_101_229n);
+  assert.deepEqual(roof.slice(0, 5), [null, null, null, null, -1_889_571n]);
+  assert.equal(roof.at(-1), -189_554n);
+  assert.equal(core.roofingFilter(3, 6, bars).at(-1), -598_389n);
+  for (let end = 0; end <= bars.length; end++) {
+    assert.deepEqual(core.roofingFilter(3, 5, bars.slice(0, end)), roof.slice(0, end));
+  }
+  assert.throws(() => core.fractalAdaptiveMovingAverage(3, bars));
+  assert.throws(() => core.roofingFilter(5, 5, bars));
+});
+
 test('log volatility keeps range and close availability independent and rewinds each estimate', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

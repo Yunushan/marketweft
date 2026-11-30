@@ -412,6 +412,18 @@ For positive open `O`, high `H`, low `L` and close `C`, the simplified Garman–
 
 Warm-up and any window containing a nonpositive price leave both values blank. Flat positive bars contribute zero. A missing timestamp adds no observation. The bundled `ohlc-volatility.csv` example ends at 13.207976% and 13.417559% with two-bar periods. The research CSV columns are `garman_klass_2` and `rogers_satchell_2`. Workspace backups with these settings use version 95. [Synthetic volatility fixture](../crates/core/tests/fixtures/synthetic-ohlc-volatility.csv)
 
+### Adaptive and digital filters
+
+Enable **Fractal Adaptive Moving Average**, **SuperSmoother**, **Two-Pole High-Pass Filter**, or **Roofing Filter** in **Indicators**. FRAMA and SuperSmoother share the price axis. The high-pass and roofing lines use signed price units on their own scales with a zero guide. Each pane saves its settings in workspace backup version 97.
+
+- **Fractal Adaptive Moving Average (FRAMA)** smooths each high-low midpoint using the ranges of two consecutive half-windows and their combined range. The estimated dimension controls the exponential smoothing coefficient, bounded from 0.01 to 1. A flat half-window retains the last coefficient, initially 1. The average starts from the midpoint before the first complete window. The default is 16 bars and the period must be even, from 2 through 100,000. [Ehlers, Fractal Adaptive Moving Average](https://c.mql5.com/forextsd/forum/208/FRAMA%20g%20Fractal%20Adaptive%20Moving%20Average.pdf)
+- **SuperSmoother** applies a two-pole low-pass recurrence to the mean of the latest two closes. It seeds the recurrence with the first two observed closes. The default is 10 bars. The **Two-Pole High-Pass Filter** feeds the second difference of closes to a two-pole high-pass recurrence seeded with zero. Its default is 48 bars.
+- **Roofing Filter** smooths the unrounded high-pass output with SuperSmoother. Both stages start with zero. The default smoothing and high-pass periods are 10 and 48 bars. Digital filter periods range from 3 to 100,000 bars, with the roofing smoothing period strictly shorter than its high-pass period. The recurrences use the full π and square-root constants. [Ehlers, Predictive Indicators](https://c.mql5.com/forextsd/forum/118/predictiveindicators.pdf)
+
+Each series begins at its first complete observed window, using the high-pass period for Roofing. Calendar gaps add no artificial observations. The analysis CSV leaves warm-up cells blank and rounds final outputs once to six decimal places in price units.
+
+On the signed example, FRAMA, SuperSmoother and High-Pass each at period four end at 2.101229, 1.313225 and 2.674707. Roofing at 3/5 ends at −0.189554 and at 3/6 ends at −0.598389. The first four settings export as `frama_4`, `super_smoother_4`, `high_pass_filter_4` and `roofing_filter_3_5`. [Synthetic filter fixture](../crates/core/tests/fixtures/synthetic-digital-filters.csv)
+
 ### Rolling log volatility
 
 Enable **Parkinson Volatility**, **Yang–Zhang Volatility**, **Realized Volatility**, or **Bipower Volatility** in **Indicators**. Each reports a per-observation percentage without annualization and saves its own period in each pane. The default is 20 observations. Parkinson and Realized accept periods starting at one. Yang–Zhang and Bipower start at two.

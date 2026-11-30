@@ -102,10 +102,13 @@ const VOLUME_MOVEMENT_BACKUP_VERSION = 93
 const CLOSE_WATERFALL_BACKUP_VERSION = 94
 const OHLC_VOLATILITY_BACKUP_VERSION = 95
 const LOG_VOLATILITY_BACKUP_VERSION = 96
+const DIGITAL_FILTERS_BACKUP_VERSION = 97
 const SAMPLE_VERSION = 1
 
 function backupVersion({ preferences, series }: CatalogData) {
   const studies = Object.values(preferences.studies ?? {})
+  if (studies.some(pane => pane?.frama || pane?.super_smoother ||
+    pane?.high_pass_filter || pane?.roofing_filter)) return DIGITAL_FILTERS_BACKUP_VERSION
   if (studies.some(pane => pane?.parkinson || pane?.yang_zhang ||
     pane?.realized_volatility || pane?.bipower_volatility)) return LOG_VOLATILITY_BACKUP_VERSION
   if (studies.some(pane => pane?.garman_klass || pane?.rogers_satchell)) return OHLC_VOLATILITY_BACKUP_VERSION
@@ -351,6 +354,7 @@ export async function verifyWorkspaceBackup(
     CLOSE_WATERFALL_BACKUP_VERSION,
     OHLC_VOLATILITY_BACKUP_VERSION,
     LOG_VOLATILITY_BACKUP_VERSION,
+    DIGITAL_FILTERS_BACKUP_VERSION,
     PRICE_VOLUME_SCATTER_BACKUP_VERSION,
     NORMALIZED_PRICE_AND_RANGE_BACKUP_VERSION,
     STOCHASTIC_RSI_AND_ULTIMATE_BACKUP_VERSION,

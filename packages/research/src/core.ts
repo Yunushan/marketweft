@@ -1399,6 +1399,7 @@ export type RegressionChannel = { observations: number; startTicks: bigint; endT
 export type CloseRegressionValues = { slope: bigint | null; forecast: bigint | null };
 export type CloseOrderStatistics = { median: bigint | null; percentileRank: bigint | null };
 export type OhlcVolatility = { garmanKlass: bigint | null; rogersSatchell: bigint | null };
+export type DigitalCloseFilters = { superSmoother: bigint | null; highPass: bigint | null };
 export type LogVolatility = {
   parkinson: bigint | null;
   yangZhang: bigint | null;
@@ -1448,6 +1449,9 @@ export interface MarketCore {
   rollingCloseOrderStatistics(period: number, bars: readonly Bar[]): CloseOrderStatistics[];
   rollingOhlcVolatility(period: number, bars: readonly Bar[]): OhlcVolatility[];
   rollingLogVolatility(period: number, bars: readonly Bar[]): LogVolatility[];
+  digitalCloseFilters(period: number, bars: readonly Bar[]): DigitalCloseFilters[];
+  roofingFilter(lowPeriod: number, highPeriod: number, bars: readonly Bar[]): (bigint | null)[];
+  fractalAdaptiveMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   donchianChannels(period: number, bars: readonly Bar[]): (PriceBand | null)[];
   accelerationBands(period: number, bars: readonly Bar[]): (PriceBand | null)[];
   keltnerChannels(emaPeriod: number, atrPeriod: number, bars: readonly Bar[]): (PriceBand | null)[];
@@ -1672,6 +1676,9 @@ interface MarketExports extends WebAssembly.Exports {
   mw_rolling_close_order_statistics(period: number): number;
   mw_rolling_ohlc_volatility(period: number): number;
   mw_rolling_log_volatility(period: number): number;
+  mw_digital_close_filters(period: number): number;
+  mw_roofing_filter(lowPeriod: number, highPeriod: number): number;
+  mw_fractal_adaptive_moving_average(period: number): number;
   mw_donchian_channels(period: number): number;
   mw_acceleration_bands(period: number): number;
   mw_keltner_channels(emaPeriod: number, atrPeriod: number): number;
@@ -2980,6 +2987,23 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
           bipower: indicatorValue(result, offset + 24),
         };
       });
+    },
+    digitalCloseFilters(period, bars) {
+      validateIndicatorHistory(period, bars.length, 3);
+      putIndicatorCloses(bars);
+      return readIndicatorPairs(output(api.mw_digital_close_filters(period)), bars.length,
+        (superSmoother, highPass) => ({ superSmoother, highPass }));
+    },
+    roofingFilter(lowPeriod, highPeriod, bars) {
+      validateIndicatorHistory(lowPeriod, bars.length, 3);
+      validateIndicatorHistory(highPeriod, bars.length, 3);
+      putIndicatorCloses(bars);
+      return readIndicatorTicks(output(api.mw_roofing_filter(lowPeriod, highPeriod)), bars.length);
+    },
+    fractalAdaptiveMovingAverage(period, bars) {
+      validateIndicatorHistory(period, bars.length, 2);
+      putIndicatorBars(bars, 'Fractal Adaptive Moving Average');
+      return readIndicatorTicks(output(api.mw_fractal_adaptive_moving_average(period)), bars.length);
     },
     donchianChannels(period, bars) {
       validateIndicatorHistory(period, bars.length);
