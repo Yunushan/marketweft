@@ -82,6 +82,10 @@ Run `marketweft-research breadth-series` with a tab-separated header ending in L
 
 The response header contains the identifier, protocol and universe ID. Each interval row includes start and end as UTC seconds, advancing, declining, unchanged, missing, signed net advances and cumulative net advances. The last two fields are empty for an uncovered interval. The command emits at most 1,000 completed intervals, and a final partial interval is excluded. [Terminal breadth history](universe-screen.md#market-breadth-history).
 
+## Cumulative breadth through the research service
+
+Query the same regular grid through authenticated REST, WebSocket and gRPC or the read-only MCP tool. Pagination retains all earlier covered intervals in the cumulative sum. [REST, WebSocket and gRPC](local-rest-research.md#cumulative-market-breadth) · [MCP](local-mcp-research.md#cumulative-market-breadth).
+
 ## Native and Python market breadth
 
 The Python SDK returns an immutable report with the universe ID, market breadth and the ranked rows with both membership and price evidence.

@@ -20,13 +20,14 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.24.0"
+SERVER_VERSION = "0.25.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
 MIN_I64 = -(1 << 63)
 TOOL_NAME = "evaluate_historical_formula"
 SCREEN_TOOL_NAME = "screen_universe_as_of"
+BREADTH_SERIES_TOOL_NAME = "market_breadth_series_as_of"
 RANK_COMPARISON_TOOL_NAME = "compare_universe_ranks_as_of"
 FINANCIAL_TOOL_NAME = "financial_snapshot_as_of"
 OPTION_SNAPSHOT_TOOL_NAME = "option_snapshot_as_of"
@@ -312,6 +313,36 @@ def _object_schema(properties: dict, *, nullable: bool = False, optional: tuple[
         "required": [name for name in properties if name not in optional],
         "additionalProperties": False,
     }
+
+
+_BREADTH_SERIES_TIMES = ("from_at", "through_at", "known_at")
+_BREADTH_SERIES_REQUIRED_TEXT = ("membership_csv", "prices_csv", *_BREADTH_SERIES_TIMES)
+_BREADTH_SERIES_INPUT = _object_schema({
+    **{key: SCREEN_INPUT_SCHEMA["properties"][key] for key in ("membership_csv", "prices_csv")},
+    **{key: _UTC_SCHEMA for key in _BREADTH_SERIES_TIMES},
+    "interval_seconds": {"type": "integer", "minimum": 1, "maximum": 0xffffffff},
+    "offset": {"type": "integer", "minimum": 0, "maximum": MAX_ROWS, "default": 0},
+    "limit": SCREEN_INPUT_SCHEMA["properties"]["limit"],
+}, optional=("offset", "limit"))
+_BREADTH_SERIES_POINT = _object_schema({
+    "baseline_at": _TIME_SCHEMA,
+    "effective_at": _TIME_SCHEMA,
+    "breadth": _object_schema(_SCREEN_BREADTH_PROPERTIES),
+    "cumulative_net_advances": {"type": ["integer", "null"]},
+})
+BREADTH_SERIES_TOOL = {
+    "name": BREADTH_SERIES_TOOL_NAME,
+    "description": "Count exact close directions in the effective universe over complete UTC intervals using one independent knowledge cutoff. Reuse the same inputs with next_offset to page without resetting cumulative net advances.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": _BREADTH_SERIES_INPUT,
+    "outputSchema": _object_schema({
+        "universe": _SCREEN_PAGE_PROPERTIES["universe"],
+        "total_points": {"type": "integer", "minimum": 0, "maximum": MAX_ROWS},
+        "offset": {"type": "integer", "minimum": 0, "maximum": MAX_ROWS},
+        "next_offset": {"type": ["integer", "null"], "minimum": 0, "maximum": MAX_ROWS},
+        "points": {"type": "array", "maxItems": MAX_ROWS, "items": _BREADTH_SERIES_POINT},
+    }),
+}
 
 
 FINANCIAL_INPUT_SCHEMA = {
@@ -1094,7 +1125,8 @@ class ResearchServer:
                               AMERICAN_OPTION_TOOL, MONTHLY_RETURNS_TOOL, MACRO_CALENDAR_TOOL, PORTFOLIO_SCENARIOS_TOOL,
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
-                              DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL]}
+                              DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
+                              BREADTH_SERIES_TOOL]}
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments")
@@ -1102,6 +1134,8 @@ class ResearchServer:
                 return self._evaluate(arguments)
             if name == SCREEN_TOOL_NAME:
                 return self._screen(arguments)
+            if name == BREADTH_SERIES_TOOL_NAME:
+                return self._breadth_series(arguments)
             if name == RANK_COMPARISON_TOOL_NAME:
                 return self._rank_comparison(arguments)
             if name == FINANCIAL_TOOL_NAME:
@@ -1608,6 +1642,28 @@ class ResearchServer:
                 }
                 for row in page
             ],
+        })
+
+    def _breadth_series(self, arguments) -> dict:
+        if not isinstance(arguments, dict) or set(arguments) - _BREADTH_SERIES_INPUT["properties"].keys():
+            raise RequestError(-32602, "Supply only the documented market breadth series arguments.")
+        text = {key: arguments.get(key) for key in _BREADTH_SERIES_REQUIRED_TEXT}
+        if not all(isinstance(value, str) and value for value in text.values()):
+            raise RequestError(-32602, "Supply both CSVs and the start, end and known UTC times.")
+        interval = _integer(arguments, "interval_seconds", 0, 1, 0xffffffff)
+        offset = _integer(arguments, "offset", 0, 0, MAX_ROWS)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.market_breadth_series(**text, interval_seconds=interval)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+
+        page = report.points[offset:offset + limit]
+        end = offset + len(page)
+        return _structured({
+            "universe": report.universe, "total_points": len(report.points), "offset": offset,
+            "next_offset": end if end < len(report.points) else None,
+            "points": [asdict(point) for point in page],
         })
 
     def _rank_comparison(self, arguments) -> dict:

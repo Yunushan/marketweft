@@ -255,6 +255,59 @@ async fn monthly_returns_enforce_formula_scope_and_page_exact_historical_evidenc
 }
 
 #[tokio::test]
+async fn breadth_series_pages_share_full_history_and_rewind() {
+    let route = "/v1/universe/breadth-series";
+    let mut query = json!({
+        "membership_csv": MEMBERSHIP, "prices_csv": PRICES,
+        "from_at": "2025-06-02T14:00:00Z", "through_at": "2025-06-02T14:27:00Z",
+        "known_at": "2025-06-02T14:25:00Z", "interval_seconds": 300, "limit": 2,
+    });
+    let call = |data| send(request(route, Some(SCREEN_TOKEN), data));
+    assert_eq!(
+        send(request(route, Some(FORMULA_TOKEN), query.clone()))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let original = query.clone();
+    let (status, first) = call(query.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(first["total_points"], 5);
+    assert_eq!(first["next_offset"], 2);
+    assert_eq!(first["points"][1]["breadth"]["net_advances"], 0);
+    assert_eq!(first["points"][1]["cumulative_net_advances"], 1);
+
+    query["offset"] = first["next_offset"].clone();
+    let (_, gap) = call(query.clone()).await;
+    assert_eq!(gap["points"][0]["breadth"]["missing"], 2);
+    assert_eq!(gap["points"][0]["breadth"]["net_advances"], Value::Null);
+    assert_eq!(gap["points"][0]["cumulative_net_advances"], Value::Null);
+    assert_eq!(gap["next_offset"], 4);
+    query["offset"] = gap["next_offset"].clone();
+    let (_, last) = call(query.clone()).await;
+    assert_eq!(last["points"][0]["breadth"]["net_advances"], -1);
+    assert_eq!(last["points"][0]["cumulative_net_advances"], 0);
+    assert_eq!(last["next_offset"], Value::Null);
+
+    let mut late_report = original.clone();
+    late_report["known_at"] = json!("2025-06-02T14:12:00Z");
+    let (_, late) = call(late_report.clone()).await;
+    assert_eq!(late["points"][1]["cumulative_net_advances"], 3);
+    late_report["known_at"] = json!("2025-06-02T14:11:59Z");
+    let (_, early) = call(late_report).await;
+    assert_eq!(early["points"][1]["cumulative_net_advances"], 2);
+    assert_eq!(call(original.clone()).await, (StatusCode::OK, first));
+
+    query["offset"] = json!(1001);
+    assert_eq!(call(query).await.0, StatusCode::BAD_REQUEST);
+    let mut invalid = original;
+    invalid["interval_seconds"] = json!(true);
+    assert_eq!(call(invalid.clone()).await.0, StatusCode::BAD_REQUEST);
+    invalid["interval_seconds"] = json!(1);
+    assert_eq!(call(invalid).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
 async fn screen_exposes_membership_and_price_availability_at_each_cutoff() {
     let query = |known| {
         request(

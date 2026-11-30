@@ -6,13 +6,13 @@ use crate::{
         AmericanOptionQuery, AmericanOptionResponse, DividendLedgerPage, DividendLedgerQuery,
         EquityConcentrationPage, EquityConcentrationQuery, EquityTargetDriftPage,
         EquityTargetDriftQuery, FormulaPage, FormulaQuery, ListingDownsideRiskPage,
-        ListingDownsideRiskQuery, MacroCalendarPage, MacroCalendarQuery, MonthlyReturnsPage,
-        MonthlyReturnsQuery, OptionPage, OptionQuery, PortfolioAllocationQuery,
-        PortfolioAllocationResponse, PortfolioFxPage, PortfolioFxQuery, PortfolioScenariosPage,
-        PortfolioScenariosQuery, RankComparisonPage, RankComparisonQuery, RecordedNotionalBarsPage,
-        RecordedNotionalBarsQuery, RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery,
-        RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenPage, ScreenQuery,
-        SessionRelativeVolumePage, SessionRelativeVolumeQuery,
+        ListingDownsideRiskQuery, MacroCalendarPage, MacroCalendarQuery, MarketBreadthSeriesPage,
+        MarketBreadthSeriesQuery, MonthlyReturnsPage, MonthlyReturnsQuery, OptionPage, OptionQuery,
+        PortfolioAllocationQuery, PortfolioAllocationResponse, PortfolioFxPage, PortfolioFxQuery,
+        PortfolioScenariosPage, PortfolioScenariosQuery, RankComparisonPage, RankComparisonQuery,
+        RecordedNotionalBarsPage, RecordedNotionalBarsQuery, RecordedTradeMarkoutsPage,
+        RecordedTradeMarkoutsQuery, RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenPage,
+        ScreenQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -56,6 +56,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
             Router::new()
                 .route_service(
                     "/marketweft.research.v1.Research/ScreenUniverse",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/GetMarketBreadthSeries",
                     service.clone(),
                 )
                 .route_service(
@@ -233,6 +237,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<ScreenQuery>,
     ) -> Result<GrpcResponse<ScreenPage>, Status> {
         unary(request, analytics::evaluate_screen).await
+    }
+
+    async fn get_market_breadth_series(
+        &self,
+        request: GrpcRequest<MarketBreadthSeriesQuery>,
+    ) -> Result<GrpcResponse<MarketBreadthSeriesPage>, Status> {
+        unary(request, analytics::evaluate_market_breadth_series).await
     }
 
     async fn compare_universe_ranks(

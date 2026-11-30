@@ -20,6 +20,7 @@ The service prints the bound loopback address. The port defaults to 4174. Set `M
 | `POST /v1/monthly-returns` | `MARKETWEFT_FORMULA_TOKEN` | `history_csv`, `first_year`, `last_year` and an exact `observed_through` UTC timestamp |
 | `POST /v1/macro-calendar` | `MARKETWEFT_FORMULA_TOKEN` | Economic report `csv` and exact `published_through` and `known_at` UTC cutoffs |
 | `POST /v1/universe/screen` | `MARKETWEFT_SCREEN_TOKEN` | `membership_csv`, `prices_csv`, `baseline_at`, `effective_at` and `known_at` |
+| `POST /v1/universe/breadth-series` | `MARKETWEFT_SCREEN_TOKEN` | Membership and prices CSV, UTC start, end and known cutoffs, and a whole-second interval |
 | `POST /v1/universe/rank-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Both CSVs, a shared baseline and two effective and known cutoff pairs |
 | `POST /v1/universe/portfolio-scenarios` | `MARKETWEFT_SCREEN_TOKEN` | Point-in-time membership and price reports, allocations and deterministic sampling settings |
 | `POST /v1/portfolio/allocation` | `MARKETWEFT_SCREEN_TOKEN` | membership and prices CSV, listing IDs, UTC window and knowledge times, whole interval |
@@ -64,6 +65,14 @@ Use `marketweft.research.v1.Research/GetMacroCalendar` for a typed unary page ov
 Pass `"include_breadth": true` to `POST /v1/universe/screen` or send it in the query to `/v1/universe/screen/stream`. In gRPC set `include_breadth` on `ScreenQuery` before calling `ScreenUniverse`. These calls use the existing screen scope and accept the same CSVs, baseline, effective time and inclusive knowledge cutoff.
 
 Each returned page includes the same snapshot-wide `breadth` object with advancing, declining, unchanged, missing and signed net advance counts. In JSON `net_advances` is `null` when no listing has both exact closes. In gRPC it is absent in that case. To resume, reuse the same reports and cutoffs with the returned `next_offset` and keep `include_breadth` enabled. The field appears only when requested. [Market breadth calculations](universe-screen.md#market-breadth) · [MCP tool](research-universe-screen.md#mcp).
+
+## Cumulative market breadth
+
+Send the membership and price reports in `membership_csv` and `prices_csv` to `POST /v1/universe/breadth-series`. Supply exact `from_at`, `through_at` and `known_at` UTC timestamps and a positive whole-number `interval_seconds`. For a stream, open `/v1/universe/breadth-series/stream` with the same screen credential and send the JSON query as the first text frame. For gRPC, call `GetMarketBreadthSeries` with `MarketBreadthSeriesQuery`.
+
+A page contains the universe ID, `total_points`, `offset`, `next_offset` and `points`. Each point has integer UTC seconds for the two endpoints, the four close direction counts, and signed net and cumulative advances. Both advance values are `null` in JSON and absent in gRPC when no listing has both closes. A covered point may have either signed value equal to zero.
+
+The result contains at most 1,000 completed intervals. A final partial interval is excluded. Set `offset` to the returned `next_offset` with the original reports and cutoffs to continue. The sum includes covered intervals from the original start on every page, including when a WebSocket reconnects after a gap. [Exact close-pair and cutoff rules](universe-screen.md#market-breadth-history) · [Read-only MCP tool](local-mcp-research.md#cumulative-market-breadth).
 
 ## Compare universe ranks
 
@@ -189,6 +198,7 @@ Use a Protobuf client over HTTP/2 at the printed service address. The default lo
 | `GetMonthlyReturns` | `MARKETWEFT_FORMULA_TOKEN` |
 | `GetMacroCalendar` | `MARKETWEFT_FORMULA_TOKEN` |
 | `ScreenUniverse` | `MARKETWEFT_SCREEN_TOKEN` |
+| `GetMarketBreadthSeries` | `MARKETWEFT_SCREEN_TOKEN` |
 | `CompareUniverseRanks` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetPortfolioScenarios` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetPortfolioFx` | `MARKETWEFT_SCREEN_TOKEN` |

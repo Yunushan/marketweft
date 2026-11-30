@@ -74,7 +74,7 @@ class McpTest(unittest.TestCase):
                           mcp.PORTFOLIO_ALLOCATION_TOOL_NAME, mcp.NOTIONAL_BARS_TOOL_NAME,
                           mcp.LISTING_DOWNSIDE_RISK_TOOL_NAME, mcp.RECORDED_TRADE_PRINTS_TOOL_NAME,
                           mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
-                          mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME])
+                          mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
         self.assertIn("outputSchema", tools[0])
         pages = [message["result"]["structuredContent"] for message in replies[3:6]]
@@ -894,6 +894,50 @@ class McpTest(unittest.TestCase):
         self.assertEqual(missing, {"advancing": 0, "declining": 0, "unchanged": 0, "missing": 1, "net_advances": None})
         self.assertEqual(screen(11, include_breadth=1)["error"]["code"], -32602)
         self.assertEqual(screen(12, limit=1, include_breadth=True)["result"]["structuredContent"], report)
+
+    def test_breadth_series_resumes_with_exact_coverage_and_rewinds(self):
+        fixtures = ROOT / "crates/core/tests/fixtures"
+        arguments = {
+            "membership_csv": (fixtures / "synthetic-universe.csv").read_text(encoding="utf-8"),
+            "prices_csv": (fixtures / "synthetic-universe-prices.csv").read_text(encoding="utf-8"),
+            "from_at": "2025-06-02T14:00:00Z",
+            "through_at": "2025-06-02T14:27:00Z",
+            "known_at": "2025-06-02T14:25:00Z",
+            "interval_seconds": 300, "limit": 2,
+        }
+        server = mcp.ResearchServer(ResearchEngine(EXECUTABLE))
+        server.handle(rpc("initialize", 0, INITIALIZE))
+        server.handle(rpc("notifications/initialized"))
+
+        def query(**overrides):
+            return server.handle(rpc("tools/call", 1, {
+                "name": mcp.BREADTH_SERIES_TOOL_NAME, "arguments": {**arguments, **overrides},
+            }))
+
+        def page(**overrides):
+            return query(**overrides)["result"]["structuredContent"]
+
+        tool, = [tool for tool in server.handle(rpc("tools/list", 2))["result"]["tools"]
+                 if tool["name"] == mcp.BREADTH_SERIES_TOOL_NAME]
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertIn("interval_seconds", tool["inputSchema"]["required"])
+        first = page()
+        self.assertEqual(first["total_points"], 5)
+        gap = page(offset=first["next_offset"])
+        last = page(offset=gap["next_offset"])
+        self.assertIsNone(last["next_offset"])
+        points = first["points"] + gap["points"] + last["points"]
+        self.assertEqual([point["cumulative_net_advances"] for point in points], [1, 1, None, None, 0])
+        self.assertEqual([point["breadth"]["net_advances"] for point in points], [1, 0, None, None, -1])
+        self.assertEqual(points[2]["breadth"]["missing"], 2)
+        late = page(known_at="2025-06-02T14:12:00Z")
+        early = page(known_at="2025-06-02T14:11:59Z")
+        self.assertEqual(late["points"][1]["cumulative_net_advances"], 3)
+        self.assertEqual(early["points"][1]["cumulative_net_advances"], 2)
+        self.assertEqual(page(), first)
+        self.assertEqual(query(interval_seconds=True)["error"]["code"], -32602)
+        self.assertEqual(query(prices_path="local.csv")["error"]["code"], -32602)
+        self.assertTrue(query(interval_seconds=1)["result"]["isError"])
 
     def test_rank_comparison_pages_and_preserves_native_evidence(self):
         fixtures = ROOT / "crates/core/tests/fixtures"

@@ -154,7 +154,7 @@ Use `screen_universe_report` with the same membership and price CSV files and UT
 
 ## Cumulative market breadth
 
-Call `market_breadth_series` with the membership and price CSV strings, exact UTC start, end and known cutoffs, and an interval in whole seconds. The returned points carry exact counts and the signed cumulative sum. Each part of the requested grid with no complete close pair has `None` for both advance values. [Native breadth series and Python example](../../docs/research-universe-screen.md#native-and-python-cumulative-breadth).
+Call `market_breadth_series` with the membership and price CSV strings, exact UTC start, end and known cutoffs, and an interval in whole seconds. The returned points carry exact counts and the signed cumulative sum. Each part of the requested grid with no complete close pair has `None` for both advance values. [Native breadth series and Python example](../../docs/research-universe-screen.md#native-and-python-cumulative-breadth). The read-only MCP tool `market_breadth_series_as_of` returns the same points in pages. [MCP breadth history](../../docs/local-mcp-research.md#cumulative-market-breadth).
 
 ## Native protocol
 

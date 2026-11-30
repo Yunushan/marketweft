@@ -317,6 +317,50 @@ async fn streams_ranked_universe_pages_at_independent_knowledge_cutoffs() {
 }
 
 #[tokio::test]
+async fn breadth_series_stream_resumes_after_uncovered_intervals() {
+    let server = ResearchProcess::start(Settings::default());
+    let route = "/v1/universe/breadth-series/stream";
+    assert_http_error(
+        server.connect(route, Some(FORMULA_TOKEN), None).await,
+        StatusCode::FORBIDDEN,
+    );
+    let mut client = server
+        .connect(route, Some(SCREEN_TOKEN), None)
+        .await
+        .unwrap();
+    let mut query = json!({
+        "membership_csv": MEMBERSHIP, "prices_csv": PRICES,
+        "from_at": "2025-06-02T14:00:00Z", "through_at": "2025-06-02T14:27:00Z",
+        "known_at": "2025-06-02T14:25:00Z", "interval_seconds": 300, "limit": 2,
+    });
+    send(&mut client, query.clone()).await;
+    let first = frame(&mut client).await;
+    let gap = frame(&mut client).await;
+    let final_page = frame(&mut client).await;
+    assert_eq!(first["page"]["next_offset"], 2);
+    assert_eq!(gap["page"]["next_offset"], 4);
+    assert_eq!(
+        gap["page"]["points"][0]["cumulative_net_advances"],
+        Value::Null
+    );
+    assert_eq!(
+        final_page["page"]["points"][0]["cumulative_net_advances"],
+        0
+    );
+    assert_eq!(final_page["page"]["next_offset"], Value::Null);
+    assert!(matches!(next(&mut client).await, Message::Close(_)));
+
+    query["offset"] = gap["page"]["next_offset"].clone();
+    let mut resumed = server
+        .connect(route, Some(SCREEN_TOKEN), None)
+        .await
+        .unwrap();
+    send(&mut resumed, query).await;
+    assert_eq!(frame(&mut resumed).await, final_page);
+    assert!(matches!(next(&mut resumed).await, Message::Close(_)));
+}
+
+#[tokio::test]
 async fn rank_comparison_resumes_with_the_same_evidence_as_rest() {
     let server = ResearchProcess::start(Settings::default());
     let route = "/v1/universe/rank-comparison/stream";

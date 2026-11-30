@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.326.0 · Cumulative breadth research transports
+
+- The Linux x64 research service passes nine REST, nine WebSocket and thirteen gRPC integration tests. The cumulative breadth tests enforce screen scope, distinguish gaps from zero, and recover the same total at a resumed offset.
+- The installed Python wheel and official MCP client verify the read-only schema, exact advance counts at the two knowledge cutoffs surrounding the late observation, resumption after a data gap and exact rewind.
+
 ## 0.325.0 · Native and Python cumulative breadth
 
 - The native command verifies the exact UTC grid and evidence at late and revised cutoffs. It keeps both advance fields empty for an uncovered interval and returns zero when covered values balance.

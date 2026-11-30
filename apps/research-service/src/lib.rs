@@ -525,6 +525,7 @@ fn route_authority(
             get(websocket::monthly_returns),
         )
         .route("/v1/universe/screen", post(screen))
+        .route("/v1/universe/breadth-series", post(market_breadth_series))
         .route("/v1/universe/rank-comparison", post(rank_comparison))
         .route("/v1/trades/notional-bars", post(recorded_notional_bars))
         .route("/v1/trades/prints", post(recorded_trade_prints))
@@ -592,6 +593,10 @@ fn route_authority(
         .route("/v1/options/american/valuation", post(american_option))
         .route("/v1/formula/stream", get(websocket::formula))
         .route("/v1/universe/screen/stream", get(websocket::screen))
+        .route(
+            "/v1/universe/breadth-series/stream",
+            get(websocket::market_breadth_series),
+        )
         .route(
             "/v1/universe/rank-comparison/stream",
             get(websocket::rank_comparison),
@@ -920,6 +925,19 @@ async fn screen(
     request: Request,
 ) -> Result<Json<ResearchPage>, ApiError> {
     execute(state, request, Scope::Screen, analytics::screen).await
+}
+
+async fn market_breadth_series(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Screen,
+        analytics::market_breadth_series,
+    )
+    .await
 }
 
 async fn rank_comparison(

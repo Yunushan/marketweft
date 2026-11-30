@@ -8,7 +8,8 @@ use futures_util::{SinkExt, StreamExt};
 use marketweft_research_service::{
     proto::{
         research_client::ResearchClient, AmericanOptionQuery, FormulaQuery, MacroCalendarQuery,
-        MonthlyReturnsQuery, OptionQuery, RankComparisonQuery, ScreenQuery,
+        MarketBreadthSeriesQuery, MonthlyReturnsQuery, OptionQuery, RankComparisonQuery,
+        ScreenQuery,
     },
     research_router, Tokens,
 };
@@ -57,6 +58,55 @@ fn screen(effective: &str, known: &str) -> ScreenQuery {
         known_at: format!("2025-06-02T{known}:00Z"),
         ..ScreenQuery::default()
     }
+}
+
+#[tokio::test]
+async fn breadth_series_grpc_keeps_optional_gaps_and_zero() {
+    let server = ResearchProcess::start(Settings::default());
+    let mut client = connect(&server).await;
+    let mut query = MarketBreadthSeriesQuery {
+        membership_csv: MEMBERSHIP.into(),
+        prices_csv: PRICES.into(),
+        from_at: "2025-06-02T14:00:00Z".into(),
+        through_at: "2025-06-02T14:27:00Z".into(),
+        known_at: "2025-06-02T14:25:00Z".into(),
+        interval_seconds: 300,
+        offset: Some(2),
+        limit: Some(2),
+    };
+    assert_eq!(
+        client
+            .get_market_breadth_series(authorized(query.clone(), FORMULA_TOKEN))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::PermissionDenied
+    );
+    let gap = client
+        .get_market_breadth_series(authorized(query.clone(), SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(gap.total_points, 5);
+    assert_eq!(gap.next_offset, Some(4));
+    let point = &gap.points[0];
+    assert_eq!(point.effective_at - point.baseline_at, 300);
+    assert_eq!(point.breadth.as_ref().unwrap().missing, 2);
+    assert_eq!(point.breadth.as_ref().unwrap().net_advances, None);
+    assert_eq!(point.cumulative_net_advances, None);
+
+    query.offset = gap.next_offset.map(u64::from);
+    let last = client
+        .get_market_breadth_series(authorized(query, SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(last.next_offset, None);
+    assert_eq!(
+        last.points[0].breadth.as_ref().unwrap().net_advances,
+        Some(-1)
+    );
+    assert_eq!(last.points[0].cumulative_net_advances, Some(0));
 }
 
 #[tokio::test]

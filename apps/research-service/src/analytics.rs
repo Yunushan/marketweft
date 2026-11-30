@@ -6,6 +6,7 @@ use crate::{
         EquityTargetDriftQuery, EquityTargetDriftRow, EquityTargetEvidence, FormulaPage,
         FormulaQuery, FormulaRow, ListingDownsideRiskPage, ListingDownsideRiskQuery,
         ListingDownsideRiskRow, MacroCalendarPage, MacroCalendarQuery, MacroCalendarRow,
+        MarketBreadthSeriesPage, MarketBreadthSeriesPoint, MarketBreadthSeriesQuery,
         MonthlyReturnsClose, MonthlyReturnsPage, MonthlyReturnsQuery, MonthlyReturnsRow,
         OptionModel, OptionPage, OptionQuery, OptionRow, OptionUnderlying,
         PortfolioAllocationListing, PortfolioAllocationQuery, PortfolioAllocationResponse,
@@ -48,6 +49,7 @@ pub(crate) enum ResearchPage {
     MonthlyReturns(MonthlyReturnsPage),
     MacroCalendar(MacroCalendarPage),
     Screen(ScreenPage),
+    MarketBreadthSeries(MarketBreadthSeriesPage),
     RankComparison(RankComparisonPage),
     RecordedNotionalBars(RecordedNotionalBarsPage),
     RecordedTradePrints(RecordedTradePrintsPage),
@@ -1418,13 +1420,7 @@ pub(crate) fn evaluate_screen(
             total_rows: ranked.len() as u32,
             offset,
             next_offset,
-            breadth: breadth.map(|counts| ScreenBreadth {
-                advancing: counts.advancing as u32,
-                declining: counts.declining as u32,
-                unchanged: counts.unchanged as u32,
-                missing: counts.missing as u32,
-                net_advances: counts.net_advances().map(|net| net as i32),
-            }),
+            breadth: breadth.map(ScreenBreadth::from),
             rows: ranked[range]
                 .iter()
                 .map(|row| ScreenRow {
@@ -1437,6 +1433,71 @@ pub(crate) fn evaluate_screen(
                     return_units: row.return_units.map(|value| value.to_string()),
                     baseline: close(row.baseline),
                     current: close(row.current),
+                })
+                .collect(),
+        },
+    );
+    Ok(())
+}
+
+impl From<MarketBreadth> for ScreenBreadth {
+    fn from(counts: MarketBreadth) -> Self {
+        Self {
+            advancing: counts.advancing as u32,
+            declining: counts.declining as u32,
+            unchanged: counts.unchanged as u32,
+            missing: counts.missing as u32,
+            net_advances: counts.net_advances().map(|net| net as i32),
+        }
+    }
+}
+
+pub(crate) fn market_breadth_series(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_market_breadth_series(request(bytes)?, &mut |page| {
+        emit(ResearchPage::MarketBreadthSeries(page))
+    })
+}
+
+pub(crate) fn evaluate_market_breadth_series(
+    params: MarketBreadthSeriesQuery,
+    emit: &mut dyn FnMut(MarketBreadthSeriesPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(params.offset, params.limit, MAX_RESULTS)?;
+    let (Some(from), Some(through), Some(known)) = (
+        parse_exact_utc(&params.from_at),
+        parse_exact_utc(&params.through_at),
+        parse_exact_utc(&params.known_at),
+    ) else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Supply exact start, end and known UTC times.",
+        ));
+    };
+    let universe = parse_universe(&params.membership_csv).map_err(analytical_error)?;
+    let prices = PriceBook::parse(&universe, &params.prices_csv).map_err(analytical_error)?;
+    let points = prices
+        .market_breadth_series(from, through, known, params.interval_seconds)
+        .map_err(analytical_error)?;
+    pages(
+        offset,
+        limit,
+        points.len(),
+        emit,
+        |offset, range, next_offset| MarketBreadthSeriesPage {
+            universe: universe.name().to_owned(),
+            total_points: points.len() as u32,
+            offset,
+            next_offset,
+            points: points[range]
+                .iter()
+                .map(|point| MarketBreadthSeriesPoint {
+                    baseline_at: point.baseline_at,
+                    effective_at: point.effective_at,
+                    breadth: Some(point.breadth.into()),
+                    cumulative_net_advances: point.cumulative_net_advances,
                 })
                 .collect(),
         },

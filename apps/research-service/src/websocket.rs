@@ -64,6 +64,21 @@ pub(crate) async fn screen(
     upgrade(state, &headers, ws, Scope::Screen, analytics::screen).await
 }
 
+pub(crate) async fn market_breadth_series(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::market_breadth_series,
+    )
+    .await
+}
+
 pub(crate) async fn rank_comparison(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,
