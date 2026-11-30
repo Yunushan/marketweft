@@ -98,8 +98,8 @@ def missing_crate_notices(package, packages):
         if package["license"] in {"MIT", "Zlib OR Apache-2.0 OR MIT"}:
             notices = ROOT / "apps/desktop/notices"
             return [notices / "objc2-MIT.txt", notices / "rust-objc-MIT.txt"]
-    if key == ("libappindicator-sys", "0.9.0"):
-        parent = packages["libappindicator", "0.9.0"]
+    if key == ("libappindicator-sys", "0.10.0"):
+        parent = packages["libappindicator", "0.10.0"]
         if package["license"] == parent["license"] and vcs_revision(package) == vcs_revision(parent):
             return crate_files(parent)
     cssparser_version = {"0.38.0": "0.37.0", "0.41.0": "0.38.0"}.get(key[1])
