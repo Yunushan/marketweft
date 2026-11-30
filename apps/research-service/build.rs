@@ -40,6 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Close",
         "ScreenRow",
         "ScreenPage",
+        "ScreenBreadth",
         "RankComparisonLeg",
         "RankComparisonRow",
         "RankComparisonPage",
@@ -91,6 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "MacroCalendarQuery.limit",
         "ScreenQuery.offset",
         "ScreenQuery.limit",
+        "ScreenQuery.include_breadth",
         "RankComparisonQuery.offset",
         "RankComparisonQuery.limit",
         "RecordedNotionalBarsQuery.known_at",
@@ -136,6 +138,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     builder
         .field_attribute(
             "PortfolioAllocationResponse.maximum_weight_basis_points",
+            "#[serde(skip_serializing_if = \"Option::is_none\")]",
+        )
+        .field_attribute(
+            "ScreenPage.breadth",
             "#[serde(skip_serializing_if = \"Option::is_none\")]",
         )
         .field_attribute("FormulaQuery.functions", "#[serde(default)]")

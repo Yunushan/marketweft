@@ -71,6 +71,8 @@ The native command is `marketweft-research screen-report`. Use the standard scre
 
 Call `screen_universe_as_of` with `membership_csv`, `prices_csv`, `baseline_at`, `effective_at` and `known_at`. Each MCP row includes the selected membership change and its effective and observation times, the two close observations, rank and return. Close ticks and return units are decimal strings. Unavailable closes, returns or ranks are `null`.
 
+Set `include_breadth` to `true` to get the full-snapshot counts in `breadth`. The same counts accompany every page and `net_advances` can be `null` when no listing has both prices. Reuse the flag and both input CSVs and cutoffs when requesting the next page. [REST, WebSocket and gRPC](local-rest-research.md#market-breadth-in-universe-pages).
+
 Set `limit` to page up to 1,000 rows. For subsequent pages, pass the returned `next_offset` as `offset` with the same data and cutoffs. Ranks are computed before pagination. Input limits are 1 MiB for membership and 2 MiB for prices. [MCP configuration](local-mcp-research.md).
 
 ## Native process protocol

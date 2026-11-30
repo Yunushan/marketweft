@@ -364,6 +364,57 @@ async fn reproduces_addition_missing_prices_and_removal_at_independent_cutoffs()
 }
 
 #[tokio::test]
+async fn universe_breadth_preserves_signed_net_and_absent_exact_closes_in_grpc() {
+    let server = ResearchProcess::start(Settings::default());
+    let mut client = connect(&server).await;
+    let mut query = screen("14:25", "14:25");
+    query.baseline_at = "2025-06-02T14:20:00Z".into();
+    query.include_breadth = Some(true);
+    let page = client
+        .screen_universe(authorized(query, SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    let counts = page.breadth.unwrap();
+    assert_eq!(
+        [
+            counts.advancing,
+            counts.declining,
+            counts.unchanged,
+            counts.missing
+        ],
+        [0, 1, 0, 0]
+    );
+    assert_eq!(counts.net_advances, Some(-1));
+    assert_eq!(page.rows[0].listing_id, "BETA-001");
+    let mut query = screen("14:45", "14:45");
+    query.include_breadth = Some(true);
+    let page = client
+        .screen_universe(authorized(query, SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    let counts = page.breadth.unwrap();
+    assert_eq!(
+        [
+            counts.advancing,
+            counts.declining,
+            counts.unchanged,
+            counts.missing
+        ],
+        [0, 0, 0, 1]
+    );
+    assert_eq!(counts.net_advances, None);
+    assert_eq!(page.rows[0].listing_id, "BETA-002");
+    let page = client
+        .screen_universe(authorized(screen("14:45", "14:45"), SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(page.breadth.is_none());
+}
+
+#[tokio::test]
 async fn compares_ranks_with_protobuf_presence_and_rest_parity() {
     let server = ResearchProcess::start(Settings::default());
     let mut client = connect(&server).await;

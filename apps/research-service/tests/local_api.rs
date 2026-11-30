@@ -272,10 +272,53 @@ async fn screen_exposes_membership_and_price_availability_at_each_cutoff() {
     assert_eq!(early["rows"][0]["listing_id"], "ALFA-001");
     assert_eq!(early["rows"][1]["rank"], Value::Null);
     assert_eq!(early["rows"][1]["current"], Value::Null);
+    assert!(early.get("breadth").is_none());
     let (_, later) = send(query("2025-06-02T14:12:00Z")).await;
     assert_eq!(later["rows"][0]["listing_id"], "BETA-001");
     assert_eq!(later["rows"][0]["return_units"], "120000");
     assert_eq!(later["rows"][0]["membership_change_id"], "BETA-JOIN");
+}
+
+#[tokio::test]
+async fn market_breadth_is_scoped_and_counts_the_whole_snapshot() {
+    let path = "/v1/universe/screen";
+    let early = json!({
+        "membership_csv": MEMBERSHIP, "prices_csv": PRICES,
+        "baseline_at": "2025-06-02T14:00:00Z", "effective_at": "2025-06-02T14:10:00Z",
+        "known_at": "2025-06-02T14:11:59Z", "limit": 1, "include_breadth": true,
+    });
+    assert_eq!(
+        send(request(path, None, early.clone())).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(request(path, Some(FORMULA_TOKEN), early.clone()))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let query = |body| send(request(path, Some(SCREEN_TOKEN), body));
+    let (status, first) = query(early.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        first["breadth"],
+        json!({"advancing":1,"declining":0,"unchanged":0,"missing":1,"net_advances":1})
+    );
+    assert_eq!(first["rows"].as_array().unwrap().len(), 1);
+    let mut second = early.clone();
+    second["offset"] = first["next_offset"].clone();
+    let (_, second) = query(second).await;
+    assert_eq!(second["breadth"], first["breadth"]);
+    assert_eq!(second["rows"][0]["listing_id"], "BETA-001");
+    let mut updated = early.clone();
+    updated["known_at"] = json!("2025-06-02T14:12:00Z");
+    let (_, later) = query(updated).await;
+    assert_eq!(later["breadth"]["net_advances"], 2);
+    assert_eq!(later["breadth"]["missing"], 0);
+    assert_eq!(query(early.clone()).await.1, first);
+    let mut malformed = early;
+    malformed["include_breadth"] = json!(null);
+    assert_eq!(query(malformed).await.0, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

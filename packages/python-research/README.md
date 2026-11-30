@@ -150,7 +150,7 @@ The fixture's USD 16.234568 midpoint yields 32.53% at this cutoff with 128 steps
 
 ## Point-in-time market breadth
 
-Use `screen_universe_report` with the same membership and price CSV files and UTC cutoffs as `screen_universe`. It returns the original ranking rows with exact close ticks, selected membership reports and observation times alongside advancing, declining, unchanged and missing counts. The exact signed `net_advances` is `None` when no listing has both closes. [Market breadth example and native protocol](../../docs/research-universe-screen.md#native-and-python-market-breadth).
+Use `screen_universe_report` with the same membership and price CSV files and UTC cutoffs as `screen_universe`. It returns the original ranking rows with exact close ticks, selected membership reports and observation times alongside advancing, declining, unchanged and missing counts. The exact signed `net_advances` is `None` when no listing has both closes. [Market breadth example and native protocol](../../docs/research-universe-screen.md#native-and-python-market-breadth). The read-only MCP tool `screen_universe_as_of` accepts `include_breadth` to include full-snapshot counts with the ranked pages.
 
 ## Native protocol
 

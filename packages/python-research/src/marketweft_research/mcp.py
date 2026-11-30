@@ -20,7 +20,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.23.0"
+SERVER_VERSION = "0.24.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -183,6 +183,7 @@ SCREEN_INPUT_SCHEMA = {
         "membership_csv": {"type": "string", "minLength": 1, "maxLength": 1024 * 1024},
         "prices_csv": {"type": "string", "minLength": 1, "maxLength": 2 * 1024 * 1024},
         "baseline_at": _UTC_SCHEMA, "effective_at": _UTC_SCHEMA, "known_at": _UTC_SCHEMA,
+        "include_breadth": {"type": "boolean", "default": False},
         "offset": {"type": "integer", "minimum": 0, "maximum": 5000, "default": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ROWS, "default": 200},
     },
@@ -209,29 +210,39 @@ _SCREEN_ROW_PROPERTIES = {
     "baseline": _CLOSE_SCHEMA,
     "current": _CLOSE_SCHEMA,
 }
+_SCREEN_PAGE_PROPERTIES = {
+    "universe": {"type": "string"},
+    "total_rows": {"type": "integer", "minimum": 0, "maximum": 5000},
+    "offset": {"type": "integer", "minimum": 0, "maximum": 5000},
+    "next_offset": {"type": ["integer", "null"], "minimum": 0, "maximum": 5000},
+    "rows": {
+        "type": "array", "maxItems": MAX_ROWS,
+        "items": {
+            "type": "object",
+            "properties": _SCREEN_ROW_PROPERTIES,
+            "required": list(_SCREEN_ROW_PROPERTIES),
+            "additionalProperties": False,
+        },
+    },
+}
+_SCREEN_BREADTH_PROPERTIES = {
+    **{key: {"type": "integer", "minimum": 0, "maximum": 5000}
+       for key in ("advancing", "declining", "unchanged", "missing")},
+    "net_advances": {"type": ["integer", "null"], "minimum": -5000, "maximum": 5000},
+}
 SCREEN_OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
-        "universe": {"type": "string"},
-        "total_rows": {"type": "integer", "minimum": 0, "maximum": 5000},
-        "offset": {"type": "integer", "minimum": 0, "maximum": 5000},
-        "next_offset": {"type": ["integer", "null"], "minimum": 0, "maximum": 5000},
-        "rows": {
-            "type": "array", "maxItems": MAX_ROWS,
-            "items": {
-                "type": "object",
-                "properties": _SCREEN_ROW_PROPERTIES,
-                "required": list(_SCREEN_ROW_PROPERTIES),
-                "additionalProperties": False,
-            },
-        },
+        **_SCREEN_PAGE_PROPERTIES,
+        "breadth": {"type": "object", "properties": _SCREEN_BREADTH_PROPERTIES,
+                    "required": list(_SCREEN_BREADTH_PROPERTIES), "additionalProperties": False},
     },
-    "required": ["universe", "total_rows", "offset", "next_offset", "rows"],
+    "required": list(_SCREEN_PAGE_PROPERTIES),
     "additionalProperties": False,
 }
 SCREEN_TOOL = {
     "name": SCREEN_TOOL_NAME,
-    "description": "Rank effective universe members by price return at the requested baseline and effective times using only reports visible at the independent knowledge cutoff. Missing close endpoints leave the listing unranked.",
+    "description": "Rank effective universe members by price return at the requested baseline and effective times using only reports visible at the independent knowledge cutoff. Missing close endpoints leave the listing unranked. Select include_breadth for full-snapshot counts on every page.",
     "annotations": TOOL["annotations"],
     "inputSchema": SCREEN_INPUT_SCHEMA,
     "outputSchema": SCREEN_OUTPUT_SCHEMA,
@@ -264,7 +275,7 @@ _RANK_ROW_PROPERTIES = {
     "rank_move": {"type": ["integer", "null"], "minimum": -4999, "maximum": 4999},
 }
 _RANK_OUTPUT_PROPERTIES = {
-    **SCREEN_OUTPUT_SCHEMA["properties"],
+    **_SCREEN_PAGE_PROPERTIES,
     **{key: _UTC_SCHEMA for key in _RANK_TIMES},
     "rows": {
         "type": "array", "maxItems": MAX_ROWS,
@@ -1567,13 +1578,18 @@ class ResearchServer:
             raise RequestError(-32602, "Supply both CSVs and the baseline, effective and known times.")
         offset = _integer(arguments, "offset", 0, 0, 5000)
         limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        include_breadth = arguments.get("include_breadth", False)
+        if not isinstance(include_breadth, bool):
+            raise RequestError(-32602, "Use a boolean for include_breadth.")
+        screen = self._engine.screen_universe_report if include_breadth else self._engine.screen_universe
         try:
-            report = self._engine.screen_universe(**{field: arguments[field] for field in required})
+            report = screen(**{field: arguments[field] for field in required})
         except (ResearchError, ValueError) as error:
             return {"content": _text(str(error)), "isError": True}
         page = report.rows[offset:offset + limit]
         end = offset + len(page)
         return _structured({
+            **({"breadth": asdict(report.breadth)} if include_breadth else {}),
             "universe": report.universe,
             "total_rows": len(report.rows),
             "offset": offset,

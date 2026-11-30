@@ -880,6 +880,20 @@ class McpTest(unittest.TestCase):
                          known_at="2025-06-02T14:25:00Z")["result"]["structuredContent"]
         self.assertEqual([row["listing_id"] for row in removed["rows"]], ["BETA-001"])
         self.assertEqual(screen(6, prices_file="local.csv")["error"]["code"], -32602)
+        self.assertNotIn("breadth", first)
+        report = screen(7, limit=1, include_breadth=True)["result"]["structuredContent"]
+        counts = {"advancing": 1, "declining": 0, "unchanged": 0, "missing": 1, "net_advances": 1}
+        self.assertEqual(report["breadth"], counts)
+        next_page = screen(8, limit=1, offset=report["next_offset"], include_breadth=True)["result"]["structuredContent"]
+        self.assertEqual(next_page["breadth"], counts)
+        self.assertEqual(next_page["rows"], second["rows"])
+        later = screen(9, include_breadth=True, known_at="2025-06-02T14:12:00Z")["result"]["structuredContent"]
+        self.assertEqual(later["breadth"]["net_advances"], 2)
+        no_times = {"effective_at": "2025-06-02T14:45:00Z", "known_at": "2025-06-02T14:45:00Z"}
+        missing = screen(10, include_breadth=True, **no_times)["result"]["structuredContent"]["breadth"]
+        self.assertEqual(missing, {"advancing": 0, "declining": 0, "unchanged": 0, "missing": 1, "net_advances": None})
+        self.assertEqual(screen(11, include_breadth=1)["error"]["code"], -32602)
+        self.assertEqual(screen(12, limit=1, include_breadth=True)["result"]["structuredContent"], report)
 
     def test_rank_comparison_pages_and_preserves_native_evidence(self):
         fixtures = ROOT / "crates/core/tests/fixtures"

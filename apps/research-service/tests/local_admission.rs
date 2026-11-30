@@ -66,6 +66,7 @@ fn grpc_query() -> Request<ScreenQuery> {
         known_at: "2025-06-02T14:10:00Z".into(),
         limit: Some(1),
         offset: None,
+        include_breadth: None,
     });
     request.metadata_mut().insert(
         "authorization",

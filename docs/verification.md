@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.322.0 · Market breadth transports
+
+- REST verifies screening authorization, exact counts across a two-page snapshot, late data, invalid flag rejection and rewind. WebSocket verifies the same counts on streamed and resumed pages.
+- Typed gRPC preserves negative net advances and unavailable net advances. Read-only MCP verifies pagination, the late close, successor listing coverage and omission of the optional field unless requested.
+
 ## 0.321.0 · Native and Python market breadth
 
 - The native protocol test compares the ranked rows byte for byte with the existing screen command and verifies inclusive cutoffs, signed and unavailable net counts, rewind and invalid protocol rejection.

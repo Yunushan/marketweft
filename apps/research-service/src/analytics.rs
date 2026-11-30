@@ -16,8 +16,8 @@ use crate::{
         RecordedMarkoutLevel, RecordedMarkoutQuote, RecordedNotionalBar, RecordedNotionalBarsPage,
         RecordedNotionalBarsQuery, RecordedTradeMarkoutRow, RecordedTradeMarkoutsPage,
         RecordedTradeMarkoutsQuery, RecordedTradePrint, RecordedTradePrintsPage,
-        RecordedTradePrintsQuery, ScreenPage, ScreenQuery, ScreenRow, SessionRelativeVolumePage,
-        SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
+        RecordedTradePrintsQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
+        SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
     },
     ApiError,
 };
@@ -27,7 +27,7 @@ use marketweft_core::{
     parse_replay_dividends, parse_sessions, parse_universe, session_relative_volume,
     AmericanValuationRequest, BestQuote, CashOptionError, DepthStatus, DepthTape, DividendKind,
     EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount,
-    FxBook, Instrument, ListingRiskQuery, MacroCalendar, MonthWindow, MonthlyClose,
+    FxBook, Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose,
     OptionAnalytics, OptionBook, OptionSide, PortfolioBook, PortfolioScenarioConfig,
     PortfolioVarianceQuery, PriceBook, PriceObservation, ReportKind, ScenarioAllocation,
     ScenarioConfig, ScreenComparisonLeg, ScreenCutoff, StampedDepthLevel, ThreeQuantiles,
@@ -1404,6 +1404,10 @@ pub(crate) fn evaluate_screen(
     let ranked = prices
         .screen(baseline, effective, known)
         .map_err(analytical_error)?;
+    let breadth = params
+        .include_breadth
+        .unwrap_or_default()
+        .then(|| MarketBreadth::from_screen(&ranked));
     pages(
         offset,
         limit,
@@ -1414,6 +1418,13 @@ pub(crate) fn evaluate_screen(
             total_rows: ranked.len() as u32,
             offset,
             next_offset,
+            breadth: breadth.map(|counts| ScreenBreadth {
+                advancing: counts.advancing as u32,
+                declining: counts.declining as u32,
+                unchanged: counts.unchanged as u32,
+                missing: counts.missing as u32,
+                net_advances: counts.net_advances().map(|net| net as i32),
+            }),
             rows: ranked[range]
                 .iter()
                 .map(|row| ScreenRow {

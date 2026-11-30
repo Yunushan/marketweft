@@ -277,15 +277,12 @@ async fn streams_ranked_universe_pages_at_independent_knowledge_cutoffs() {
             .connect(route, Some(SCREEN_TOKEN), None)
             .await
             .unwrap();
-        send(
-            &mut client,
-            json!({
-                "membership_csv": MEMBERSHIP, "prices_csv": PRICES,
-                "baseline_at": "2025-06-02T14:00:00Z", "effective_at": "2025-06-02T14:10:00Z",
-                "known_at": known, "limit": 1,
-            }),
-        )
-        .await;
+        let mut query = json!({
+            "membership_csv": MEMBERSHIP, "prices_csv": PRICES,
+            "baseline_at": "2025-06-02T14:00:00Z", "effective_at": "2025-06-02T14:10:00Z",
+            "known_at": known, "limit": 1, "include_breadth": true,
+        });
+        send(&mut client, query.clone()).await;
         let leading = frame(&mut client).await;
         assert_eq!(leading["page"]["rows"][0]["listing_id"], first);
         assert_eq!(leading["page"]["rows"][0]["rank"], 1);
@@ -298,7 +295,24 @@ async fn streams_ranked_universe_pages_at_independent_knowledge_cutoffs() {
             unavailable
         );
         assert_eq!(trailing["page"]["next_offset"], Value::Null);
+        assert_eq!(leading["page"]["breadth"], trailing["page"]["breadth"]);
+        let missing = i32::from(unavailable);
+        assert_eq!(
+            leading["page"]["breadth"],
+            json!({
+                "advancing": 2 - missing, "declining": 0, "unchanged": 0,
+                "missing": missing, "net_advances": 2 - missing,
+            })
+        );
         assert!(matches!(next(&mut client).await, Message::Close(_)));
+        let mut resumed = server
+            .connect(route, Some(SCREEN_TOKEN), None)
+            .await
+            .unwrap();
+        query["offset"] = leading["page"]["next_offset"].clone();
+        send(&mut resumed, query).await;
+        assert_eq!(frame(&mut resumed).await, trailing);
+        assert!(matches!(next(&mut resumed).await, Message::Close(_)));
     }
 }
 

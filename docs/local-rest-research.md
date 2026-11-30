@@ -59,6 +59,12 @@ Connect to `/v1/macro-calendar/stream` and send the same query as one JSON text 
 
 Use `marketweft.research.v1.Research/GetMacroCalendar` for a typed unary page over HTTP/2. Send the formula token as `authorization` metadata. Protobuf preserves absence for the optional scheduled time, numeric value, predecessor and next offset. Formula-scoped admission, managed quotas and audit receipts apply to all three routes. [Research Protobuf schema](../apps/research-service/proto/research.proto)
 
+## Market breadth in universe pages
+
+Pass `"include_breadth": true` to `POST /v1/universe/screen` or send it in the query to `/v1/universe/screen/stream`. In gRPC set `include_breadth` on `ScreenQuery` before calling `ScreenUniverse`. These calls use the existing screen scope and accept the same CSVs, baseline, effective time and inclusive knowledge cutoff.
+
+Each returned page includes the same snapshot-wide `breadth` object with advancing, declining, unchanged, missing and signed net advance counts. In JSON `net_advances` is `null` when no listing has both exact closes. In gRPC it is absent in that case. To resume, reuse the same reports and cutoffs with the returned `next_offset` and keep `include_breadth` enabled. The field appears only when requested. [Market breadth calculations](universe-screen.md#market-breadth) · [MCP tool](research-universe-screen.md#mcp).
+
 ## Compare universe ranks
 
 Send a JSON object to `POST /v1/universe/rank-comparison` using a screen credential. The same route works on the loopback listener or an enabled private TLS listener. Supply `membership_csv` and `prices_csv` as UTF-8 CSV contents and provide `baseline_at`, `before_effective_at`, `before_known_at`, `after_effective_at` and `after_known_at` as exact UTC timestamps. Optional `offset` runs from 0 to 5,000 and `limit` from 1 to 1,000. The default page size is 200.
