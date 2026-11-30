@@ -1569,6 +1569,11 @@ export type FloorPivotLevels = { priorCloseAt: number; pivot: bigint; supportOne
 export type RiskRewardMeasurement = { riskTicks: bigint; rewardTicks: bigint; rewardPerRiskMicros: bigint };
 
 export type RegressionChannel = { observations: number; startTicks: bigint; endTicks: bigint; residualTicks: bigint };
+export type RegressionMeanErrorBand = {
+  observations: number; startTicks: bigint; endTicks: bigint;
+  fittedTicks: bigint[]; standardErrorTicks: bigint[];
+  minStandardErrorTicks: bigint; maxStandardErrorTicks: bigint;
+};
 export type QuadraticRegressionChannel = RegressionChannel & { fittedTicks: bigint[]; minimumTicks: bigint };
 export type CloseRegressionValues = { slope: bigint | null; forecast: bigint | null };
 export type CloseRegressionDiagnostics = {
@@ -1667,6 +1672,7 @@ export interface MarketCore {
   regressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
   raffRegressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
   theilSenRegression(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
+  regressionMeanErrorBand(startAt: number, endAt: number, bars: readonly Bar[]): RegressionMeanErrorBand | null;
   quadraticRegressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): QuadraticRegressionChannel | null;
   rollingCloseRegression(period: number, bars: readonly Bar[]): CloseRegressionValues[];
   rollingCloseRegressionDiagnostics(period: number, bars: readonly Bar[]): CloseRegressionDiagnostics[];
@@ -1932,6 +1938,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_raff_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_theil_sen_regression(startAt: bigint, endAt: bigint): number;
+  mw_regression_mean_error_band(startAt: bigint, endAt: bigint): number;
   mw_quadratic_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_rolling_close_regression(period: number): number;
   mw_rolling_close_regression_diagnostics(period: number): number;
@@ -3462,6 +3469,28 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     },
     theilSenRegression(startAt, endAt, bars) {
       return readRegressionChannel(startAt, endAt, bars, api.mw_theil_sen_regression);
+    },
+    regressionMeanErrorBand(startAt, endAt, bars) {
+      const data = regressionOutput(startAt, endAt, bars, api.mw_regression_mean_error_band);
+      if (!data.byteLength) return null;
+      const observations = data.byteLength / 16;
+      if (!Number.isInteger(observations) || observations < 3 || observations > bars.length)
+        throw new Error('Invalid regression mean error band output.');
+      const fittedTicks: bigint[] = [];
+      const standardErrorTicks: bigint[] = [];
+      for (let index = 0; index < observations; index++) {
+        const offset = index * 16;
+        fittedTicks.push(data.getBigInt64(offset, true));
+        const width = data.getBigInt64(offset + 8, true);
+        if (width < 0n) throw new Error('Invalid regression mean standard error.');
+        standardErrorTicks.push(width);
+      }
+      const firstWidth = standardErrorTicks[0];
+      return {
+        observations, fittedTicks, standardErrorTicks, startTicks: fittedTicks[0], endTicks: fittedTicks[observations - 1],
+        minStandardErrorTicks: standardErrorTicks.reduce((a, b) => a < b ? a : b, firstWidth),
+        maxStandardErrorTicks: standardErrorTicks.reduce((a, b) => a > b ? a : b, firstWidth),
+      };
     },
     quadraticRegressionChannel(startAt, endAt, bars) {
       const data = regressionOutput(startAt, endAt, bars, api.mw_quadratic_regression_channel);

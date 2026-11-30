@@ -5081,6 +5081,22 @@ pub extern "C" fn mw_quadratic_regression_channel(start_at: i64, end_at: i64) ->
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_regression_mean_error_band(start_at: i64, end_at: i64) -> u32 {
+    process(|input| {
+        let fit = crate::regression_mean_error_band(start_at, end_at, &decode_bars(input)?)?;
+        let Some(fit) = fit else {
+            return Ok(Vec::new());
+        };
+        let mut bytes = Vec::with_capacity(fit.points.len() * 16);
+        for (price, width) in fit.points {
+            bytes.extend_from_slice(&price.to_le_bytes());
+            bytes.extend_from_slice(&width.to_le_bytes());
+        }
+        Ok(bytes)
+    })
+}
+
 fn encode_regression_channel(fit: Option<crate::RegressionChannel>) -> Vec<u8> {
     fit.map_or_else(Vec::new, |fit| {
         format!(

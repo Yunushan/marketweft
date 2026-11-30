@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.360.0 · Regression Mean Error Band
+
+- Native Rust verifies exact signed fits, variable half-widths, zero-width linear and constant fits, an absent final anchor and a 100,000-bar signed extreme window.
+- Wasm, TypeScript and offline Chromium reproduce the exact 0.833999 center and 1.487659 endpoint half-widths. Chromium verifies the canvas geometry, exact UTC cutoff rewind, source-based timeframe projection and workspace version 123 restoration.
+
 ## 0.359.0 · Close Direction Runs Z-score
 
 - Native Rust verifies exact signed values, unchanged moves, zero variance, genuine zero, the rolling window against standalone windows and 100,000 alternating closes.

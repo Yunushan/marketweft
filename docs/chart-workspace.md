@@ -479,6 +479,14 @@ Choose **New risk/reward** in **Chart drawings**, then set **Direction**, **Entr
 
 The drawing shades the reward and risk zones on opposite sides of the entry line. Values in the drawings panel show each price distance and reward divided by risk. The calculation supports signed prices and rounds the ratio to millionths. Edits and restores keep the exact input ticks. Version 48 stores the direction, stop and both endpoints. Each pane projects the same saved drawing against its own viewport.
 
+## Regression Mean Error Band
+
+In the drawing tools, choose **New regression mean error band**. Set two exact UTC anchors from the observed source bars. At least three closes must fall inside the inclusive range. The terminal fits a least-squares line with an intercept in observation order and shows one fitted-mean standard error on either side. The band narrows toward the middle of the fitted window. Each fitted price and half-width rounds once to six-place ticks. [Fitted-mean standard errors](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/predict.lm.html)
+
+The half-width uses the sample residual standard deviation with two fitted parameters and the leverage at each index. It is a descriptive one-standard-error band. An exact fit has zero width. The terminal waits for both anchors at the selected cutoff and retains the fit on source bars when the chart rolls up to a larger interval.
+
+Use the synthetic diagnostic history and anchor the drawing at 14:00 and 14:08 UTC on June 5, 2025. The fitted prices start at −4.583333 and end at 2.333333. The half-width ranges from 0.833999 at the center to 1.487659 at both ends. At 14:07:59 the last anchor is still pending. Workspace version 123 preserves the anchor seconds. [Synthetic history](../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv)
+
 ## Quadratic Regression Channel
 
 Choose **New quadratic regression channel** in **Chart drawings**. Pick two exact observed UTC source times with at least three closes between them, including both anchors. The least-squares fit uses observation order and a quadratic term to capture curvature. Gaps contribute only the closes that were observed. The drawing stays within the selected range. [NIST least-squares models](https://www.itl.nist.gov/div898/handbook/pmd/section1/pmd141.htm)

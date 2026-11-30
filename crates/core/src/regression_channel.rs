@@ -44,6 +44,18 @@ impl CloseRegressionWindow {
     fn price_at(&self, index: i128) -> i64 {
         rounded_div(self.price_numerator(index), self.count * self.sum_z2) as i64
     }
+
+    fn sums_of_squares(&self) -> (WideUnsigned, WideUnsigned) {
+        let count = self.count as u128;
+        let sum = self.sum.unsigned_abs();
+        let variance = WideUnsigned::product(count, self.sum_squared as u128)
+            .subtract(WideUnsigned::product(sum, sum));
+        let covariance = self.sum_zy.unsigned_abs();
+        // Both sums use the common denominator n * (n² − 1).
+        let total = variance.times(count * count - 1);
+        let explained = WideUnsigned::product(covariance, 3 * covariance);
+        (total, explained)
+    }
 }
 
 /// Fit closes to their observation index over a trailing window. Return the
@@ -143,14 +155,7 @@ pub fn rolling_close_regression_diagnostics(
 ) -> Result<Vec<CloseRegressionDiagnostics>, String> {
     let windows = rolling_close_fits(period, closes, |_, window| {
         let count = window.count as u128;
-        let centered_sum = window.sum.unsigned_abs();
-        let variance = WideUnsigned::product(count, window.sum_squared as u128)
-            .subtract(WideUnsigned::product(centered_sum, centered_sum));
-        let centered_covariance = window.sum_zy.unsigned_abs();
-
-        // Both sums of squares use the common denominator n * (n² − 1).
-        let total = variance.times(count * count - 1);
-        let explained = WideUnsigned::product(centered_covariance, 3 * centered_covariance);
+        let (total, explained) = window.sums_of_squares();
         let residual = total.subtract(explained);
         let percent_scale = (100 * SCALE) as u64;
         let r_squared_percent_micros = if total == WideUnsigned::ZERO {
@@ -166,15 +171,8 @@ pub fn rolling_close_regression_diagnostics(
             }) as i64)
         };
         let residual_standard_deviation_ticks = (count > 2).then(|| {
-            if residual == WideUnsigned::ZERO {
-                return 0;
-            }
-            let scaled = residual.times(4);
             let divisor = count * (count * count - 1) * (count - 2);
-            largest_within(2 * MAX_TICKS as u64, |ticks| {
-                let threshold = u128::from(2 * ticks - 1);
-                WideUnsigned::product(threshold * threshold, divisor) <= scaled
-            }) as i64
+            rounded_regression_error(residual, divisor)
         });
         CloseRegressionDiagnostics {
             r_squared_percent_micros,
@@ -184,8 +182,8 @@ pub fn rolling_close_regression_diagnostics(
     Ok(windows.into_iter().map(Option::unwrap_or_default).collect())
 }
 
-// The input bounds keep the largest scaled comparison below 2^200. The
-// double-width product preserves exact half-tick thresholds when u128 is too small.
+// Double-width products preserve exact half-tick thresholds when u128 is
+// too small. The regression bounds keep every product within 256 bits.
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 struct WideUnsigned {
     high: u128,
@@ -227,6 +225,19 @@ impl WideUnsigned {
             low: product.low,
         }
     }
+}
+
+fn rounded_regression_error(numerator: WideUnsigned, divisor: u128) -> i64 {
+    if numerator == WideUnsigned::ZERO {
+        return 0;
+    }
+    // Sample residual variance is at most 3 * MAX_TICKS² for n >= 3.
+    // The fitted-mean leverage cannot exceed one.
+    let scaled = numerator.times(4);
+    largest_within(2 * MAX_TICKS as u64, |ticks| {
+        let threshold = u128::from(2 * ticks - 1);
+        WideUnsigned::product(threshold * threshold, divisor) <= scaled
+    }) as i64
 }
 
 fn largest_within(bound: u64, at_least: impl Fn(u64) -> bool) -> u64 {
@@ -442,6 +453,57 @@ pub fn quadratic_regression_channel(
         fitted_ticks,
         residual_ticks,
     }))
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RegressionMeanErrorBand {
+    /// Fitted close and one standard error of its mean at each observed index.
+    pub points: Vec<(i64, i64)>,
+}
+
+/// Fit an intercept and slope to exact observed closes. The band's half-width
+/// is one fitted-mean standard error, with each output rounded to price ticks.
+pub fn regression_mean_error_band(
+    start_at: i64,
+    end_at: i64,
+    bars: &[Bar],
+) -> Result<Option<RegressionMeanErrorBand>, String> {
+    let Some(bars) = regression_window(start_at, end_at, bars)? else {
+        return Ok(None);
+    };
+    if bars.len() < 3 {
+        return Err("Regression Mean Error Band needs at least three observed closes.".into());
+    }
+    let count = bars.len() as i128;
+    let mut fit = CloseRegressionWindow {
+        count,
+        sum: 0,
+        sum_z2: squared_centered_indexes(count),
+        sum_zy: 0,
+        sum_squared: 0,
+    };
+    for (index, bar) in bars.iter().enumerate() {
+        let z = 2 * index as i128 - (count - 1);
+        let close = i128::from(bar.close);
+        fit.sum += close;
+        fit.sum_zy += z * close;
+        fit.sum_squared += close * close;
+    }
+    let (total, explained) = fit.sums_of_squares();
+    let residual = total.subtract(explained);
+    let n = count as u128;
+    let span_squared = n * n - 1;
+    let divisor = n * n * (n - 2) * span_squared * span_squared;
+    let points = (0..count)
+        .map(|index| {
+            let z = 2 * index - (count - 1);
+            // Multiply sample residual variance by 1/n + z²/sum(z²).
+            let leverage_numerator = span_squared + 3 * (z * z) as u128;
+            let width = rounded_regression_error(residual.times(leverage_numerator), divisor);
+            (fit.price_at(index), width)
+        })
+        .collect();
+    Ok(Some(RegressionMeanErrorBand { points }))
 }
 
 fn doubled_median(values: &mut [i128]) -> i128 {

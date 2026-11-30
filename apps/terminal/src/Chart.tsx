@@ -21,15 +21,16 @@ import { DrawingEditor, MeasurementReadout, endpointFields, parseEndpoint } from
 import type { DrawingFields, EndpointName } from './DrawingEditor'
 import { dateLabel, price, timeLabel, utc, volume } from './workspace'
 import type { Asset } from './workspace'
-import type { Bar, DrawingEndpoint, FibonacciChannelLevel, FibonacciCircleLevel, GannFanLevel, KagiSegment, MarketCore, MeasuredDrawing, NotionalBar, PointFigureBox, PriceMovement, QuadraticRegressionChannel, RangeBar, RegressionChannel, TickBar, VolumeBar } from './market-core'
+import type { Bar, DrawingEndpoint, FibonacciChannelLevel, FibonacciCircleLevel, GannFanLevel, KagiSegment, MarketCore, MeasuredDrawing, NotionalBar, PointFigureBox, PriceMovement, QuadraticRegressionChannel, RangeBar, RegressionChannel, RegressionMeanErrorBand, TickBar, VolumeBar } from './market-core'
 import type { ChartType, OverlayPeriods, SeriesMetadata } from './catalog-schema'
 
 export type RegressionDrawingView = {
   id: string
   kind: RegressionDrawingKind
-  fit: RegressionChannel | QuadraticRegressionChannel | null
+  fit: RegressionChannel | QuadraticRegressionChannel | RegressionMeanErrorBand | null
   error?: string
   values: (number | null)[]
+  widths?: (number | null)[]
 }
 
 const regressionStyles = {
@@ -37,6 +38,7 @@ const regressionStyles = {
   'raff-regression-channel': { name: 'Raff Regression Channel', width: 'Maximum high or low distance', center: '#86b8e8', band: '#698daf' },
   'theil-sen-regression': { name: 'Theil–Sen Regression', width: 'Median absolute residual', center: '#85d4ac', band: '#5ba285' },
   'quadratic-regression-channel': { name: 'Quadratic Regression Channel', width: 'Maximum residual', center: '#d0a6e5', band: '#a681b8' },
+  'regression-mean-error-band': { name: 'Regression Mean Error Band', width: 'Maximum standard error', center: '#e4bca0', band: '#af856e' },
 } satisfies Record<RegressionDrawingKind, { name: string; width: string; center: string; band: string }>
 
 type View = { end: number; count: number }
@@ -1547,15 +1549,17 @@ export function Chart({
     ...(anchoredTwaps ?? []).map(line => ({
       color: '#c9a9ed', series: projectStudyLine(line.values.map(point => point?.price ?? null), sourceIndices),
     })),
-    ...(regressionDrawings ?? []).flatMap(({ kind, fit, values }) => {
+    ...(regressionDrawings ?? []).flatMap(({ kind, fit, values, widths }) => {
       if (!fit) return []
       const style = regressionStyles[kind]
       const center = { color: style.center, series: projectStudyLine(values, sourceIndices) }
-      if (fit.residualTicks === 0n) return [center]
-      const residual = tickPrice(fit.residualTicks)
-      return [center, ...[-residual, residual].map(offset => ({
+      const maximum = 'maxStandardErrorTicks' in fit ? fit.maxStandardErrorTicks : fit.residualTicks
+      if (maximum === 0n) return [center]
+      const fallback = tickPrice(maximum)
+      return [center, ...[-1, 1].map(direction => ({
         color: style.band,
-        series: projectStudyLine(values.map(value => value === null ? null : value + offset), sourceIndices),
+        series: projectStudyLine(values.map((value, index) =>
+          value === null ? null : value + direction * (widths?.[index] ?? fallback)), sourceIndices),
       }))]
     }),
   ], [sourceIndices, priceStudies, canPlotDisplacedStudies, anchoredVwaps, anchoredTwaps, regressionDrawings])
@@ -2018,7 +2022,10 @@ export function Chart({
             <span><small>Fitted start</small> {fixed(fit.startTicks, 6)}</span>
             <span><small>Fitted end</small> {fixed(fit.endTicks, 6)}</span>
             {'minimumTicks' in fit && <span><small>Minimum fitted price</small> {fixed(fit.minimumTicks, 6)}</span>}
-            <span><small>{regressionStyles[kind].width}</small> {fixed(fit.residualTicks, 6)}</span>
+            {'minStandardErrorTicks' in fit &&
+              <span><small>Minimum standard error</small> {fixed(fit.minStandardErrorTicks, 6)}</span>}
+            <span><small>{regressionStyles[kind].width}</small> {fixed(
+              'maxStandardErrorTicks' in fit ? fit.maxStandardErrorTicks : fit.residualTicks, 6)}</span>
             <span><small>Observations</small> {fit.observations}</span>
           </> : <span>{error ?? 'Waiting for both source anchors'}</span>}
         </div>)}

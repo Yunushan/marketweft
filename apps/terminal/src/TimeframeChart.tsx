@@ -464,11 +464,17 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
     const { kind } = annotation
     let fit: RegressionDrawingView['fit']
     let fittedTicks: bigint[] | undefined
+    let errors: bigint[] | undefined
     try {
       if (kind === 'quadratic-regression-channel') {
         const curve = core.quadraticRegressionChannel(annotation.lower, annotation.upper, sourceBars)
         fit = curve
         fittedTicks = curve?.fittedTicks
+      } else if (kind === 'regression-mean-error-band') {
+        const band = core.regressionMeanErrorBand(annotation.lower, annotation.upper, sourceBars)
+        fit = band
+        fittedTicks = band?.fittedTicks
+        errors = band?.standardErrorTicks
       } else {
         const measure = {
           'regression-channel': core.regressionChannel,
@@ -486,13 +492,16 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
     const last = sourceBars.findIndex(bar => bar.time === annotation.upper)
     const startValue = tickPrice(fit.startTicks)
     const change = tickPrice(fit.endTicks - fit.startTicks)
-    const valueAt = (start: number, end: number) => {
-      if (start > last || end < first) return null
-      const index = Math.min(end, last) - first
-      return fittedTicks ? tickPrice(fittedTicks[index]) : startValue + change * index / (last - first)
-    }
-    return [{ id: annotation.id, kind, fit, values: sourceWindows ?
-      sourceWindows.map(({ first, last }) => valueAt(first, last)) : sourceBars.map((_, index) => valueAt(index, index)) }]
+    const observation = (start: number, end: number) =>
+      start > last || end < first ? null : Math.min(end, last) - first
+    const projection = sourceWindows ? sourceWindows.map(({ first, last }) => observation(first, last)) :
+      sourceBars.map((_, index) => observation(index, index))
+    const errorTicks = errors
+    return [{ id: annotation.id, kind, fit,
+      values: projection.map(index => index === null ? null :
+        fittedTicks ? tickPrice(fittedTicks[index]) : startValue + change * index / (last - first)),
+      widths: errorTicks && projection.map(index => index === null ? null : tickPrice(errorTicks[index])),
+    }]
   }) ?? [], [core, annotations, sourceBars, sourceWindows])
   const sizeTicks = type === 'renko' ? renkoTicks : type === 'kagi' ? kagiTicks : pointFigureTicks
   const applySize = type === 'renko' ? onRenkoTicks : type === 'kagi' ? onKagiTicks : onPointFigureTicks
@@ -796,6 +805,8 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
             core.theilSenRegression(after.lower, after.upper, sourceBars)
           if (after?.kind === 'quadratic-regression-channel')
             core.quadraticRegressionChannel(after.lower, after.upper, sourceBars)
+          if (after?.kind === 'regression-mean-error-band')
+            core.regressionMeanErrorBand(after.lower, after.upper, sourceBars)
           await drawingTools.saveAnnotation(before, after)
         } }}
         sma={sma} ema={ema} periods={periods} studies={studies}

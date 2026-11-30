@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Regression Mean Error Band uses version 123. The annotation stores its two exact UTC anchor seconds in `lower` and `upper`. The selected source closes reproduce the fit and its variable half-widths.
+
 Close Direction Runs Z-score uses version 122. Each pane stores its own `close_direction_runs` setting with `enabled` and `period`.
 
 Regression diagnostics use version 121. Each pane stores `regression_r_squared` and `regression_residual_stddev` settings with their own `enabled` value and observation `period`.

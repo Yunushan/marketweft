@@ -15,7 +15,7 @@ export type {
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
-  AnnualReturnPoint, MonthlySeasonality, SeasonalReturnBox, DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, QuadraticRegressionChannel, RegressionChannel, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint,
+  AnnualReturnPoint, MonthlySeasonality, SeasonalReturnBox, DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, QuadraticRegressionChannel, RegressionChannel, RegressionMeanErrorBand, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint,
   TimeUnderwaterPoint,
 } from './core.js'
 
@@ -110,6 +110,7 @@ export interface MarketResearch {
   rollingCloseForecastErrors: MarketCore['rollingCloseForecastErrors']
   raffRegressionChannel: MarketCore['raffRegressionChannel']
   theilSenRegression: MarketCore['theilSenRegression']
+  regressionMeanErrorBand: MarketCore['regressionMeanErrorBand']
   quadraticRegressionChannel: MarketCore['quadraticRegressionChannel']
   parabolicSar: MarketCore['parabolicSar']
   ichimokuLaggingSpan: MarketCore['ichimokuLaggingSpan']
@@ -213,6 +214,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     rollingCloseForecastErrors: core.rollingCloseForecastErrors,
     raffRegressionChannel: core.raffRegressionChannel,
     theilSenRegression: core.theilSenRegression,
+    regressionMeanErrorBand: core.regressionMeanErrorBand,
     quadraticRegressionChannel: core.quadraticRegressionChannel,
     parabolicSar: core.parabolicSar,
     ichimokuLaggingSpan: core.ichimokuLaggingSpan,

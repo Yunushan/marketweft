@@ -228,6 +228,19 @@ test('Theil–Sen regression keeps exact signed endpoints and median close resid
   assert.throws(() => core.theilSenRegression(tooLong[0].time, tooLong[512].time, tooLong), /512 observed closes/);
 });
 
+test('mean error band uses exact variable widths and both source anchors', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const run = (end, visible = bars) => core.regressionMeanErrorBand(bars[0].time, bars[end].time, visible);
+  assert.equal(run(7, bars.slice(0, 7)), null);
+  assert.throws(() => run(1), /at least three observed closes/);
+  assert.deepEqual(run(2).standardErrorTicks, [0n, 0n, 0n]);
+  const band = run(7);
+  assert.deepEqual(band.fittedTicks, [-4583333n, -3595238n, -2607143n, -1619048n, -630952n, 357143n, 1345238n, 2333333n]);
+  assert.deepEqual(band.standardErrorTicks, [1487659n, 1205961n, 973901n, 833999n, 833999n, 973901n, 1205961n, 1487659n]);
+  assert.deepEqual(run(5, bars.slice(0, 6)), run(5));
+});
+
 test('rolling close direction runs preserve signed scores, tied closes and exact prefixes', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-close-direction-runs.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);
