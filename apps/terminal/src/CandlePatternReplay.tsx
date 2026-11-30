@@ -8,6 +8,7 @@ import { patternAlerts, patternNames } from './pattern-alert'
 import { patternAlertSource } from './pattern-alert-export'
 
 type Pattern = CandlePatternHit['kind']
+type PatternSet = 'classic' | 'range'
 type Delivery = { cursor: number; pattern: Pattern; message: string; failed?: boolean }
 
 export function CandlePatternReplay({
@@ -25,12 +26,15 @@ export function CandlePatternReplay({
   fixture: boolean
 }) {
   const [scan, setScan] = useState<{ cursor: number; hits: CandlePatternHit[]; error?: string } | null>(null)
+  const [patternSet, setPatternSet] = useState<PatternSet>('classic')
   const [pattern, setPattern] = useState<Pattern>('doji')
   const [saving, setSaving] = useState(false)
   const [delivery, setDelivery] = useState<Delivery | null>(null)
   const current = scan?.cursor === cursor ? scan : null
   const currentDelivery = delivery?.cursor === cursor && delivery.pattern === pattern ? delivery : null
   const hasMatches = current?.hits.some(hit => hit.kind === pattern) ?? false
+  const matchingKinds = (Object.keys(patternNames) as Pattern[]).filter(kind =>
+    (kind === 'inside-bar' || kind === 'outside-bar') === (patternSet === 'range'))
 
   function checkPermission(action: 'automatedUse' | 'storage') {
     const restriction = sourcePermissionRestriction(sourceHistory?.descriptor.sourceRights, action) ??
@@ -65,7 +69,7 @@ export function CandlePatternReplay({
     try {
       checkPermission('automatedUse')
       setDelivery(null)
-      setScan({ cursor, hits: core.replayCandlePatterns(calendar, interval, bars, cutoff) })
+      setScan({ cursor, hits: core.replayCandlePatterns(calendar, interval, bars, cutoff, patternSet) })
     } catch (cause) {
       setScan({ cursor, hits: [], error: cause instanceof Error ? cause.message : 'Could not scan candlestick patterns.' })
     }
@@ -74,6 +78,18 @@ export function CandlePatternReplay({
   return (
     <details className="side-card replay-panel">
       <summary>Candlestick patterns</summary>
+      <label>Pattern set
+        <select value={patternSet} disabled={saving} onChange={event => {
+          const next = event.target.value as PatternSet
+          setPatternSet(next)
+          setPattern(next === 'range' ? 'inside-bar' : 'doji')
+          setScan(null)
+          setDelivery(null)
+        }}>
+          <option value="classic">Classic patterns</option>
+          <option value="range">Inside and outside bars</option>
+        </select>
+      </label>
       <button type="button" className="outline" disabled={saving || bars.length === 0 || cutoff === undefined} onClick={run}>
         Scan observed candles
       </button>
@@ -98,7 +114,7 @@ export function CandlePatternReplay({
               setPattern(event.target.value as Pattern)
               setDelivery(null)
             }}>
-              {(Object.keys(patternNames) as Pattern[]).map(kind =>
+              {matchingKinds.map(kind =>
                 <option key={kind} value={kind}>{patternNames[kind]}</option>)}
             </select>
           </label>

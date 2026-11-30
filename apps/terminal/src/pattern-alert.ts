@@ -16,6 +16,8 @@ export const patternNames: Record<CandlePatternHit['kind'], string> = {
   'evening-star': 'Evening Star',
   'morning-doji-star': 'Morning Doji Star',
   'evening-doji-star': 'Evening Doji Star',
+  'inside-bar': 'Inside Bar',
+  'outside-bar': 'Outside Bar',
 }
 
 const starPatterns = new Set<CandlePatternHit['kind']>([

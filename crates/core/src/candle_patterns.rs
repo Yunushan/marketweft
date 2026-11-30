@@ -16,6 +16,8 @@ pub enum CandlePattern {
     EveningStar = 10,
     MorningDojiStar = 11,
     EveningDojiStar = 12,
+    InsideBar = 13,
+    OutsideBar = 14,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -140,6 +142,36 @@ pub fn replay_candle_patterns(
     bars: &[Bar],
     known_at: i64,
 ) -> Result<Vec<CandlePatternHit>, String> {
+    replay_patterns(sessions, interval_seconds, bars, known_at, false)
+}
+
+/// Detect strict range containment and expansion at each completed recorded bar.
+pub fn replay_candle_range_patterns(
+    sessions: &[Session],
+    interval_seconds: u32,
+    bars: &[Bar],
+    known_at: i64,
+) -> Result<Vec<CandlePatternHit>, String> {
+    replay_patterns(sessions, interval_seconds, bars, known_at, true)
+}
+
+fn range_pattern(previous: &Bar, current: &Bar) -> Option<CandlePattern> {
+    if current.high < previous.high && current.low > previous.low {
+        return Some(CandlePattern::InsideBar);
+    }
+    if current.high > previous.high && current.low < previous.low {
+        return Some(CandlePattern::OutsideBar);
+    }
+    None
+}
+
+fn replay_patterns(
+    sessions: &[Session],
+    interval_seconds: u32,
+    bars: &[Bar],
+    known_at: i64,
+    ranges_only: bool,
+) -> Result<Vec<CandlePatternHit>, String> {
     let times: Vec<_> = bars.iter().map(|bar| bar.time).collect();
     let events = replay(sessions, &times, interval_seconds)?;
     let mut hits = Vec::new();
@@ -156,6 +188,17 @@ pub fn replay_candle_patterns(
         };
         let bar = &bars[bar_index];
         validate_ohlcv(bar, bar_index)?;
+        if ranges_only {
+            if let Some(kind) = previous.and_then(|prior| range_pattern(prior, bar)) {
+                hits.push(CandlePatternHit {
+                    kind,
+                    bar_index,
+                    observed_at: event.observed_at,
+                });
+            }
+            previous = Some(bar);
+            continue;
+        }
         let doji = is_doji(bar);
         if doji {
             hits.push(CandlePatternHit {

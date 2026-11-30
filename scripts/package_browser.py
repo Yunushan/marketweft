@@ -109,6 +109,8 @@ With the same calendar and interval, import harami.csv for bullish and bearish
 Harami and Harami Cross matches, including the exact 14:02:30 UTC early close.
 Import candle-stars.csv with candle-star-sessions.csv to scan Morning and
 Evening Stars and Doji Stars at the close of the third candle.
+Import inside-outside.csv with candle-pattern-sessions.csv and choose Inside
+and outside bars in the Candlestick patterns panel.
 To replay your own import, choose a matching UTC session calendar and bar
 interval. The replay-*.csv files let you try the import workflow with the demo.
 
@@ -371,6 +373,7 @@ def main():
     files["macro-calendar.csv"] = (fixture / "synthetic-macro-calendar.csv").read_bytes()
     files["piercing-dark-cloud.csv"] = (fixture / "synthetic-piercing-dark-cloud.csv").read_bytes()
     files["harami.csv"] = (fixture / "synthetic-harami.csv").read_bytes()
+    files["inside-outside.csv"] = (fixture / "synthetic-inside-outside.csv").read_bytes()
     files["candle-stars.csv"] = (fixture / "synthetic-candle-stars.csv").read_bytes()
     files["candle-star-sessions.csv"] = (fixture / "synthetic-candle-star-sessions.csv").read_bytes()
     files["triangular-t3.csv"] = (fixture / "synthetic-triangular-t3.csv").read_bytes()

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.319.0 · Inside and Outside Bars
+
+- Rust, Wasm and TypeScript verify strict full-range containment and expansion, equal-boundary exclusion, missing intervals and inclusive candle observation cutoffs.
+- Offline Chromium checks the shortened session close, rewind, the default Classic scanner and exported alerts with both signed raw candles after reload. The packaged example uses the same generated replay fixture and calendar.
+
 ## 0.318.0 · Gap and body contributions
 
 - Rust, Wasm and TypeScript verify each exact prior observation and reconcile signed contributions across cutoffs. Opposing components at both price bounds cancel to a genuine zero.

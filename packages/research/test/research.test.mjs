@@ -9,6 +9,18 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the public SDK opts into consecutive inside and outside ranges at exact cutoffs', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8')
+  const [calendar, source] = await Promise.all([fixture('synthetic-candle-pattern-sessions'), fixture('synthetic-inside-outside')])
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const through = Date.parse('2026-01-13T14:02:30Z') / 1000
+  const hits = engine.replayCandlePatterns(calendar, 60, bars, through, 'range')
+  assert.deepEqual(hits.map(hit => hit.kind), ['inside-bar', 'outside-bar', 'inside-bar', 'outside-bar', 'inside-bar'])
+  assert.deepEqual(hits.at(-1), { kind: 'inside-bar', barIndex: 9, observedAt: through })
+  assert.deepEqual(engine.replayCandlePatterns(calendar, 60, bars, through - 1, 'range'), hits.slice(0, -1))
+})
+
 test('the public SDK keeps prior UTC evidence for opposing gap and body contributions', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-gap-and-body.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

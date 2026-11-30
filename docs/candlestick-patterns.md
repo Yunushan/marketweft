@@ -30,6 +30,14 @@ MarketWeft checks two completed candles from consecutive intervals in one sessio
 
 Import the packaged `harami.csv` and `candle-pattern-sessions.csv` with a 60-second interval. On January 12, the bullish and bearish Harami appear at 14:02 and 14:04 UTC. A doji after the missing interval at 14:04 has no Harami Cross. The bullish cross appears at 14:08 UTC, and the bearish cross appears at 14:02:30 UTC at the January 13 early close. Rewind to hide the last match. Each Harami alert records both candles, including the exact signed OHLCV ticks and the second candle's observation time. [Synthetic prices](../crates/core/tests/fixtures/synthetic-harami.csv) · [Synthetic calendar](../crates/core/tests/fixtures/synthetic-candle-pattern-sessions.csv)
 
+## Inside and outside bars
+
+In **Candlestick patterns**, choose **Inside and outside bars** from **Pattern set**, then select **Scan observed candles**. An inside bar has a strictly lower high and strictly higher low than the preceding bar. An outside bar has a strictly higher high and strictly lower low. A tie at either boundary produces no range match. Both bars must belong to consecutive intervals of the same session. [Outside-bar range convention](https://www.tradingview.com/support/solutions/43000599887-outside-bar-strategy/)
+
+The match becomes observable when the second candle closes. **Classic patterns** is the default set. Each saved range alert keeps the preceding and current candles, including both exact high-low pairs and their observation times. Export uses the source history's redistribution grant.
+
+Import `inside-outside.csv` with `candle-pattern-sessions.csv` at a 60-second interval. The first inside and outside bars become observable at 14:02 and 14:03 UTC on January 12, 2026. The high tie and missing interval add no match. The last inside bar becomes observable at the January 13 early close, 14:02:30 UTC. Rewind one event to omit that match from the scan. [Synthetic prices](../crates/core/tests/fixtures/synthetic-inside-outside.csv) · [Synthetic calendar](../crates/core/tests/fixtures/synthetic-candle-pattern-sessions.csv)
+
 ## Morning and Evening Stars
 
 MarketWeft classifies three consecutive completed candles. The first real body must cover at least half its high–low range. The middle real body can be at most half the first body's width and must be separated from it by a strict price gap. The third real body must be wider than the middle, point in the opposite direction from the first, and close strictly past the first body's midpoint. A falling first candle with a gap below its body gives a Morning Star. A rising first candle with a gap above its body gives an Evening Star. A middle candle that meets the Doji rule selects the corresponding Doji Star. [Morning Star reference](https://ta-lib.org/functions/cdlmorningstar.html) · [Evening Star reference](https://ta-lib.org/functions/cdleveningstar.html)

@@ -3169,6 +3169,25 @@ test('Aroon uses observed ages, latest tied extrema and one rounding of the osci
   assert.throws(() => core.aroon(5, [bars[0], bars[0]]), /later/);
 });
 
+test('inside and outside are opt-in and disclose only at exact observed closes', async () => {
+  const fixture = name => readFile(new URL('../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8');
+  const [calendar, source] = await Promise.all([fixture('synthetic-candle-pattern-sessions'), fixture('synthetic-inside-outside')]);
+  const bars = core.parseCsv(source);
+  const at = clock => Date.parse(clock) / 1000;
+  const through = at('2026-01-13T14:02:30Z');
+  const exact = core.replayCandlePatterns(calendar, 60, bars, through, 'range');
+  assert.deepEqual(exact, [
+    { kind: 'inside-bar', barIndex: 1, observedAt: at('2026-01-12T14:02:00Z') },
+    { kind: 'outside-bar', barIndex: 2, observedAt: at('2026-01-12T14:03:00Z') },
+    { kind: 'inside-bar', barIndex: 5, observedAt: at('2026-01-12T14:07:00Z') },
+    { kind: 'outside-bar', barIndex: 8, observedAt: at('2026-01-13T14:02:00Z') },
+    { kind: 'inside-bar', barIndex: 9, observedAt: through },
+  ]);
+  assert.deepEqual(core.replayCandlePatterns(calendar, 60, bars, through - 1, 'range'), exact.slice(0, -1));
+  assert.ok(core.replayCandlePatterns(calendar, 60, bars, through).every(hit => !['inside-bar', 'outside-bar'].includes(hit.kind)));
+  assert.throws(() => core.replayCandlePatterns(calendar, 60, bars, through, 'other'), /classic or range/);
+});
+
 test('candle pattern replay retains exact observation cutoffs across missing bars and an early close', async () => {
   const fixture = name => readFile(new URL('../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8');
   const calendar = await fixture('synthetic-candle-pattern-sessions');

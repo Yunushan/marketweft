@@ -5259,6 +5259,28 @@ fn encode_formula_values(formula: &crate::Formula, bars: &[u8]) -> Result<Vec<u8
 
 #[no_mangle]
 pub extern "C" fn mw_replay_candle_patterns(calendar_bytes: usize, interval: u32) -> u32 {
+    replay_candle_pattern_rows(calendar_bytes, interval, crate::replay_candle_patterns)
+}
+
+#[no_mangle]
+pub extern "C" fn mw_replay_candle_range_patterns(calendar_bytes: usize, interval: u32) -> u32 {
+    replay_candle_pattern_rows(
+        calendar_bytes,
+        interval,
+        crate::replay_candle_range_patterns,
+    )
+}
+
+fn replay_candle_pattern_rows(
+    calendar_bytes: usize,
+    interval: u32,
+    scan: impl FnOnce(
+        &[crate::Session],
+        u32,
+        &[crate::Bar],
+        i64,
+    ) -> Result<Vec<crate::CandlePatternHit>, String>,
+) -> u32 {
     process(|input| {
         let (clock, input) = input
             .split_first_chunk::<8>()
@@ -5267,7 +5289,7 @@ pub extern "C" fn mw_replay_candle_patterns(calendar_bytes: usize, interval: u32
             .split_at_checked(calendar_bytes)
             .ok_or("Invalid calendar length.")?;
         let sessions = parse_sessions(utf8(calendar)?)?;
-        let hits = crate::replay_candle_patterns(
+        let hits = scan(
             &sessions,
             interval,
             &decode_bars(bars)?,

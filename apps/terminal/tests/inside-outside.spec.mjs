@@ -1,0 +1,81 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test } from './fixtures.mjs'
+import { openImport, submitImport } from './catalog-fixtures.mjs'
+
+test('inside and outside bars disclose at observed closes and export exact pair evidence offline', async ({ page, context }) => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8')
+  const [csv, calendar] = await Promise.all([fixture('synthetic-inside-outside'), fixture('synthetic-candle-pattern-sessions')])
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  await openImport(page, 'RANGEPATTERN', csv)
+  const dialog = page.getByRole('dialog')
+  await dialog.getByText('Series details', { exact: true }).click()
+  for (const right of ['Display', 'Automated use', 'Storage', 'Redistribution']) {
+    await dialog.getByRole('combobox', { name: right, exact: true }).selectOption('granted')
+  }
+  await submitImport(page, 'RANGEPATTERN')
+  await page.getByRole('button', { name: 'Historical replay', exact: true }).click()
+  await page.getByLabel('Session calendar CSV', { exact: true }).setInputFiles({
+    name: 'candle-pattern-sessions.csv', mimeType: 'text/csv', buffer: Buffer.from(calendar),
+  })
+  await page.getByLabel('Bar interval in seconds', { exact: true }).fill('60')
+  await page.getByRole('button', { name: 'Start replay', exact: true }).click()
+  await page.getByText('Candlestick patterns', { exact: true }).click()
+  const patternSet = page.getByRole('combobox', { name: 'Pattern set', exact: true })
+  await expect(patternSet).toHaveValue('classic')
+  await patternSet.selectOption('range')
+
+  const scan = page.getByRole('button', { name: 'Scan observed candles', exact: true })
+  const next = page.getByRole('button', { name: 'Next event', exact: true })
+  const previous = page.getByRole('button', { name: 'Previous event', exact: true })
+  const rows = page.getByRole('table', { name: 'Observed candlestick patterns', exact: true }).locator('tbody tr')
+  const ofKind = kind => rows.filter({ has: page.getByRole('cell', { name: kind, exact: true }) })
+  const scanAfter = async count => {
+    for (let index = 0; index < count; index++) await next.click()
+    await scan.click()
+  }
+  await scanAfter(2)
+  await expect(page.getByText('0 patterns through 2026-01-12T14:01:00Z.', { exact: true })).toBeVisible()
+  await scanAfter(1)
+  await expect(ofKind('Inside Bar').getByRole('cell')).toHaveText(['Inside Bar', '2026-01-12T14:01:00Z', '2026-01-12T14:02:00Z'])
+  await scanAfter(1)
+  await expect(ofKind('Outside Bar').getByRole('cell')).toHaveText(['Outside Bar', '2026-01-12T14:02:00Z', '2026-01-12T14:03:00Z'])
+  await scanAfter(3)
+  await expect(rows).toHaveCount(2)
+  await scanAfter(1)
+  await expect(rows).toHaveCount(3)
+  await scanAfter(5)
+  await expect(rows).toHaveCount(4)
+  await scanAfter(1)
+  await expect(rows).toHaveCount(5)
+  await expect(rows.first().getByRole('cell')).toHaveText(['Inside Bar', '2026-01-13T14:02:00Z', '2026-01-13T14:02:30Z'])
+  await page.getByRole('button', { name: 'Save pattern alerts', exact: true }).click()
+  await expect(page.getByText('3 new pattern alerts saved.', { exact: true })).toBeVisible()
+  await previous.click()
+  await scan.click()
+  await expect(rows).toHaveCount(4)
+  await expect(ofKind('Inside Bar')).toHaveCount(2)
+
+  await patternSet.selectOption('classic')
+  await scan.click()
+  await expect(ofKind('Inside Bar')).toHaveCount(0)
+  await expect(ofKind('Outside Bar')).toHaveCount(0)
+  await page.reload()
+  await page.getByRole('button', { name: 'Historical replay', exact: true }).click()
+  await page.getByRole('button', { name: 'Open replay alerts', exact: true }).click()
+  const inbox = page.getByRole('table', { name: 'Saved alerts', exact: true })
+  const early = inbox.getByRole('row').filter({ hasText: '2026-01-13T14:02:30Z' })
+  await expect(early).toContainText('Inside Bar')
+  await early.getByText('Show evidence', { exact: true }).click()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), early.getByRole('button', { name: 'Download webhook event', exact: true }).click(),
+  ])
+  const event = JSON.parse(await readFile(await download.path(), 'utf8'))
+  expect(event.data.rule.pattern).toBe('inside-bar')
+  expect(event.observed_at).toBe('2026-01-13T14:02:30Z')
+  expect(event.data.previous.ticks).toEqual({ open: 4000000, high: 7000000, low: -3000000, close: -2000000, volume: 9000000 })
+  expect(event.data.current.ticks).toEqual({ open: -1000000, high: 6000000, low: -2000000, close: 3000000, volume: 10000000 })
+  expect(event.data.previous.observedAt).toBe(event.data.current.measuredAt)
+})
