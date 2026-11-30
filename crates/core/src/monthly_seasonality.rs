@@ -21,6 +21,20 @@ pub struct MonthlySeasonality {
     pub distribution: Option<SeasonalReturnBox>,
 }
 
+pub(crate) fn seasonal_return_box(values: &mut [i128]) -> Option<SeasonalReturnBox> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_unstable();
+    Some(SeasonalReturnBox {
+        minimum: values[0],
+        lower_quartile: quartile(values, 1),
+        median: quartile(values, 2),
+        upper_quartile: quartile(values, 3),
+        maximum: values[values.len() - 1],
+    })
+}
+
 /// Compare the completed UTC returns for each calendar month across the requested years.
 pub fn monthly_seasonality(
     first_year: u16,
@@ -49,17 +63,7 @@ pub fn monthly_seasonality(
         }
     }
     for (row, mut values) in result.iter_mut().zip(samples) {
-        if values.is_empty() {
-            continue;
-        }
-        values.sort_unstable();
-        row.distribution = Some(SeasonalReturnBox {
-            minimum: values[0],
-            lower_quartile: quartile(&values, 1),
-            median: quartile(&values, 2),
-            upper_quartile: quartile(&values, 3),
-            maximum: values[values.len() - 1],
-        });
+        row.distribution = seasonal_return_box(&mut values);
     }
     Ok(result)
 }

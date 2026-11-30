@@ -553,6 +553,29 @@ test('the public SDK returns both intrabar volatility estimates in percentage mi
   assert.deepEqual(engine.rollingOhlcVolatility(2, bars.slice(0, 7)), values.slice(0, 7))
 })
 
+test('session weekday returns retain DST, missing final bars and venue trading dates', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-weekday-' + name + '.csv', import.meta.url), 'utf8')
+  const [calendar, source] = await Promise.all([fixture('sessions'), fixture('bars')])
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const at = text => Date.parse(text) / 1000
+  const run = text => engine.sessionWeekdayReturns(calendar, 60, bars, at(text))
+  const before = run('2025-03-10T13:31:29Z')
+  const through = run('2025-03-10T13:31:30Z')
+  assert.equal(before.weekdays[0].observed, 0)
+  assert.equal(before.weekdays[0].pending, 3)
+  assert.equal(through.sessions[1].percent, 30000000n)
+  const last = run('2025-03-23T23:56:30Z')
+  assert.deepEqual(last.sessions.map(row => row.percent), [null, 30000000n, null, null, -10000000n, 0n, 25000000n])
+  assert.equal(last.sessions[3].prior, null)
+  assert.equal(last.sessions.at(-1).weekday, 1)
+  assert.equal(last.sessions.at(-1).tradingDate, at('2025-03-24T00:00:00Z'))
+  assert.deepEqual(last.weekdays[0].distribution, {
+    minimum: 0n, lowerQuartile: 12500000n, median: 25000000n, upperQuartile: 27500000n, maximum: 30000000n,
+  })
+  assert.deepEqual(run('2025-03-10T13:31:29Z'), before)
+})
+
 test('the public SDK aligns session relative volume with prior observed slots and skips shorter intervals', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-session-volume-' + name + '.csv', import.meta.url), 'utf8')
   const [calendar, reports] = await Promise.all([fixture('calendar'), fixture('bars')])

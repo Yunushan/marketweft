@@ -15,6 +15,7 @@ import { OptionReplay } from './OptionReplay'
 import { AlertReplay } from './AlertReplay'
 import { CandlePatternReplay } from './CandlePatternReplay'
 import { SessionRelativeVolumeReplay } from './SessionRelativeVolumeReplay'
+import { SessionWeekdayReturnsReplay } from './SessionWeekdayReturnsReplay'
 import type { History } from './catalog-schema'
 import { PaperReplay } from './PaperReplay'
 import { BacktestReplay } from './BacktestReplay'
@@ -871,6 +872,16 @@ export function HistoricalReplay({
               fixture={active.asset.source === 'sample'}
               sourceHistory={active.sourceHistory}
               sourceRights={histories.find(history => history.id === active.asset.id)?.descriptor.sourceRights}
+            />
+            <SessionWeekdayReturnsReplay
+              core={core}
+              series={active.asset.id}
+              calendar={active.calendar}
+              interval={active.seconds}
+              bars={rawBars}
+              cutoff={clock}
+              sourceRights={histories.find(history => history.id === active.asset.id)?.descriptor.sourceRights ??
+                active.sourceHistory?.descriptor.sourceRights}
             />
             <SessionRelativeVolumeReplay
               core={core}

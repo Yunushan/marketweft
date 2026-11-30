@@ -91,6 +91,7 @@ mod screen;
 mod sector;
 mod sector_wire;
 mod session_relative_volume;
+mod session_weekday_returns;
 mod stochastic;
 mod strength_and_volume;
 mod tick_bars;
@@ -307,6 +308,10 @@ pub use screen::{
 };
 pub use sector::{Classification, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup};
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};
+pub use session_weekday_returns::{
+    session_weekday_returns, SessionReturnClose, SessionReturnPoint, SessionWeekday,
+    SessionWeekdayReturns,
+};
 pub use stochastic::{stochastic_oscillator, stochastic_rsi, StochasticValue};
 pub use strength_and_volume::{klinger_oscillator, true_strength_index, OscillatorSignal};
 pub use tick_bars::{

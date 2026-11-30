@@ -15,7 +15,7 @@ export type {
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
-  AnnualReturnPoint, MonthlySeasonality, SeasonalReturnBox, DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, QuadraticRegressionChannel, RegressionChannel, RegressionMeanErrorBand, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint,
+  AnnualReturnPoint, MonthlySeasonality, SeasonalReturnBox, DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, QuadraticRegressionChannel, RegressionChannel, RegressionMeanErrorBand, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint, SessionReturnClose, SessionReturnPoint, SessionWeekday, SessionWeekdayReturns,
   TimeUnderwaterPoint,
 } from './core.js'
 
@@ -122,6 +122,7 @@ export interface MarketResearch {
   negativeVolumeIndex: MarketCore['negativeVolumeIndex']
   leastSquaresMovingAverage: MarketCore['leastSquaresMovingAverage']
   replayCandlePatterns: MarketCore['replayCandlePatterns']
+  sessionWeekdayReturns: MarketCore['sessionWeekdayReturns']
   sessionRelativeVolume: MarketCore['sessionRelativeVolume']
   observedTimeUnderwater: MarketCore['observedTimeUnderwater']
   dividendLedger: MarketCore['dividendLedger']
@@ -227,6 +228,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     negativeVolumeIndex: core.negativeVolumeIndex,
     leastSquaresMovingAverage: core.leastSquaresMovingAverage,
     replayCandlePatterns: core.replayCandlePatterns,
+    sessionWeekdayReturns: core.sessionWeekdayReturns,
     sessionRelativeVolume: core.sessionRelativeVolume,
     observedTimeUnderwater: core.observedTimeUnderwater,
     dividendLedger: core.dividendLedger,

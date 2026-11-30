@@ -56,6 +56,8 @@ Call `rollingLogVolatility(period, bars)` for `parkinson`, `yangZhang`, `closeRe
 
 Call `recordedTradeMarkouts(instrument, tradesCsv, depthCsv, query)` with UTC `from`, `through`, and `known` strings plus `horizonSeconds` and `maxQuoteAgeSeconds`. Each row includes the classified trade, horizon UTC in Unix seconds, exact quote evidence and a status. The signed `markoutHalfTicks` is a `bigint` in units of 0.0000005 or `null` when unavailable. [Recorded trade markouts](../../docs/recorded-footprint.md#recorded-trade-markouts)
 
+Use `sessionWeekdayReturns(calendar, intervalSeconds, bars, knownAt)` for completed session returns and seven weekday distributions. Supply calendar CSV text, original bars on its interval grid and a whole UTC cutoff second. The result includes prior and current close evidence and `bigint` returns in millionths of a percentage point. [Session returns by weekday](../../docs/historical-replay.md#session-returns-by-weekday)
+
 Call `sessionRelativeVolume(calendar, intervalSeconds, bars, lookbackSessions, knownAt)` for causal session-relative volume with integer UTC observation cutoffs, exact offset and duration, and the count of comparable earlier sessions. [Session relative volume](../../docs/historical-replay.md#session-relative-volume)
 
 Call `equityConcentrationAsOf(membershipCsv, holdingsCsv, pricesCsv, effectiveAt, knownAt)` for ranked source-currency groups and known gross marked share values. Both marks and weights use `bigint`. [Equity concentration SDKs](../../docs/portfolio-replay.md#equity-concentration-sdks).

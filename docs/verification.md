@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.362.0 · Session returns by weekday
+
+- Native Rust, Wasm and TypeScript verify the exact shortened close across the offset change, a missing final bar and its dependent return, a zero baseline, a rounded-zero advance and local trading dates across a UTC day boundary.
+- Offline Chromium verifies the +30% cutoff, final Monday quartiles, the genuine unchanged session, byte-identical CSV rewind and the source redistribution gate.
+
 ## 0.361.0 · Mann–Kendall Trend Z-score
 
 - Native Rust matches the rolling signed score and tied variance to direct pair enumeration across every window of the test history. It verifies an all-tied window, genuine zero, prefix equality and 100,000 observed closes.

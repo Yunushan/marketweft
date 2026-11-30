@@ -45,6 +45,16 @@ Exchange closure and data gaps are different events. A gap within a covered sess
 
 Replay reads the history in memory and leaves the IndexedDB workspace and portable backup schema intact. The app keeps the replay cursor and calendar selection for the current view. Keep the exact calendar, source CSV, bar interval and app revision together for a repeatable analysis. The caller supplies the exchange schedule, time-zone resolution, and relevant data rights. Add separate CSVs for point-in-time stock splits and cash dividends. Dividend events can extend the replay after the last market session without revealing additional candles. Open Universe replay for a separate membership history with independent effective and knowledge cutoffs. Provider latency for candles, intrabar observations and order simulation remain roadmap items. [Universe membership](universe-membership.md) · [Stock splits](corporate-actions.md) · [Cash dividends](cash-dividends.md) · [Backlog](../ROADMAP.md).
 
+## Session returns by weekday
+
+Under **Historical replay**, start a replay with an authorized session calendar and raw OHLCV. Open **Session returns by weekday** and step the replay clock. The table groups Monday through Sunday by the calendar’s local trading date. That date uses the UTC offset of the session opening.
+
+A session becomes eligible at its scheduled close, including the end of a shortened final interval. Each return uses the final scheduled bar’s close and the immediately preceding session’s final close. An absent final bar breaks the next comparison. A zero baseline leaves the return unavailable. The table shows pending and unavailable counts, positive, negative and unchanged return counts, and interpolated quartiles. A real price move retains its direction even when the displayed return rounds to zero.
+
+In the sample, Monday March 10 is pending at 13:31:29 UTC and contributes +30% at 13:31:30 UTC. Tuesday’s missing final bar makes Wednesday’s return unavailable. The last session closes on Sunday UTC and belongs to Monday March 24 in the venue calendar. The final Monday sample is 0%, 25% and 30%, with a median of 25%. [Synthetic session calendar](../crates/core/tests/fixtures/synthetic-weekday-sessions.csv) · [Synthetic OHLCV](../crates/core/tests/fixtures/synthetic-weekday-bars.csv)
+
+**Download session weekday returns CSV** preserves the cutoff, summary rows and all completed session rows with both close timestamps and exact prices. The analysis uses the source’s automated-use grant. CSV export also requires a current redistribution grant. [Source permissions](source-permissions.md)
+
 ## Session relative volume
 
 Expand **Session relative volume**, set the number of prior calendar sessions, and choose **Apply session lookback**. On each bar event the table shows the raw observed volume, the exact offset from session open, the slot duration and the count of matching prior sessions. The ratio divides the current volume by the mean of matching source volumes. It uses the original reported volume across both replay price bases. This research calculation uses the source's automated-use grant.

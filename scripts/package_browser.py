@@ -112,6 +112,10 @@ first complete window reports 27.75, and the final window reports 6.25.
 Import close-direction-runs.csv and enable Close Direction Runs Z-score with
 period six. Compare 14:06 UTC with 14:07 UTC on June 9, 2025. The score moves
 from -1 to +1, then reaches zero at 14:09 UTC.
+Import weekday-bars.csv with automated use and redistribution granted, then
+replay it with weekday-sessions.csv and a 60-second interval. Open Session
+returns by weekday. The March 10 shortened close adds 30 percent at 13:31:30
+UTC. The March 23 UTC close belongs to the next local trading date.
 Import regression-diagnostics.csv and enable Regression R² and Regression
 Residual Standard Deviation with period three. At 14:07 UTC on June 5, 2025
 they report 99.324324 percent and 0.408248 price units.
@@ -383,6 +387,8 @@ def main():
     fixture = ROOT / "crates/core/tests/fixtures"
     files["replay-sessions.csv"] = (fixture / "nyse-2025-replay-sessions.csv").read_bytes()
     files["replay-ohlcv.csv"] = (fixture / "nyse-2025-replay-ohlcv.csv").read_bytes()
+    files["weekday-bars.csv"] = (fixture / "synthetic-weekday-bars.csv").read_bytes()
+    files["weekday-sessions.csv"] = (fixture / "synthetic-weekday-sessions.csv").read_bytes()
     files["session-volume-bars.csv"] = (fixture / "synthetic-session-volume-bars.csv").read_bytes()
     files["session-volume-calendar.csv"] = (fixture / "synthetic-session-volume-calendar.csv").read_bytes()
     files["tick-trades.csv"] = (fixture / "synthetic-tick-trades.csv").read_bytes()

@@ -5645,6 +5645,69 @@ fn replay_candle_pattern_rows(
     })
 }
 
+fn decode_replay_observation_history(
+    input: &[u8],
+    calendar_bytes: usize,
+) -> Result<(Vec<crate::Session>, Vec<Bar>, i64), String> {
+    let (clock, input) = input
+        .split_first_chunk::<8>()
+        .ok_or("Missing observation time.")?;
+    let (calendar, bars) = input
+        .split_at_checked(calendar_bytes)
+        .ok_or("Invalid calendar length.")?;
+    Ok((
+        parse_sessions(utf8(calendar)?)?,
+        decode_bars(bars)?,
+        i64::from_le_bytes(*clock),
+    ))
+}
+
+#[no_mangle]
+pub extern "C" fn mw_session_weekday_returns(calendar_bytes: usize, interval: u32) -> u32 {
+    process(|input| {
+        let (sessions, bars, known) = decode_replay_observation_history(input, calendar_bytes)?;
+        let report = crate::session_weekday_returns(&sessions, &bars, interval, known)?;
+        let mut bytes = Vec::with_capacity(7 * 104 + report.sessions.len() * 66);
+        for day in report.weekdays {
+            for count in [
+                day.observed,
+                day.unavailable,
+                day.pending,
+                day.positive,
+                day.negative,
+                day.unchanged,
+            ] {
+                bytes.extend_from_slice(&count.to_le_bytes());
+            }
+            let distribution = day.distribution.map_or([i128::MIN; 5], |values| {
+                [
+                    values.minimum,
+                    values.lower_quartile,
+                    values.median,
+                    values.upper_quartile,
+                    values.maximum,
+                ]
+            });
+            for percent in distribution {
+                bytes.extend_from_slice(&percent.to_le_bytes());
+            }
+        }
+        for row in report.sessions {
+            bytes.extend_from_slice(&row.trading_date.to_le_bytes());
+            bytes.extend_from_slice(&row.closed_at.to_le_bytes());
+            for close in [row.prior, row.current] {
+                let (at, ticks) =
+                    close.map_or((i64::MIN, i64::MIN), |value| (value.at, value.ticks));
+                bytes.extend_from_slice(&at.to_le_bytes());
+                bytes.extend_from_slice(&ticks.to_le_bytes());
+            }
+            bytes.extend_from_slice(&row.percent.unwrap_or(i128::MIN).to_le_bytes());
+            bytes.extend([row.weekday, u8::from(row.early_close)]);
+        }
+        Ok(bytes)
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn mw_session_relative_volume(
     calendar_bytes: usize,
@@ -5652,20 +5715,8 @@ pub extern "C" fn mw_session_relative_volume(
     lookback: usize,
 ) -> u32 {
     process(|input| {
-        let (clock, input) = input
-            .split_first_chunk::<8>()
-            .ok_or("Missing observation time.")?;
-        let (calendar, bars) = input
-            .split_at_checked(calendar_bytes)
-            .ok_or("Invalid calendar length.")?;
-        let sessions = parse_sessions(utf8(calendar)?)?;
-        let points = crate::session_relative_volume(
-            &sessions,
-            &decode_bars(bars)?,
-            interval,
-            lookback,
-            i64::from_le_bytes(*clock),
-        )?;
+        let (sessions, bars, known) = decode_replay_observation_history(input, calendar_bytes)?;
+        let points = crate::session_relative_volume(&sessions, &bars, interval, lookback, known)?;
         let mut bytes = Vec::with_capacity(points.len() * 60);
         for point in points {
             bytes.extend_from_slice(&(point.bar_index as u32).to_le_bytes());

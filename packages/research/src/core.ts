@@ -370,6 +370,31 @@ export interface CandlePatternHit {
   barIndex: number;
   observedAt: number;
 }
+export interface SessionReturnClose { at: number; ticks: bigint }
+export interface SessionReturnPoint {
+  tradingDate: number;
+  closedAt: number;
+  weekday: number;
+  earlyClose: boolean;
+  prior: SessionReturnClose | null;
+  current: SessionReturnClose | null;
+  percent: bigint | null;
+}
+export interface SessionWeekday {
+  weekday: number;
+  observed: number;
+  unavailable: number;
+  pending: number;
+  positive: number;
+  negative: number;
+  unchanged: number;
+  distribution: SeasonalReturnBox | null;
+}
+export interface SessionWeekdayReturns {
+  weekdays: SessionWeekday[];
+  sessions: SessionReturnPoint[];
+}
+
 export interface SessionRelativeVolumePoint {
   barIndex: number;
   observedAt: number;
@@ -1743,6 +1768,7 @@ export interface MarketCore {
   replay(calendar: string, intervalSeconds: number, bars: readonly Bar[]): ReplayEvent[];
   replayCandlePatterns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number,
     selection?: CandlePatternSet): CandlePatternHit[];
+  sessionWeekdayReturns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number): SessionWeekdayReturns;
   sessionRelativeVolume(calendar: string, intervalSeconds: number, bars: readonly Bar[],
     lookbackSessions: number, knownAt: number): SessionRelativeVolumePoint[];
   splitBook(instrument: string, csv: string): Split[];
@@ -1998,6 +2024,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_replay_candle_patterns(calendarBytes: number, intervalSeconds: number): number;
   mw_replay_candle_range_patterns(calendarBytes: number, intervalSeconds: number): number;
   mw_replay_long_shadow_patterns(calendarBytes: number, intervalSeconds: number): number;
+  mw_session_weekday_returns(calendarBytes: number, intervalSeconds: number): number;
   mw_session_relative_volume(calendarBytes: number, intervalSeconds: number, lookbackSessions: number): number;
   mw_split_book(): number;
   mw_split_revision_book(): number;
@@ -2737,6 +2764,15 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       }
       dest.setBigInt64(start + 8 + index * 8, BigInt(ticks), true);
     }
+  }
+
+  function putReplayObservationHistory(encoded: Uint8Array, bars: readonly Bar[], knownAt: number, label: string) {
+    if (!Number.isSafeInteger(knownAt)) throw new Error('The observation cutoff must be integer UTC seconds.');
+    const start = 8 + encoded.length;
+    const dest = input(start + bars.length * 48);
+    dest.setBigInt64(0, BigInt(knownAt), true);
+    new Uint8Array(dest.buffer, dest.byteOffset + 8, encoded.length).set(encoded);
+    for (const [index, bar] of bars.entries()) putBar(dest, start + index * 48, bar, label);
   }
 
   function replayCalendar(calendar: string, intervalSeconds: number, count: number) {
@@ -4196,17 +4232,56 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         };
       });
     },
+    sessionWeekdayReturns(calendar, intervalSeconds, bars, knownAt) {
+      const encoded = replayCalendar(calendar, intervalSeconds, bars.length);
+      putReplayObservationHistory(encoded, bars, knownAt, 'Session weekday returns');
+      const data = output(api.mw_session_weekday_returns(encoded.length, intervalSeconds));
+      const summarySize = 104;
+      const summaryBytes = 7 * summarySize;
+      const rowSize = 66;
+      const rows = (data.byteLength - summaryBytes) / rowSize;
+      if (!Number.isInteger(rows) || rows < 0 || rows > 10_000) {
+        throw new Error('Invalid session weekday returns response size.');
+      }
+      const missing = -(1n << 127n);
+      const weekdays = Array.from({ length: 7 }, (_, index) => {
+        const offset = index * summarySize;
+        const minimum = signed128(data, offset + 24);
+        return {
+          weekday: index + 1,
+          observed: data.getUint32(offset, true),
+          unavailable: data.getUint32(offset + 4, true),
+          pending: data.getUint32(offset + 8, true),
+          positive: data.getUint32(offset + 12, true),
+          negative: data.getUint32(offset + 16, true),
+          unchanged: data.getUint32(offset + 20, true),
+          distribution: minimum === missing ? null : {
+            minimum, lowerQuartile: signed128(data, offset + 40), median: signed128(data, offset + 56),
+            upperQuartile: signed128(data, offset + 72), maximum: signed128(data, offset + 88),
+          },
+        };
+      });
+      const close = (offset: number): SessionReturnClose | null => {
+        const at = data.getBigInt64(offset, true);
+        return at === MISSING ? null : { at: Number(at), ticks: data.getBigInt64(offset + 8, true) };
+      };
+      const sessions = Array.from({ length: rows }, (_, index) => {
+        const offset = summaryBytes + index * rowSize;
+        const percent = signed128(data, offset + 48);
+        return {
+          tradingDate: Number(data.getBigInt64(offset, true)), closedAt: Number(data.getBigInt64(offset + 8, true)),
+          prior: close(offset + 16), current: close(offset + 32), percent: percent === missing ? null : percent,
+          weekday: data.getUint8(offset + 64), earlyClose: data.getUint8(offset + 65) === 1,
+        };
+      });
+      return { weekdays, sessions };
+    },
     sessionRelativeVolume(calendar, intervalSeconds, bars, lookbackSessions, knownAt) {
       const encoded = replayCalendar(calendar, intervalSeconds, bars.length);
       if (!Number.isInteger(lookbackSessions) || lookbackSessions < 1 || lookbackSessions > 10_000) {
         throw new Error('Use a whole lookback of 1–10,000 prior sessions.');
       }
-      if (!Number.isSafeInteger(knownAt)) throw new Error('The observation cutoff must be integer UTC seconds.');
-      const start = 8 + encoded.length;
-      const dest = input(start + bars.length * 48);
-      dest.setBigInt64(0, BigInt(knownAt), true);
-      new Uint8Array(dest.buffer, dest.byteOffset + 8, encoded.length).set(encoded);
-      for (const [index, bar] of bars.entries()) putBar(dest, start + index * 48, bar, 'Session relative volume');
+      putReplayObservationHistory(encoded, bars, knownAt, 'Session relative volume');
       const out = output(api.mw_session_relative_volume(encoded.length, intervalSeconds, lookbackSessions));
       if (out.byteLength % 60 !== 0) throw new Error('Invalid session relative volume response size.');
       return Array.from({ length: out.byteLength / 60 }, (_, index) => {
