@@ -77,15 +77,24 @@ func chooseSimulatorFile(in app: XCUIApplication, input: String, folders: [Strin
         navigateSimulatorFiles(in: app, locations: locations, folders: folders, entries: entries)
     }
     XCTAssertTrue(document.waitForExistence(timeout: 20), app.debugDescription)
-    tapFilesCell(document)
     let confirm = app.navigationBars.buttons["Open"].firstMatch
-    if confirm.waitForExistence(timeout: 2), confirm.isHittable { confirm.tap() }
     // WebKit can clip the visible filename in narrow file controls after the picker closes.
     let visibleFilenamePrefix = String(baseName.prefix(12))
     let selectedFile = web.buttons.matching(NSPredicate(
         format: "label BEGINSWITH %@ AND (value CONTAINS[c] %@ OR value BEGINSWITH[c] %@)",
         input, baseName, visibleFilenamePrefix
     )).firstMatch
+    for attempt in 0..<2 {
+        if attempt == 0 {
+            document.tap()
+        } else {
+            guard document.exists && document.isHittable else { break }
+            // A tap on the thumbnail can leave Files open. Retry on the name area of the same cell.
+            document.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).tap()
+        }
+        if confirm.waitForExistence(timeout: 2), confirm.isHittable { confirm.tap() }
+        if selectedFile.waitForExistence(timeout: 3) { return }
+    }
     XCTAssertTrue(selectedFile.waitForExistence(timeout: 15), app.debugDescription)
 }
 
