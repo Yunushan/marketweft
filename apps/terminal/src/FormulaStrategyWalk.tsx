@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import type { BacktestConfig, FormulaWalkFold, FormulaWalkQuery, FormulaWalkScore, MarketCore } from './market-core'
+import type { BacktestConfig, FormulaWalkFold, FormulaWalkObjective, FormulaWalkQuery, FormulaWalkScore, MarketCore } from './market-core'
 import { BacktestReceiptTable, backtestEvidenceRows } from './RecordedTradeReplay'
 import type { BacktestBook } from './RecordedTradeReplay'
 import { quoteText } from './chart-export'
@@ -14,6 +14,10 @@ type Candidate = FormulaWalkQuery['candidates'][number]
 type DraftCandidate = Candidate & { key: number; packageName?: string }
 type Source = { name: string; csv: string }
 type Search = { source: string; query: FormulaWalkQuery; folds: FormulaWalkFold[] }
+const objectives: Record<FormulaWalkObjective, string> = {
+  'ending-equity': 'Highest ending equity',
+  'lowest-drawdown': 'Lowest maximum drawdown',
+}
 const limit = 16
 const initialCandidates = [
   { key: 1, id: 'Late', entry: 'close >= 13', exit: 'close <= 10' },
@@ -27,7 +31,7 @@ function scoreFields(score: FormulaWalkScore) {
 }
 
 function exportSearch(book: BacktestBook, { source, query, folds }: Search) {
-  const { effective, known, trainingBars, testBars, config, candidates } = query
+  const { effective, known, trainingBars, testBars, config, candidates, objective } = query
   const { paper, targetShares, participation, slippage, limitBuffer, maxWait } = config
   const common = [book.title, source, book.instrument, effective, known, book.interval, trainingBars, testBars,
     targetShares, participation, slippage, limitBuffer, maxWait, paper.startingCash, paper.positionLimit,
@@ -59,7 +63,9 @@ function exportSearch(book: BacktestBook, { source, query, folds }: Search) {
         row.decision ?? '', ...libraryColumn]),
     ]
   })
-  const csv = [header + (hasLibraries ? ',function_library_json' : ''), ...rows.map(row => row.join(','))].join('\r\n') + '\r\n'
+  const riskObjective = objective === 'lowest-drawdown' ? [objective] : []
+  const columns = header + (hasLibraries ? ',function_library_json' : '') + (riskObjective.length ? ',training_objective' : '')
+  const csv = [columns, ...rows.map(row => [...row, ...riskObjective].join(','))].join('\r\n') + '\r\n'
   downloadFile('formula-walk-forward.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' }))
 }
 
@@ -69,6 +75,7 @@ export function FormulaStrategyWalk({ core, book, config }: { core: MarketCore; 
   const [known, setKnown] = useState(lastBar)
   const [trainingBars, setTrainingBars] = useState('6')
   const [testBars, setTestBars] = useState('2')
+  const [objective, setObjective] = useState<FormulaWalkObjective>('ending-equity')
   const [recorded, setRecorded] = useState(false)
   const [tape, setTape] = useState<Source | null>(null)
   const [tradeFile, setTradeFile] = useState<File | null>(null)
@@ -128,7 +135,7 @@ export function FormulaStrategyWalk({ core, book, config }: { core: MarketCore; 
       }
       if (recorded && !source?.csv.trim()) throw new Error('Supply recorded trades for trade execution.')
       const query = { effective: effective.trim(), known: known.trim(), trainingBars: Number(trainingBars),
-        testBars: Number(testBars), config, candidates: candidates.map(({ id, entry, exit, functions }) =>
+        testBars: Number(testBars), config, objective, candidates: candidates.map(({ id, entry, exit, functions }) =>
           ({ id: id.trim(), entry: entry.trim(), exit: exit.trim(), functions })) }
       const folds = core.formulaWalk(book.instrument, book.calendar, book.bars, source?.csv ?? '', book.interval, query)
       setSearch({ query, source: source?.name ?? 'Bar volume', folds })
@@ -148,7 +155,7 @@ export function FormulaStrategyWalk({ core, book, config }: { core: MarketCore; 
   return <details className="side-card replay-panel research-details">
     <summary>Formula walk-forward validation</summary>
     <section aria-label="Formula walk-forward validation">
-      <p>Rank candidates by training equity and test the winner on the following observed bars. Each test starts with the configured cash and an empty portfolio.</p>
+      <p>Rank candidates on the training bars and test the winner on the following observed bars. Each test starts with the configured cash and an empty portfolio.</p>
       <div className="universe-query">
         <label>Candidate strategy packages
           <input key={sequence} type="file" accept=".json,application/json" multiple disabled={busy || candidates.length >= limit}
@@ -193,6 +200,14 @@ export function FormulaStrategyWalk({ core, book, config }: { core: MarketCore; 
             <input required type="number" min="2" max="5000" disabled={busy} value={testBars}
               onChange={event => setTestBars(event.target.value)} />
           </label>
+          <label>Training objective
+            <select value={objective} disabled={busy} onChange={event => {
+              setObjective(event.target.value === 'lowest-drawdown' ? 'lowest-drawdown' : 'ending-equity')
+            }}>
+              <option value="ending-equity">{objectives['ending-equity']}</option>
+              <option value="lowest-drawdown">{objectives['lowest-drawdown']}</option>
+            </select>
+          </label>
           <label>Validation execution source
             <select value={recorded ? 'trades' : 'bars'} disabled={busy} onChange={event => setRecorded(event.target.value === 'trades')}>
               <option value="bars">Bar volume</option><option value="trades">Recorded trades</option>
@@ -219,6 +234,7 @@ export function FormulaStrategyWalk({ core, book, config }: { core: MarketCore; 
         <dl className="replay-times">
           <div><dt>Training window (UTC)</dt><dd>{utc(fold.trainingStart)} to {utc(fold.trainingEnd)}</dd></div>
           <div><dt>Test window (UTC)</dt><dd>{utc(fold.testStart)} to {utc(fold.testEnd)}</dd></div>
+          <div><dt>Training objective</dt><dd>{objectives[search.query.objective ?? 'ending-equity']}</dd></div>
           <div><dt>Selected strategy</dt><dd>{fold.testScore.id}</dd></div>
           <div><dt>Test cash</dt><dd>{money(fold.report.backtest.ledger.cash)}</dd></div>
         </dl>

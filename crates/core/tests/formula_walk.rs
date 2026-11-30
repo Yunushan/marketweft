@@ -1,6 +1,7 @@
 use marketweft_core::{
-    parse_csv, parse_paper_config, parse_sessions, walk_forward_formulas, BacktestConfig, Formula,
-    FormulaWalkCandidate, FormulaWalkConfig, Instrument, RecordedBacktestCutoffs, TradeTape,
+    parse_csv, parse_paper_config, parse_sessions, walk_forward_formulas,
+    walk_forward_formulas_ranked, BacktestConfig, Formula, FormulaWalkCandidate, FormulaWalkConfig,
+    FormulaWalkObjective, Instrument, RecordedBacktestCutoffs, TradeTape,
 };
 
 const CALENDAR: &str = include_str!("fixtures/synthetic-backtest-sessions.csv");
@@ -153,4 +154,101 @@ fn tape_folds_exclude_pre_test_orders_and_validate_candidate_identity() {
         }
     )
     .is_err());
+}
+
+#[test]
+fn objective_ranks_only_training_results_and_breaks_ties_deterministically() {
+    let instrument = Instrument::new("DEMO", "SMA").unwrap();
+    let sessions = parse_sessions(CALENDAR).unwrap();
+    let mut bars = parse_csv(BARS).unwrap();
+    let rising = Formula::compile("close > lag(close, 1)").unwrap();
+    let late = Formula::compile("close >= 13").unwrap();
+    let idle = Formula::compile("0").unwrap();
+    let exit = Formula::compile("close <= 10").unwrap();
+    let candidates = [
+        FormulaWalkCandidate {
+            id: "Idle-Z",
+            entry: &idle,
+            exit: &exit,
+        },
+        FormulaWalkCandidate {
+            id: "Rising",
+            entry: &rising,
+            exit: &exit,
+        },
+        FormulaWalkCandidate {
+            id: "Late",
+            entry: &late,
+            exit: &exit,
+        },
+        FormulaWalkCandidate {
+            id: "Idle-A",
+            entry: &idle,
+            exit: &exit,
+        },
+    ];
+    let config = FormulaWalkConfig {
+        cutoffs: RecordedBacktestCutoffs {
+            effective_at: BASE + 660,
+            known_at: BASE + 540,
+        },
+        training_bars: 6,
+        test_bars: 2,
+        execution: execution(),
+        candidates: &candidates,
+        trades: None,
+    };
+    let original = walk_forward_formulas(&instrument, &sessions, &bars, 60, &config).unwrap();
+    let explicit = walk_forward_formulas_ranked(
+        &instrument,
+        &sessions,
+        &bars,
+        60,
+        &config,
+        FormulaWalkObjective::EndingEquity,
+    )
+    .unwrap();
+    assert_eq!(original[0].scores, explicit[0].scores);
+    assert_eq!(original[0].test_score, explicit[0].test_score);
+    assert_eq!(original[0].test_score.id, "Rising");
+    let rank = |bars: &[_], config: &_| {
+        walk_forward_formulas_ranked(
+            &instrument,
+            &sessions,
+            bars,
+            60,
+            config,
+            FormulaWalkObjective::LowestDrawdown,
+        )
+        .unwrap()
+    };
+    let risk = rank(&bars, &config);
+    assert_eq!(
+        risk[0]
+            .scores
+            .iter()
+            .map(|score| (score.id.as_str(), score.equity, score.drawdown))
+            .collect::<Vec<_>>(),
+        [
+            ("Idle-A", 1_000_000_000, 0),
+            ("Idle-Z", 1_000_000_000, 0),
+            ("Late", 997_800_000, 2_200_000),
+            ("Rising", 1_003_400_000, 2_600_000),
+        ]
+    );
+    assert_eq!(risk[0].test_score.id, "Idle-A");
+    assert_eq!(risk[0].test_score.accepted_fills, 0);
+    assert_eq!(risk[0].test_score.equity, 1_000_000_000);
+    assert_eq!(risk[0].out_of_sample.backtest.marks[0].shares, 0);
+    assert_eq!(risk[0].out_of_sample.backtest.marks[0].cash, 1_000_000_000);
+
+    bars[6].close = 13_000_000;
+    let changed = rank(&bars, &config);
+    assert_eq!(changed[0].scores, risk[0].scores);
+    assert_eq!(changed[0].test_score, risk[0].test_score);
+    let two = FormulaWalkConfig {
+        candidates: &candidates[1..3],
+        ..config
+    };
+    assert_eq!(rank(&bars, &two)[0].test_score.id, "Late");
 }

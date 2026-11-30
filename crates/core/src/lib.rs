@@ -187,8 +187,8 @@ pub use force_and_volatility::{
 };
 pub use formula::{Formula, FormulaFunctionDefinition, FormulaLibrary, FORMULA_VERSION};
 pub use formula_walk::{
-    walk_forward_formulas, FormulaWalkCandidate, FormulaWalkConfig, FormulaWalkFold,
-    FormulaWalkScore,
+    walk_forward_formulas, walk_forward_formulas_ranked, FormulaWalkCandidate, FormulaWalkConfig,
+    FormulaWalkFold, FormulaWalkObjective, FormulaWalkScore,
 };
 pub use fundamentals::{
     Filing, FinancialBook, MarketCap, Multiple, QuarterlyFinancials, QuarterlyValuation,

@@ -46,6 +46,8 @@ Call `fractalAdaptiveMovingAverage(period, bars)`, `digitalCloseFilters(period, 
 
 Call `candleRanges(bars)` for `lowerWick`, `body`, `upperWick` and `total` on each observed candle. Each field is an exact `bigint` in price ticks and the body is close minus open. [Candle range breakdown](../../docs/chart-workspace.md#candle-range-breakdown)
 
+Call `formulaWalk(instrument, calendar, bars, trades, interval, query)` for completed strategy training and test folds. The optional `query.objective` selects `ending-equity` or `lowest-drawdown`. Results include exact `bigint` training scores and the selected candidate's test receipts. [Training objectives](../../docs/formula-walk-forward.md#training-objective)
+
 Call `rollingCloseForecastErrors(period, bars)` for the current fit residual, prior one-step forecast error and mean absolute forecast error. Fields return signed price ticks as `bigint`, or `null` until their own windows are complete. [Forecast error studies](../../docs/chart-workspace.md#regression-residual-and-forecast-errors)
 
 Call `gapAndBody(bars)` for the preceding observation time and its close, opening gap, signed body and total close change. Prices use exact `bigint` ticks. The first row is `null`. [Gap and body contributions](../../docs/chart-workspace.md#gap-and-body-contributions)

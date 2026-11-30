@@ -1057,7 +1057,10 @@ export interface FormulaBacktestResult {
   }[];
 }
 
+export type FormulaWalkObjective = 'ending-equity' | 'lowest-drawdown';
+
 export interface FormulaWalkQuery extends RecordedBacktestQuery {
+  objective?: FormulaWalkObjective;
   trainingBars: number;
   testBars: number;
   candidates: { id: string; entry: string; exit: string; functions?: readonly FormulaFunction[] }[];
@@ -5142,7 +5145,10 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     },
     formulaWalk(instrument, calendar, bars, trades, interval, query) {
       validateInterval(interval);
-      const { candidates, trainingBars, testBars } = query;
+      const { candidates, trainingBars, testBars, objective = 'ending-equity' } = query;
+      if (objective !== 'ending-equity' && objective !== 'lowest-drawdown') {
+        throw new Error('Use a supported formula walk-forward objective.');
+      }
       if (![trainingBars, testBars].every(count => Number.isSafeInteger(count) && count >= 2 && count <= 5000)) {
         throw new Error('Formula training and test windows need 2–5,000 observed bars.');
       }
@@ -5161,7 +5167,8 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         formulas.push(encoder.encode(sizes.join('\t') + '\n'), enter, leave, ...library.chunks);
       }
       const header = timedBacktestHeader(instrument, query);
-      const settings = encoder.encode(trainingBars + ',' + testBars + '\n');
+      const goal = objective === 'ending-equity' ? '' : ',' + objective;
+      const settings = encoder.encode(trainingBars + ',' + testBars + goal + '\n');
       const candidateBytes = formulas.reduce((sum, bytes) => sum + bytes.length, 0);
       const files = putBacktestInput(calendar, bars, trades, [header, settings, ...formulas]);
       const bytes = output(api.mw_formula_walk(files.calendarBytes, files.barBytes, candidateBytes, interval));

@@ -2861,9 +2861,15 @@ pub extern "C" fn mw_formula_walk(
         let (sizes, rest) = rest
             .split_once('\n')
             .ok_or("Supply formula walk-forward settings.")?;
-        let (training, test) = sizes
-            .split_once(',')
-            .ok_or("Supply training and test bar counts.")?;
+        let mut settings = sizes.split(',');
+        let (Some(training), Some(test)) = (settings.next(), settings.next()) else {
+            return Err("Supply training and test bar counts.".into());
+        };
+        let objective = match (settings.next(), settings.next()) {
+            (None | Some("ending-equity"), None) => crate::FormulaWalkObjective::EndingEquity,
+            (Some("lowest-drawdown"), None) => crate::FormulaWalkObjective::LowestDrawdown,
+            _ => return Err("Use a supported formula walk-forward objective.".into()),
+        };
         let training_bars = training
             .parse()
             .map_err(|_| "Use a whole-number training bar count.")?;
@@ -2942,8 +2948,14 @@ pub extern "C" fn mw_formula_walk(
             trades: tape.as_ref(),
         };
         let mut text = String::new();
-        for fold in crate::walk_forward_formulas(&instrument, &sessions, &bars, interval, &config)?
-        {
+        for fold in crate::walk_forward_formulas_ranked(
+            &instrument,
+            &sessions,
+            &bars,
+            interval,
+            &config,
+            objective,
+        )? {
             writeln!(
                 &mut text,
                 "F\t{}\t{}\t{}\t{}",

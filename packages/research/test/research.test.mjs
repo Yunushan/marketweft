@@ -291,6 +291,33 @@ test('Theil–Sen regression keeps exact signed endpoints and median close resid
   assert.throws(() => engine.theilSenRegression(tooLong[0].time, tooLong[512].time, tooLong), /512 observed closes/)
 })
 
+test('formula walk-forward selects the training objective through the public SDK', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-backtest-' + name + '.csv', import.meta.url), 'utf8')
+  const [calendar, bars] = await Promise.all([fixture('sessions'), fixture('bars')])
+  const sdk = await createResearchEngine(wasm)
+  const query = {
+    effective: '2025-04-03T14:11:00Z', known: '2025-04-03T14:09:00Z', trainingBars: 6, testBars: 2,
+    candidates: [
+      { id: 'Late', entry: 'close >= 13', exit: 'close <= 10' },
+      { id: 'Rising', entry: 'close > lag(close, 1)', exit: 'close <= 10' },
+    ],
+    config: {
+      paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1200', feePerShare: '0.1', feePerOrder: '2' },
+      fastWindow: '2', slowWindow: '3', targetShares: '6', participation: '1000', slippage: '0', limitBuffer: '2000', maxWait: '3',
+    },
+  }
+  const run = overrides => sdk.formulaWalk('DEMO:SMA', calendar, bars, '', 60, { ...query, ...overrides })
+  const defaultRank = run()
+  assert.equal(defaultRank[0].testScore.id, 'Rising')
+  assert.deepEqual(run({ objective: 'ending-equity' }), defaultRank)
+  const risk = run({ objective: 'lowest-drawdown' })[0]
+  assert.deepEqual(risk.scores.map(score => [score.id, score.drawdown]), [['Late', 2200000n], ['Rising', 2600000n]])
+  assert.equal(risk.testScore.id, 'Late')
+  assert.equal(risk.report.backtest.marks[0].cash, 1000000000n)
+  assert.deepEqual(run({ objective: 'lowest-drawdown', known: '2025-04-03T14:08:00Z' }), [])
+  assert.throws(() => run({ objective: null }), /supported formula walk-forward objective/)
+})
+
 test('rolling regression diagnostics preserve exact cutoff, flat variance and zero residual', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

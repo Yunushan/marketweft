@@ -16,6 +16,15 @@ pub struct FormulaWalkCandidate<'a> {
     pub exit: &'a Formula,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum FormulaWalkObjective {
+    /// Rank by descending final training equity.
+    #[default]
+    EndingEquity,
+    /// Rank by ascending maximum training drawdown, then descending equity.
+    LowestDrawdown,
+}
+
 pub struct FormulaWalkConfig<'a> {
     pub cutoffs: RecordedBacktestCutoffs,
     pub training_bars: usize,
@@ -88,6 +97,25 @@ pub fn walk_forward_formulas(
     bars: &[Bar],
     interval: u32,
     config: &FormulaWalkConfig<'_>,
+) -> Result<Vec<FormulaWalkFold>, String> {
+    walk_forward_formulas_ranked(
+        instrument,
+        sessions,
+        bars,
+        interval,
+        config,
+        FormulaWalkObjective::EndingEquity,
+    )
+}
+
+/// Select a training-only objective and evaluate its winner on each disjoint test window.
+pub fn walk_forward_formulas_ranked(
+    instrument: &Instrument,
+    sessions: &[Session],
+    bars: &[Bar],
+    interval: u32,
+    config: &FormulaWalkConfig<'_>,
+    objective: FormulaWalkObjective,
 ) -> Result<Vec<FormulaWalkFold>, String> {
     let through = config.cutoffs.visible_bar()?;
     config.execution.account(false)?;
@@ -179,9 +207,12 @@ pub fn walk_forward_formulas(
             })
             .collect::<Result<Vec<_>, String>>()?;
         scores.sort_unstable_by(|(_, left), (_, right)| {
-            right
-                .equity
-                .cmp(&left.equity)
+            let drawdown_order = match objective {
+                FormulaWalkObjective::EndingEquity => std::cmp::Ordering::Equal,
+                FormulaWalkObjective::LowestDrawdown => left.drawdown.cmp(&right.drawdown),
+            };
+            drawdown_order
+                .then_with(|| right.equity.cmp(&left.equity))
                 .then_with(|| left.id.cmp(&right.id))
         });
         let winner = &candidates[scores[0].0];

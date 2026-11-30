@@ -1533,6 +1533,14 @@ test('formula walk-forward freezes rankings, warms the winner and resets paper c
   assert.equal(revised.testScore.equity, 1000000000n);
   assert.equal(run({}, bars, trades)[0].testScore.fills, 0);
   assert.throws(() => run({ candidates: [candidates[0], candidates[0]] }), /unique ASCII strategy IDs/);
+  const lowest = { objective: 'lowest-drawdown', known: '2025-04-03T14:09:00Z' };
+  const risk = run(lowest)[0];
+  assert.deepEqual(risk.scores.map(row => [row.id, row.drawdown]), [['Late', 2200000n], ['Rising', 2600000n]]);
+  assert.equal(risk.testScore.id, 'Late');
+  assert.deepEqual(run(lowest, differentBars)[0].scores, risk.scores);
+  assert.deepEqual(run({ ...lowest, objective: 'ending-equity' }), first);
+  assert.deepEqual(run({ ...lowest, known: '2025-04-03T14:08:00Z' }), []);
+  assert.throws(() => run({ objective: 'drawdown,ending-equity' }), /supported formula walk-forward objective/);
 });
 
 test('formula strategy packages round-trip versioned rules and exact settings through Rust validation', async () => {

@@ -318,6 +318,9 @@ for the recovered sell. Download paper depth receipts to audit the fills.
 Open Bar backtest under Historical replay and Start backtest demo, or load
 backtest-sessions.csv and backtest-bars.csv with a 60-second bar interval.
 Check how a missing interval delays the first partial fill.
+Expand Formula walk-forward validation inside the bar backtest demo.
+At the 14:09 UTC knowledge cutoff on April 3, 2025, highest ending equity
+selects Rising and lowest maximum drawdown selects Late.
 Expand Formula paper backtest to use the default entry and exit expressions.
 Hold effective time at 2025-04-03T14:11:00Z, then compare knowledge at
 14:05, 14:07 and 14:11 UTC. For exact trade receipts, select Recorded trades,

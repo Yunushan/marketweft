@@ -2,11 +2,11 @@ import { instantiateMarketCore } from './core.js'
 import type { Bar, EquityConcentration, EquityTargetDrift, FormulaFunction, FormulaResult, ListingDownsideRiskPoint, ListingRiskQuery, MarketCore, PortfolioAllocationQuery, PortfolioAllocationReport } from './core.js'
 
 export type {
-  AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, Bar, CandlePatternHit, CandlePatternSet, CandleRange, CloseForecastErrors, CloseOrderStatistics, CloseRegressionDiagnostics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
+  AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, BacktestConfig, Bar, CandlePatternHit, CandlePatternSet, CandleRange, CloseForecastErrors, CloseOrderStatistics, CloseRegressionDiagnostics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
   DigitalCloseFilters, DividendEvent, DividendMovement, GapAndBody,
   CrossSectionActions, CrossSectionConfig, CrossSectionDividendPosting, CrossSectionReport,
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,
-  FormulaFunction, FormulaResult, MacroRecord, MacroRelease, MonthlyClose, MonthlyReturn, NotionalBar, OptionAnalytics, OptionCashDividendReport, OptionReport, OptionSnapshot, OptionSource,
+  FormulaFunction, FormulaResult, FormulaWalkFold, FormulaWalkObjective, FormulaWalkQuery, FormulaWalkScore, MacroRecord, MacroRelease, MonthlyClose, MonthlyReturn, NotionalBar, OptionAnalytics, OptionCashDividendReport, OptionReport, OptionSnapshot, OptionSource,
   JointScenarioPath, JointScenarioQuery, JointScenarioReport, PortfolioAllocationQuery, PortfolioAllocationReport, PortfolioVarianceQuery, ScenarioAllocation,
   ListingDownsideRiskPoint, ListingRiskQuery, LogVolatility, OhlcVolatility,
   FootprintLevel, FootprintQuery, FxAmount, FxCurrencyValue, FxTranslation, PriceProfile, PriceProfileArea, TradeFlowVolume, IchimokuLaggingPoint, IchimokuLeadingSpans, IchimokuMidpoints,
@@ -105,6 +105,7 @@ export interface MarketResearch {
   candleRanges: MarketCore['candleRanges']
   gapAndBody: MarketCore['gapAndBody']
   rollingCloseRegressionDiagnostics: MarketCore['rollingCloseRegressionDiagnostics']
+  formulaWalk: MarketCore['formulaWalk']
   rollingCloseForecastErrors: MarketCore['rollingCloseForecastErrors']
   raffRegressionChannel: MarketCore['raffRegressionChannel']
   theilSenRegression: MarketCore['theilSenRegression']
@@ -206,6 +207,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     candleRanges: core.candleRanges,
     gapAndBody: core.gapAndBody,
     rollingCloseRegressionDiagnostics: core.rollingCloseRegressionDiagnostics,
+    formulaWalk: core.formulaWalk,
     rollingCloseForecastErrors: core.rollingCloseForecastErrors,
     raffRegressionChannel: core.raffRegressionChannel,
     theilSenRegression: core.theilSenRegression,

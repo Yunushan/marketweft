@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.358.0 · Formula walk-forward training objectives
+
+- Native Rust verifies the original default, lowest maximum drawdown, deterministic strategy ID ties, untouched training evidence after a future bar changes, and a fresh test portfolio.
+- Wasm, the TypeScript SDK and offline Chromium verify that the same history selects Rising by ending equity and Late by its 2.2 drawdown. Chromium verifies an incomplete fold, the accepted objective in the CSV and identical exports on rewind under each objective.
+
 ## 0.357.0 · Rolling regression diagnostics
 
 - Native Rust verifies exact R² and residual standard deviation across signed windows, including near-flat prices at the supported bound and a 100,000-close window with alternating price extremes. Existing regression channels and forecast errors pass the same suite.
