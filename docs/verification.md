@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.325.0 · Native and Python cumulative breadth
+
+- The native command verifies the exact UTC grid and evidence at late and revised cutoffs. It keeps both advance fields empty for an uncovered interval and returns zero when covered values balance.
+- The independently installed Python wheel passes 73 tests on Python 3.12 and five screening tests on Python 3.10. Tests verify exact rewind, schedule validation and rejection of inconsistent cumulative totals. Offline Chromium and the TypeScript SDK verify the shared serializer.
+
 ## 0.324.0 · Ichimoku Conversion and Base
 
 - Rust, Wasm and TypeScript verify signed half-tick rounding, separate warm-up periods, exact observed prefixes, genuine zero and the 100,000-bar limit.

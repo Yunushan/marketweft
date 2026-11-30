@@ -27,7 +27,8 @@ __all__ = [
     "RecordedMarkoutLevel", "RecordedMarkoutQuote", "RecordedTradeMarkout",
     "RecordedTradeMarkoutsSnapshot", "RecordedTradePrint", "RecordedTradePrintsSnapshot",
     "ResearchEngine", "ResearchError", "ScalarPluginPoint",
-    "MarketBreadth", "ScreenPrice", "ScreenReport", "ScreenResult", "ScreenRow",
+    "MarketBreadth", "MarketBreadthPoint", "MarketBreadthSeries",
+    "ScreenPrice", "ScreenReport", "ScreenResult", "ScreenRow",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
 ]
 
@@ -46,6 +47,7 @@ _MAX_SCALAR_PLUGIN = 64 * 1024
 _MAX_SCALAR_SERIES = 256
 _SCREEN_PROTOCOL = "marketweft-screen"
 _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
+_BREADTH_SERIES_PROTOCOL = "marketweft-breadth-series"
 _MONTHLY_PROTOCOL = "marketweft-monthly-returns"
 _MACRO_PROTOCOL = "marketweft-macro-calendar"
 _NOTIONAL_BARS_PROTOCOL = "marketweft-notional-bars"
@@ -193,6 +195,20 @@ class MarketBreadth:
 @dataclass(frozen=True)
 class ScreenReport(ScreenResult):
     breadth: MarketBreadth
+
+
+@dataclass(frozen=True)
+class MarketBreadthPoint:
+    baseline_at: int
+    effective_at: int
+    breadth: MarketBreadth
+    cumulative_net_advances: int | None
+
+
+@dataclass(frozen=True)
+class MarketBreadthSeries:
+    universe: str
+    points: tuple[MarketBreadthPoint, ...]
 
 
 @dataclass(frozen=True)
@@ -1462,30 +1478,61 @@ def _screen_result(output: bytes) -> ScreenResult:
     return ScreenResult(universe, _screen_rows(universe, lines))
 
 
-def _screen_report_result(output: bytes) -> ScreenReport:
-    universe, lines = _response(output, _SCREEN_REPORT_PROTOCOL)
-    fields = lines[0].split("\t") if lines else []
+def _breadth_counts(fields: list[str]) -> MarketBreadth:
     if len(fields) != 5:
         raise ResearchError("Missing or invalid market breadth counts.")
     advancing, declining, unchanged, missing = map(_whole, fields[:4])
     net = _whole(fields[4]) if fields[4] else None
-    rows = _screen_rows(universe, lines[1:])
     compared = advancing + declining + unchanged
-    if (min(advancing, declining, unchanged, missing) < 0 or compared + missing != len(rows)
-            or missing != sum(row.rank is None for row in rows)
+    if (min(advancing, declining, unchanged, missing) < 0 or compared + missing > 5000
             or net != (advancing - declining if compared else None)):
+        raise ResearchError("Invalid market breadth counts or net advances.")
+    return MarketBreadth(advancing, declining, unchanged, missing, net)
+
+
+def _screen_report_result(output: bytes) -> ScreenReport:
+    universe, lines = _response(output, _SCREEN_REPORT_PROTOCOL)
+    breadth = _breadth_counts(lines[0].split("\t") if lines else [])
+    rows = _screen_rows(universe, lines[1:])
+    total = breadth.advancing + breadth.declining + breadth.unchanged + breadth.missing
+    if total != len(rows) or breadth.missing != sum(row.rank is None for row in rows):
         raise ResearchError("Market breadth counts do not reconcile with the screen rows.")
-    return ScreenReport(universe, rows, MarketBreadth(advancing, declining, unchanged, missing, net))
+    return ScreenReport(universe, rows, breadth)
 
 
-def _screen_wire(membership_csv: str, prices_csv: str, times: tuple[str, str, str], protocol: str) -> bytes:
+def _breadth_series_result(output: bytes, start: int, end: int, interval: int) -> MarketBreadthSeries:
+    universe, lines = _response(output, _BREADTH_SERIES_PROTOCOL)
+    if not _IDENTITY.fullmatch(universe) or len(lines) > 1000 or len(lines) != (end - start) // interval:
+        raise ResearchError("Invalid market breadth series identity or interval count.")
+    points = []
+    running = 0
+    for index, line in enumerate(lines):
+        fields = line.split("\t")
+        if len(fields) != 8:
+            raise ResearchError("Invalid market breadth interval row.")
+        baseline, effective = map(_whole, fields[:2])
+        if baseline != start + index * interval or effective != baseline + interval:
+            raise ResearchError("Market breadth intervals do not match the requested UTC schedule.")
+        breadth = _breadth_counts(fields[2:7])
+        cumulative = _whole(fields[7]) if fields[7] else None
+        if breadth.net_advances is not None:
+            running += breadth.net_advances
+        if cumulative != (running if breadth.net_advances is not None else None):
+            raise ResearchError("Market breadth cumulative advances do not reconcile.")
+        points.append(MarketBreadthPoint(baseline, effective, breadth, cumulative))
+    return MarketBreadthSeries(universe, tuple(points))
+
+
+def _screen_wire(
+    membership_csv: str, prices_csv: str, times: tuple[str, str, str], protocol: str, *options: str,
+) -> bytes:
     if any(not isinstance(timestamp, str) or not _UTC.fullmatch(timestamp) for timestamp in times):
         raise ValueError("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.")
     membership = membership_csv.encode("utf-8")
     prices = prices_csv.encode("utf-8")
     if len(membership) > 1024 * 1024 or len(prices) > 2 * 1024 * 1024:
         raise ValueError("Membership and prices CSV exceed the screen input limits.")
-    header = "\t".join((protocol, "1", str(len(membership)), *times)).encode("ascii") + b"\n"
+    header = "\t".join((protocol, "1", str(len(membership)), *times, *options)).encode("ascii") + b"\n"
     return header + membership + prices
 
 
@@ -1883,6 +1930,25 @@ class ResearchEngine:
         times = (baseline_at, effective_at, known_at)
         request = _screen_wire(membership_csv, prices_csv, times, _SCREEN_REPORT_PROTOCOL)
         return _screen_report_result(self._invoke(request, "screen-report"))
+
+    def market_breadth_series(
+        self,
+        membership_csv: str,
+        prices_csv: str,
+        *,
+        from_at: str,
+        through_at: str,
+        known_at: str,
+        interval_seconds: int,
+    ) -> MarketBreadthSeries:
+        """Return cumulative breadth and coverage on a regular UTC grid known at one cutoff."""
+        if type(interval_seconds) is not int or not 1 <= interval_seconds <= 0xffffffff:
+            raise ValueError("Use a positive whole number for the breadth interval.")
+        times = (from_at, through_at, known_at)
+        request = _screen_wire(membership_csv, prices_csv, times, _BREADTH_SERIES_PROTOCOL, str(interval_seconds))
+        output = self._invoke(request, "breadth-series")
+        start, end = (_epoch_second(datetime.fromisoformat(value[:-1])) for value in times[:2])
+        return _breadth_series_result(output, start, end, interval_seconds)
 
     def compare_universe_ranks(
         self,

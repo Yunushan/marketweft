@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from marketweft_research import MarketBreadth, ResearchEngine, ResearchError
 
@@ -72,6 +73,36 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(report("14:10:00", "14:11:59"), early)
         with self.assertRaisesRegex(ResearchError, "Baseline time"):
             report("14:10:00", "14:10:00", "14:12:00")
+
+    def test_cumulative_breadth_preserves_grid_gaps_zero_and_rewind(self):
+        def report(known, interval=300, through="14:27:00"):
+            return self.engine.market_breadth_series(MEMBERSHIP, PRICES, from_at=utc("14:00:00"),
+                                                      through_at=utc(through), known_at=utc(known),
+                                                      interval_seconds=interval)
+
+        early = report("14:11:59")
+        self.assertEqual(early.universe, "DEMO-BASKET")
+        self.assertEqual(tuple(point.cumulative_net_advances for point in early.points), (1, 2, None, None, None))
+        self.assertEqual(report("14:12:00").points[1].cumulative_net_advances, 3)
+        revised = report("14:25:00")
+        self.assertEqual(tuple(point.cumulative_net_advances for point in revised.points), (1, 1, None, None, 0))
+        self.assertEqual(revised.points[2].breadth, MarketBreadth(0, 0, 0, 2, None))
+        self.assertEqual(revised.points[-1].breadth, MarketBreadth(0, 1, 0, 0, -1))
+        self.assertEqual(revised.points[-1].effective_at, 1748874300)
+        self.assertEqual(report("14:11:59"), early)
+        self.assertEqual(report("14:25:00", through="14:04:59").points, ())
+        with self.assertRaisesRegex(ResearchError, "1,000 completed breadth intervals"):
+            report("14:25:00", interval=1)
+        with self.assertRaisesRegex(ValueError, "positive whole number"):
+            report("14:25:00", interval=True)
+
+        header = b"marketweft-breadth-series\t1\tDEMO-BASKET\n"
+        good_row = b"1748872800\t1748873100\t1\t0\t0\t0\t1\t1\n"
+        for label, malformed in [("UTC schedule", good_row.replace(b"1748873100", b"1748873101")),
+                                 ("cumulative advances", good_row.replace(b"\t1\t1\n", b"\t1\t2\n"))]:
+            with patch.object(self.engine, "_invoke", return_value=header + malformed):
+                with self.assertRaisesRegex(ResearchError, label):
+                    report("14:25:00", through="14:05:00")
 
     def test_large_return_survives_the_native_protocol_exactly(self):
         prices = (

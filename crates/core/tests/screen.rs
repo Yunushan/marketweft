@@ -1,6 +1,8 @@
 use marketweft_core::{
     parse_universe,
-    research::{screen_universe_report_request, screen_universe_request},
+    research::{
+        market_breadth_series_request, screen_universe_report_request, screen_universe_request,
+    },
     MarketBreadth, PriceBook, ScreenRow,
 };
 use std::{
@@ -255,6 +257,61 @@ fn native_market_breadth_protocol_reuses_the_exact_screen_evidence() {
         .write_all(early.as_bytes())
         .unwrap();
     let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, expected.as_bytes());
+}
+
+#[test]
+fn native_breadth_series_retains_exact_utc_grid_gaps_and_zero() {
+    let request = |known, interval| {
+        format!("marketweft-breadth-series\t1\t{}\t2025-06-02T14:00:00Z\t2025-06-02T14:27:00Z\t2025-06-02T{known}Z\t{interval}\n{MEMBERSHIP}{PRICES}", MEMBERSHIP.len())
+    };
+    let revised = request("14:25:00", 300);
+    let expected = concat!(
+        "marketweft-breadth-series\t1\tDEMO-BASKET\n",
+        "1748872800\t1748873100\t1\t0\t0\t0\t1\t1\n",
+        "1748873100\t1748873400\t1\t1\t0\t0\t0\t1\n",
+        "1748873400\t1748873700\t0\t0\t0\t2\t\t\n",
+        "1748873700\t1748874000\t0\t0\t0\t1\t\t\n",
+        "1748874000\t1748874300\t0\t1\t0\t0\t-1\t0\n",
+    );
+    assert_eq!(
+        market_breadth_series_request(revised.as_bytes()).unwrap(),
+        expected
+    );
+    let early = request("14:11:59", 300);
+    let original = market_breadth_series_request(early.as_bytes()).unwrap();
+    assert!(original.lines().nth(2).unwrap().ends_with("\t1\t1\t2"));
+    let observed = request("14:12:00", 300);
+    assert!(market_breadth_series_request(observed.as_bytes())
+        .unwrap()
+        .lines()
+        .nth(2)
+        .unwrap()
+        .ends_with("\t0\t2\t3"));
+    assert_eq!(
+        market_breadth_series_request(early.as_bytes()).unwrap(),
+        original
+    );
+    assert!(market_breadth_series_request(request("14:25:00", 0).as_bytes()).is_err());
+    assert!(market_breadth_series_request(request("14:25:00", 1).as_bytes()).is_err());
+    assert!(market_breadth_series_request(
+        revised.replacen("\t300\n", "\t300\textra\n", 1).as_bytes()
+    )
+    .is_err());
+
+    let mut cli = Command::new(env!("CARGO_BIN_EXE_marketweft-research"))
+        .arg("breadth-series")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    cli.stdin
+        .take()
+        .unwrap()
+        .write_all(revised.as_bytes())
+        .unwrap();
+    let output = cli.wait_with_output().unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, expected.as_bytes());
 }

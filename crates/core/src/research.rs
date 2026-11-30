@@ -19,7 +19,7 @@ use crate::portfolio_allocation_wire::{portfolio_allocation_report, portfolio_al
 use crate::portfolio_scenario_wire::{portfolio_scenario_report, portfolio_scenario_rows};
 use crate::recorded_trade_wire::{parse_recorded_trade_sources, write_trade_markout};
 use crate::replay::MAX_CALENDAR_CSV_BYTES;
-use crate::screen::{write_market_breadth, MAX_PRICE_BYTES};
+use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES};
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::{
     parse_csv, parse_dividends, parse_universe, AggressorSide, AmericanValuation,
@@ -951,19 +951,65 @@ pub fn screen_universe_report_request(bytes: &[u8]) -> Result<String, String> {
     screen_request(bytes, true)
 }
 
+fn screen_request_parts(bytes: &[u8]) -> Result<(&str, &str), String> {
+    if bytes.len() > MAX_SCREEN_REQUEST_BYTES {
+        return Err("Universe screen request exceeds its byte limit.".into());
+    }
+    std::str::from_utf8(bytes)
+        .map_err(|_| "Use a UTF-8 universe screen request.")?
+        .split_once('\n')
+        .ok_or_else(|| "Missing universe screen header.".into())
+}
+
+fn screen_csvs<'a>(membership_bytes: &str, payload: &'a str) -> Result<(&'a str, &'a str), String> {
+    let membership_bytes = membership_bytes
+        .parse::<usize>()
+        .ok()
+        .filter(|size| *size <= MAX_MEMBERSHIP_BYTES)
+        .ok_or("Invalid membership CSV length.")?;
+    payload
+        .split_at_checked(membership_bytes)
+        .ok_or_else(|| "Invalid membership CSV boundary.".into())
+}
+
+/// Return exact close counts and cumulative net advances for completed UTC intervals.
+pub fn market_breadth_series_request(bytes: &[u8]) -> Result<String, String> {
+    let (header, payload) = screen_request_parts(bytes)?;
+    let fields: Vec<_> = header.splitn(8, '\t').collect();
+    let ["marketweft-breadth-series", "1", membership_bytes, from, through, known, interval] =
+        fields.as_slice()
+    else {
+        return Err("Invalid market breadth series request or protocol version.".into());
+    };
+    let (Some(from), Some(through), Some(known)) =
+        (exact_utc(from), exact_utc(through), exact_utc(known))
+    else {
+        return Err("Breadth series times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.".into());
+    };
+    let interval = interval
+        .parse::<u32>()
+        .ok()
+        .filter(|value| *value > 0)
+        .ok_or("Use a positive whole number for the breadth interval.")?;
+    let (membership, prices) = screen_csvs(membership_bytes, payload)?;
+    let universe = parse_universe(membership)?;
+    let prices = PriceBook::parse(&universe, prices)?;
+    let points = prices.market_breadth_series(from, through, known, interval)?;
+    let mut result = format!(
+        "marketweft-breadth-series\t{PROTOCOL_VERSION}\t{}\n",
+        universe.name()
+    );
+    write_breadth_series(&mut result, &points);
+    Ok(result)
+}
+
 fn screen_request(bytes: &[u8], include_breadth: bool) -> Result<String, String> {
     let protocol = if include_breadth {
         "marketweft-screen-report"
     } else {
         "marketweft-screen"
     };
-    if bytes.len() > MAX_SCREEN_REQUEST_BYTES {
-        return Err("Universe screen request exceeds its byte limit.".into());
-    }
-    let request = std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 universe screen request.")?;
-    let (header, payload) = request
-        .split_once('\n')
-        .ok_or("Missing universe screen header.")?;
+    let (header, payload) = screen_request_parts(bytes)?;
     let mut fields = header.split('\t');
     let (
         Some(identifier),
@@ -988,19 +1034,12 @@ fn screen_request(bytes: &[u8], include_breadth: bool) -> Result<String, String>
     if identifier != protocol {
         return Err("Invalid universe screen request or protocol version.".into());
     }
-    let membership = membership
-        .parse::<usize>()
-        .ok()
-        .filter(|size| *size <= MAX_MEMBERSHIP_BYTES)
-        .ok_or("Invalid membership CSV length.")?;
+    let (membership, closes) = screen_csvs(membership, payload)?;
     let (Some(baseline_at), Some(effective_at), Some(known_at)) =
         (exact_utc(baseline), exact_utc(effective), exact_utc(known))
     else {
         return Err("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.".into());
     };
-    let (membership, closes) = payload
-        .split_at_checked(membership)
-        .ok_or("Invalid membership CSV boundary.")?;
     let universe = parse_universe(membership)?;
     let prices = PriceBook::parse(&universe, closes)?;
     let rows = prices.screen(baseline_at, effective_at, known_at)?;

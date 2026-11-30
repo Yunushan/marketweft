@@ -63,6 +63,25 @@ const points = research.marketBreadthSeries(
 
 Each row returns `baselineAt` and `effectiveAt` as integer UTC seconds, the full `breadth` count object, and `cumulativeNetAdvances`. The two advance values are `null` when no close pair is available for the row. [Market breadth history in the terminal](universe-screen.md#market-breadth-history).
 
+## Native and Python cumulative breadth
+
+The Python `market_breadth_series` method returns the universe ID and immutable interval points. It uses the same two report files, an exact UTC grid and an independent knowledge cutoff.
+
+```python
+result = engine.market_breadth_series(
+    membership_csv, prices_csv,
+    from_at="2025-06-02T14:00:00Z",
+    through_at="2025-06-02T14:27:00Z",
+    known_at="2025-06-02T14:25:00Z",
+    interval_seconds=300,
+)
+assert tuple(point.cumulative_net_advances for point in result.points) == (1, 1, None, None, 0)
+```
+
+Run `marketweft-research breadth-series` with a tab-separated header ending in LF. The fields are `marketweft-breadth-series`, protocol `1`, membership CSV byte length, start UTC, end UTC, known UTC and interval seconds. Append the exact membership CSV bytes followed by the exact prices CSV bytes.
+
+The response header contains the identifier, protocol and universe ID. Each interval row includes start and end as UTC seconds, advancing, declining, unchanged, missing, signed net advances and cumulative net advances. The last two fields are empty for an uncovered interval. The command emits at most 1,000 completed intervals, and a final partial interval is excluded. [Terminal breadth history](universe-screen.md#market-breadth-history).
+
 ## Native and Python market breadth
 
 The Python SDK returns an immutable report with the universe ID, market breadth and the ranked rows with both membership and price evidence.

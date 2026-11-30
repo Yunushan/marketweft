@@ -100,7 +100,7 @@ pub(crate) fn write_market_breadth(output: &mut String, rows: &[ScreenRow<'_>]) 
     output.push('\n');
 }
 
-pub(crate) fn append_breadth_fields(output: &mut String, breadth: MarketBreadth) {
+fn append_breadth_fields(output: &mut String, breadth: MarketBreadth) {
     use std::fmt::Write;
 
     let net = breadth
@@ -122,6 +122,20 @@ pub struct MarketBreadthPoint {
     pub breadth: MarketBreadth,
     /// Sum of covered intervals through this point. An uncovered interval leaves a gap.
     pub cumulative_net_advances: Option<i64>,
+}
+
+pub(crate) fn write_breadth_series(output: &mut String, rows: &[MarketBreadthPoint]) {
+    use std::fmt::Write;
+
+    for point in rows {
+        write!(output, "{}\t{}\t", point.baseline_at, point.effective_at).unwrap();
+        append_breadth_fields(output, point.breadth);
+        output.push('\t');
+        if let Some(cumulative) = point.cumulative_net_advances {
+            write!(output, "{cumulative}").unwrap();
+        }
+        output.push('\n');
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
