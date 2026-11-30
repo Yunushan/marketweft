@@ -103,6 +103,7 @@ export interface MarketResearch {
   rollingCloseForecastErrors: MarketCore['rollingCloseForecastErrors']
   raffRegressionChannel: MarketCore['raffRegressionChannel']
   theilSenRegression: MarketCore['theilSenRegression']
+  parabolicSar: MarketCore['parabolicSar']
   ichimokuLaggingSpan: MarketCore['ichimokuLaggingSpan']
   ichimokuMidpoints: MarketCore['ichimokuMidpoints']
   ichimokuLeadingSpans: MarketCore['ichimokuLeadingSpans']
@@ -197,6 +198,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     rollingCloseForecastErrors: core.rollingCloseForecastErrors,
     raffRegressionChannel: core.raffRegressionChannel,
     theilSenRegression: core.theilSenRegression,
+    parabolicSar: core.parabolicSar,
     ichimokuLaggingSpan: core.ichimokuLaggingSpan,
     ichimokuMidpoints: core.ichimokuMidpoints,
     ichimokuLeadingSpans: core.ichimokuLeadingSpans,

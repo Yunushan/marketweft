@@ -101,6 +101,8 @@ Import raff-regression.csv and use the Raff Regression Channel from June 3
 14:00 to 14:07 UTC to reproduce a 13-price-unit half-width from the observed low.
 Import theil-sen-regression.csv and use Theil–Sen Regression from June 3
 14:00 to 14:11 UTC to reproduce the signed fit and 0.6-price-unit half-width.
+Import parabolic-sar.csv and enable Parabolic SAR. Compare 14:15 UTC with
+14:16 UTC on June 3, 2025 to see the first exact stop reversal.
 Import gap-and-body.csv and choose Gap and body contributions to compare the
 opening gap, signed candle body and exact prior-close evidence at each cutoff.
 Import rolling-regression.csv and enable Least Squares Moving Average with a
@@ -422,6 +424,7 @@ def main():
     files["rolling-regression.csv"] = (fixture / "synthetic-rolling-regression.csv").read_bytes()
     files["raff-regression.csv"] = (fixture / "synthetic-raff-regression.csv").read_bytes()
     files["theil-sen-regression.csv"] = (fixture / "synthetic-theil-sen-regression.csv").read_bytes()
+    files["parabolic-sar.csv"] = (fixture / "synthetic-parabolic-sar.csv").read_bytes()
     files["true-range.csv"] = (fixture / "synthetic-true-range.csv").read_bytes()
     files["close-waterfall.csv"] = (fixture / "synthetic-close-waterfall.csv").read_bytes()
     files["ohlc-volatility.csv"] = (fixture / "synthetic-ohlc-volatility.csv").read_bytes()

@@ -780,6 +780,14 @@ Both studies use observed bars and preserve separate pane settings. Research CSV
 
 The studies save independent periods for each pane. Research CSV columns use exact signed values with up to six decimal places, including `ppo_line_12_26_9`, `ppo_signal_12_26_9`, `ppo_histogram_12_26_9` and `natr_14` with the defaults. Workspace backup version 69 stores these settings and reads earlier formats.
 
+### Parabolic SAR
+
+Enable **Parabolic SAR** in **Indicators** for either pane. Uptrend stops appear as green dots below the active range. Downtrend stops appear as coral dots above it. The readout and the `parabolic_sar_up` and `parabolic_sar_down` analysis CSV columns keep the active direction separate and leave the other direction blank.
+
+The first observation stays blank. The first two highs and lows determine the initial direction from their greater positive directional move, with ties initially rising. The stop starts at the first bar’s low when rising or its high when falling. Each new extreme raises the acceleration by 0.02 from its initial 0.02 to a cap of 0.20. Each next stop rounds to the nearest millionth and is limited by the last two lows in an uptrend or highs in a downtrend. A touch reverses direction, resets acceleration, and places the new stop at the prior trend extreme adjusted to clear the previous and current ranges. The study uses observed bars across UTC gaps. [Wilder’s Parabolic System](https://books.google.com/books?vid=ISBN0894590278) · [TA-Lib calculation notes](https://ta-lib.org/functions/sar.html)
+
+Import `parabolic-sar.csv`. The final uptrend stop before 14:16 UTC on June 3, 2025 is 17.707747. At 14:16 UTC the observed bar reverses the stop to a downtrend level of 35. At 14:25 UTC it reverses again to −19. An earlier cutoff reproduces the original values. Workspace version 117 stores the setting independently for each pane. [Generated fixture](../crates/core/tests/fixtures/synthetic-parabolic-sar.csv) · [Workspace backup](workspace-backup.md)
+
 ### Supertrend and Chandelier Exit
 
 **Supertrend** uses the high-low midpoint and three times the shared Wilder ATR. The adjusted bands carry forward while the previous close stays on their side of the band. The first complete point uses the upper band. A close strictly above the adjusted upper band switches a downtrend to an uptrend, and a close strictly below the adjusted lower band switches it back. Equality preserves the current direction. The midpoint keeps half-tick precision until the active band is rounded for display. The default ATR window is 10 bars. [Supertrend reference](https://www.tradingview.com/support/solutions/43000634738-supertrend/)

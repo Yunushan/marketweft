@@ -63,6 +63,7 @@ mod option_wire;
 mod paired_moments;
 mod paper;
 mod paper_replay;
+mod parabolic_sar;
 mod point_figure;
 mod portfolio;
 mod portfolio_allocation_wire;
@@ -232,6 +233,7 @@ pub use paper::{
     Position as PaperPosition, Rejection as PaperRejection, Side as PaperSide,
 };
 pub use paper_replay::{parse_paper_config, PaperReplay};
+pub use parabolic_sar::{parabolic_sar, ParabolicSarPoint};
 pub use point_figure::{point_and_figure, PointFigureBox, PointFigureMark};
 pub use portfolio::{
     compare_portfolio_capital_returns, portfolio_capital_returns_as_of, portfolio_rights_as_of,

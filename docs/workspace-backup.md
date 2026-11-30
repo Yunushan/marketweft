@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Parabolic SAR uses version 117. Each pane stores its `parabolic_sar` setting with `enabled`. The saved source bars reproduce the stop levels.
+
 Theil–Sen Regression drawings use version 116. Each `theil-sen-regression` entry stores the two exact UTC seconds as `lower` and `upper`. The fit is recalculated from the restored closes.
 
 Raff Regression Channel drawings use version 106. Each `raff-regression-channel` entry stores the earlier and later source UTC seconds as `lower` and `upper`.

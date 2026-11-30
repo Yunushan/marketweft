@@ -6,6 +6,7 @@ export const STUDIES = {
   rsi: { name: 'RSI', label: 'Relative Strength Index', minPeriod: 2, defaultPeriod: 14, color: '#8eb3fa' },
   atr: { name: 'ATR', label: 'Average True Range', minPeriod: 1, defaultPeriod: 14, color: '#e6ab66' },
   natr: { name: 'Normalized ATR', label: 'Normalized Average True Range', minPeriod: 1, defaultPeriod: 14, color: '#bdb1ef' },
+  parabolic_sar: { name: 'Parabolic SAR', label: 'Parabolic SAR' },
   supertrend: { name: 'Supertrend', label: 'Supertrend', minPeriod: 1, defaultPeriod: 10 },
   chandelier_exit: { name: 'Chandelier Exit', label: 'Chandelier Exit', minPeriod: 1, defaultPeriod: 22 },
   choppiness: { name: 'Choppiness Index', label: 'Choppiness Index', minPeriod: 2, defaultPeriod: 14, color: '#a2b4e7' },
@@ -216,7 +217,7 @@ const PRICE_AVERAGES = {
 } as const
 type PriceAverageKind = keyof typeof PRICE_AVERAGES
 type PriceStudyKind = BandKind | PriceAverageKind | 't3' | 'daily_pivots' | 'rolling_median' |
-  'time_series_forecast' | 'supertrend' | 'chandelier_exit' | 'frama' | 'super_smoother' | 'ichimoku_midpoints' | 'ichimoku_cloud' | 'ichimoku_lagging'
+  'time_series_forecast' | 'parabolic_sar' | 'supertrend' | 'chandelier_exit' | 'frama' | 'super_smoother' | 'ichimoku_midpoints' | 'ichimoku_cloud' | 'ichimoku_lagging'
 function isPriceAverage(kind: StudyKind): kind is PriceAverageKind {
   return Object.hasOwn(PRICE_AVERAGES, kind)
 }
@@ -226,6 +227,7 @@ type StudyLine<Value> = {
   color: string
   series: Value[]
   stepped?: boolean
+  dots?: boolean
 }
 export type PanelLine = StudyLine<StudyValue> & { histogram?: { negativeColor: string } }
 export type PanelStudy = {
@@ -311,6 +313,13 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
     if (kind === 'negative_volume_index') return [{ kind, periods: [], unit: 'index', guides: [1000], lines: [
       { color: STUDIES[kind].color, series: core.negativeVolumeIndex(bars) },
     ] }]
+    if (kind === 'parabolic_sar') {
+      const values = core.parabolicSar(bars)
+      return [{ kind, periods: [], heading: STUDIES[kind].name, priceOverlay: true, lines: [
+        { key: 'up', label: 'Up', color: '#7bd4b0', series: values.map(point => point.up), dots: true },
+        { key: 'down', label: 'Down', color: '#f0a18d', series: values.map(point => point.down), dots: true },
+      ] }]
+    }
     if (kind === 'ichimoku_lagging') {
       const values = core.ichimokuLaggingSpan(bars)
       return [{

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.349.0 · Parabolic SAR
+
+- Native Rust verifies the acceleration cap, exact touch reversal, genuine zero, signed prices and every observed prefix on the generated history.
+- Wasm and TypeScript reproduce the two exact reversal stops. Offline Chromium checks 21 stop dots, independent pane settings, byte-identical CSV on rewind and workspace version 117 restoration.
+
 ## 0.348.0 · Theil–Sen Regression drawing
 
 - Native Rust verifies exact signed medians across UTC gaps and a close outlier, tick rounding and the 512-close limit alongside the existing least-squares and Raff fixtures.

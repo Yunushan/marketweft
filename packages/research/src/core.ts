@@ -1704,6 +1704,7 @@ export interface MarketCore {
   klingerOscillator(fast: number, slow: number, signal: number, bars: readonly Bar[]): OscillatorSignal[];
   percentagePriceOscillator(fast: number, slow: number, signal: number, bars: readonly Bar[]): MacdValue[];
   normalizedAverageTrueRange(period: number, bars: readonly Bar[]): (bigint | null)[];
+  parabolicSar(bars: readonly Bar[]): { up: bigint | null; down: bigint | null }[];
   supertrend(period: number, bars: readonly Bar[]): { up: bigint | null; down: bigint | null }[];
   chandelierExit(period: number, bars: readonly Bar[]): { long: bigint | null; short: bigint | null }[];
   williamsPercentR(period: number, bars: readonly Bar[]): (bigint | null)[];
@@ -1945,6 +1946,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_klinger_oscillator(fast: number, slow: number, signal: number): number;
   mw_percentage_price_oscillator(fast: number, slow: number, signal: number): number;
   mw_normalized_average_true_range(period: number): number;
+  mw_parabolic_sar(): number;
   mw_supertrend(period: number): number;
   mw_chandelier_exit(period: number): number;
   mw_williams_percent_r(period: number): number;
@@ -3988,6 +3990,11 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       validateIndicatorHistory(period, bars.length);
       putIndicatorBars(bars, 'Normalized ATR');
       return readWideIndicator(output(api.mw_normalized_average_true_range(period)), bars.length);
+    },
+    parabolicSar(bars) {
+      validateIndicatorHistory(1, bars.length);
+      putIndicatorBars(bars, 'Parabolic SAR');
+      return readIndicatorPairs(output(api.mw_parabolic_sar()), bars.length, (up, down) => ({ up, down }));
     },
     supertrend(period, bars) {
       validateIndicatorHistory(period, bars.length);

@@ -4212,6 +4212,20 @@ pub extern "C" fn mw_supertrend(period: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_parabolic_sar() -> u32 {
+    process(|input| {
+        let values = crate::parabolic_sar(&decode_bars(input)?)?;
+        Ok(encode_indicator_pairs(values.into_iter().map(
+            |row| match row {
+                Some(point) if point.rising => [Some(point.ticks), None],
+                Some(point) => [None, Some(point.ticks)],
+                None => [None, None],
+            },
+        )))
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_chandelier_exit(period: usize) -> u32 {
     process(|input| {
         let values = crate::chandelier_exit(period, &decode_bars(input)?)?;

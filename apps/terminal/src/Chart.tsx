@@ -40,7 +40,7 @@ const regressionStyles = {
 
 type View = { end: number; count: number }
 type Series = (number | null)[]
-type PlottedPriceLine = { color: string; series: Series; stepped?: boolean }
+type PlottedPriceLine = { color: string; series: Series; stepped?: boolean; dots?: boolean }
 const NO_STUDIES: StudyValues[] = []
 type PlottedStudy = Omit<PanelStudy, 'lines'> & {
   lines: (Omit<PanelLine, 'series'> & { series: Series })[]
@@ -983,8 +983,22 @@ function draw(
   for (const { color, series } of cloudLines ?? []) {
     drawStudyLine(ctx, series, start, cloudEnd, x, y, color, 1.5)
   }
-  for (const { color, series, stepped } of derivedAxis ? [] : priceLines) {
-    drawStudyLine(ctx, series, start, view.end, x, y, color, 2, stepped)
+  for (const { color, series, stepped, dots } of derivedAxis ? [] : priceLines) {
+    if (!dots) {
+      drawStudyLine(ctx, series, start, view.end, x, y, color, 2, stepped)
+      continue
+    }
+    ctx.beginPath()
+    ctx.fillStyle = color
+    const radius = 2.5
+    for (let index = start; index < view.end; index++) {
+      const value = series[index]
+      if (value == null) continue
+      const column = x(index), row = y(value)
+      ctx.moveTo(column + radius, row)
+      ctx.arc(column, row, radius, 0, 2 * Math.PI)
+    }
+    ctx.fill()
   }
   if (!derivedAxis) {
     const last = bars[view.end - 1]
@@ -1522,6 +1536,7 @@ export function Chart({
         color: line.color,
         series: projectStudyLine(line.series, sourceIndices, study.displayedIndices),
         stepped: line.stepped,
+        dots: line.dots,
       }))
     }),
     ...(anchoredVwaps ?? []).map(line => ({

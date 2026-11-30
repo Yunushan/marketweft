@@ -214,6 +214,19 @@ test('Theil–Sen regression keeps exact signed endpoints and median close resid
   assert.throws(() => core.theilSenRegression(tooLong[0].time, tooLong[512].time, tooLong), /512 observed closes/);
 });
 
+test('Parabolic SAR keeps the capped stop and observed reversals in exact ticks', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-parabolic-sar.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const full = core.parabolicSar(bars);
+  assert.deepEqual(full[0], { up: null, down: null });
+  assert.deepEqual(full[8], { up: -349965n, down: null });
+  assert.deepEqual(full[13], { up: 17707747n, down: null });
+  assert.deepEqual(full[14], { up: null, down: 35000000n });
+  assert.deepEqual(full[19], { up: null, down: 23571206n });
+  assert.deepEqual(full[20], { up: -19000000n, down: null });
+  assert.deepEqual(core.parabolicSar(bars.slice(0, 14)), full.slice(0, 14));
+});
+
 test('Ichimoku Lagging Span preserves exact source and displayed UTC evidence', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-ichimoku-lagging.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);
