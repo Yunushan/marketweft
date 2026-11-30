@@ -414,6 +414,12 @@ Each line appears when its own window is complete. Both lines use signed price t
 
 The bundled `ichimoku-midpoints.csv` example gives a final conversion value of −2.000001 and a base of 0 when the two windows are two and three observed bars. [Generated fixture](../crates/core/tests/fixtures/synthetic-ichimoku-midpoints.csv) · [Workspace backup](workspace-backup.md).
 
+### Ichimoku Cloud
+
+Enable **Ichimoku Cloud** in **Indicators**. Its conversion, base and long range windows default to 9, 26 and 52 observed bars and increase in that order. Leading A averages the two trailing high–low midpoints and rounds once to the nearest tick. Leading B is the midpoint of the trailing long range. Exact half ticks round away from zero. Each span appears as soon as its input windows are complete. [Fidelity’s Ichimoku calculations](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/ichimoku-cloud).
+
+Time-based price charts draw each value 26 bar slots forward and shade the area between the two spans when both are present. The area beyond the latest observed bar is separated by a dashed line. Hovering there does not select a price bar. The legend and analysis CSV report the values at the source bar where they were calculated, leaving missing values blank in the CSV. The three periods persist per pane in workspace backup version 103. [Workspace backup](workspace-backup.md).
+
 ### Keltner Channels
 
 Enable **Keltner Channels** in either pane’s indicator settings. The middle line is the close EMA. The outer lines are the EMA plus or minus twice the Wilder ATR. Each pane saves separate EMA and ATR periods from 1 through 100,000 bars. The defaults are 20 bars for EMA and 10 for ATR. [StockCharts’ modern Keltner Channels calculation](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/keltner-channels).

@@ -30,6 +30,11 @@ export interface IchimokuMidpoints {
   base: bigint | null;
 }
 
+export interface IchimokuLeadingSpans {
+  spanA: bigint | null;
+  spanB: bigint | null;
+}
+
 function readOptionalTriples<T>(
   out: DataView, make: (first: bigint, second: bigint, third: bigint) => T,
 ): (T | null)[] {
@@ -1493,6 +1498,7 @@ export interface MarketCore {
   fractalAdaptiveMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   donchianChannels(period: number, bars: readonly Bar[]): (PriceBand | null)[];
   ichimokuMidpoints(conversion: number, base: number, bars: readonly Bar[]): IchimokuMidpoints[];
+  ichimokuLeadingSpans(conversion: number, base: number, long: number, bars: readonly Bar[]): IchimokuLeadingSpans[];
   accelerationBands(period: number, bars: readonly Bar[]): (PriceBand | null)[];
   keltnerChannels(emaPeriod: number, atrPeriod: number, bars: readonly Bar[]): (PriceBand | null)[];
   cumulativeVolume(bars: readonly Bar[]): CumulativeVolume[];
@@ -1729,6 +1735,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_fractal_adaptive_moving_average(period: number): number;
   mw_donchian_channels(period: number): number;
   mw_ichimoku_midpoints(conversion: number, base: number): number;
+  mw_ichimoku_leading_spans(conversion: number, base: number, long: number): number;
   mw_acceleration_bands(period: number): number;
   mw_keltner_channels(emaPeriod: number, atrPeriod: number): number;
   mw_cumulative_volume(): number;
@@ -3087,6 +3094,15 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       putIndicatorBars(bars, 'Ichimoku Conversion and Base');
       return readIndicatorPairs(output(api.mw_ichimoku_midpoints(conversion, base)), bars.length,
         (conversion, base) => ({ conversion, base }));
+    },
+    ichimokuLeadingSpans(conversion, base, long, bars) {
+      validateIndicatorHistory(conversion, bars.length);
+      validateIndicatorHistory(base, bars.length);
+      validateIndicatorHistory(long, bars.length);
+      if (conversion >= base || base >= long) throw new Error('The Ichimoku conversion, base and long periods must increase in that order.');
+      putIndicatorBars(bars, 'Ichimoku Cloud');
+      return readIndicatorPairs(output(api.mw_ichimoku_leading_spans(conversion, base, long)), bars.length,
+        (spanA, spanB) => ({ spanA, spanB }));
     },
     accelerationBands(period, bars) {
       validateIndicatorHistory(period, bars.length, 2);

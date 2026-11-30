@@ -36,6 +36,8 @@ export const STUDIES = {
   donchian: { name: 'Donchian Channels', label: 'Donchian Channels', minPeriod: 1, defaultPeriod: 20 },
   ichimoku_midpoints: { name: 'Ichimoku Conversion and Base', label: 'Ichimoku Conversion and Base',
     minPeriod: 1, defaultPeriod: 9, periodLabel: 'Ichimoku conversion' },
+  ichimoku_cloud: { name: 'Ichimoku Cloud', label: 'Ichimoku Cloud',
+    minPeriod: 1, defaultPeriod: 9, periodLabel: 'Ichimoku conversion' },
   acceleration_bands: { name: 'Acceleration Bands', label: 'Acceleration Bands', minPeriod: 2, defaultPeriod: 20 },
   keltner: { name: 'Keltner Channels', label: 'Keltner Channels', minPeriod: 1, defaultPeriod: 20, periodLabel: 'Keltner EMA' },
   stochastic: { name: 'Stochastic Oscillator', label: 'Stochastic Oscillator', minPeriod: 1, defaultPeriod: 14, periodLabel: 'Stochastic lookback', color: '#a6c9f8' },
@@ -126,6 +128,7 @@ export const STUDY_KINDS = Object.keys(STUDIES) as StudyKind[]
 export const EXTRA_STUDY_PERIODS = {
   atrPeriod: { label: 'Keltner ATR', defaultPeriod: 10 },
   ichimokuBasePeriod: { label: 'Ichimoku base', defaultPeriod: 26 },
+  ichimokuLongPeriod: { label: 'Ichimoku long range', defaultPeriod: 52 },
   smoothPeriod: { label: 'Stochastic %K smoothing', defaultPeriod: 3 },
   signalPeriod: { label: 'Stochastic %D', defaultPeriod: 3 },
   stochRsiLookback: { label: 'Stochastic RSI lookback', defaultPeriod: 14 },
@@ -157,6 +160,7 @@ type ExtraStudyPeriod = keyof typeof EXTRA_STUDY_PERIODS
 const EXTRA_PERIODS_BY_STUDY: Partial<Record<StudyKind, readonly ExtraStudyPeriod[]>> = {
   keltner: ['atrPeriod'],
   ichimoku_midpoints: ['ichimokuBasePeriod'],
+  ichimoku_cloud: ['ichimokuBasePeriod', 'ichimokuLongPeriod'],
   stochastic: ['smoothPeriod', 'signalPeriod'],
   stochastic_rsi: ['stochRsiLookback', 'stochRsiSmoothing', 'stochRsiSignal'],
   stochastic_momentum: ['smiFirstPeriod', 'smiSecondPeriod', 'smiSignalPeriod'],
@@ -177,6 +181,7 @@ const EXTRA_PERIODS_BY_STUDY: Partial<Record<StudyKind, readonly ExtraStudyPerio
 export function extraStudyPeriods(kind: StudyKind): readonly ExtraStudyPeriod[] {
   return EXTRA_PERIODS_BY_STUDY[kind] ?? []
 }
+export const ICHIMOKU_CLOUD_DISPLACEMENT = 26
 export const DEFAULT_T3_FACTOR = 7000
 export function validT3Factor(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10_000
@@ -209,7 +214,7 @@ const PRICE_AVERAGES = {
 } as const
 type PriceAverageKind = keyof typeof PRICE_AVERAGES
 type PriceStudyKind = BandKind | PriceAverageKind | 't3' | 'daily_pivots' | 'rolling_median' |
-  'time_series_forecast' | 'supertrend' | 'chandelier_exit' | 'frama' | 'super_smoother' | 'ichimoku_midpoints'
+  'time_series_forecast' | 'supertrend' | 'chandelier_exit' | 'frama' | 'super_smoother' | 'ichimoku_midpoints' | 'ichimoku_cloud'
 function isPriceAverage(kind: StudyKind): kind is PriceAverageKind {
   return Object.hasOwn(PRICE_AVERAGES, kind)
 }
@@ -366,6 +371,15 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
       return [{ kind, periods: [period, base], heading: STUDIES[kind].name, priceOverlay: true, lines: [
         { key: 'conversion', label: 'Conversion', color: '#8eb9f0', series: values.map(row => row.conversion) },
         { key: 'base', label: 'Base', color: '#e3ac72', series: values.map(row => row.base) },
+      ] }]
+    }
+    if (kind === 'ichimoku_cloud') {
+      const base = study.ichimokuBasePeriod ?? EXTRA_STUDY_PERIODS.ichimokuBasePeriod.defaultPeriod
+      const long = study.ichimokuLongPeriod ?? EXTRA_STUDY_PERIODS.ichimokuLongPeriod.defaultPeriod
+      const values = core.ichimokuLeadingSpans(period, base, long, bars)
+      return [{ kind, periods: [period, base, long], heading: STUDIES[kind].name, priceOverlay: true, lines: [
+        { key: 'span_a', label: 'Leading A', color: '#78ccb3', series: values.map(row => row.spanA) },
+        { key: 'span_b', label: 'Leading B', color: '#ec9a93', series: values.map(row => row.spanB) },
       ] }]
     }
     if (kind === 'acceleration_bands') return [priceBands(kind, [period], core.accelerationBands(period, bars))]
@@ -668,10 +682,12 @@ const ORDERED_SLOW_PERIODS: Partial<Record<StudyKind, ExtraStudyPeriod>> = {
   volume_oscillator: 'volumeOscillatorSlowPeriod',
 }
 export function studyPeriodOrderError(kind: StudyKind, settings: StudySettings): string | undefined {
-  if (kind === 'ichimoku_midpoints') {
-    const { period: conversion, ichimokuBasePeriod: base } = settings
+  if (kind === 'ichimoku_midpoints' || kind === 'ichimoku_cloud') {
+    const { period: conversion, ichimokuBasePeriod: base, ichimokuLongPeriod: long } = settings
     if (conversion === undefined || base === undefined || conversion >= base)
       return 'The Ichimoku conversion period must be shorter than the base period.'
+    if (kind === 'ichimoku_cloud' && (long === undefined || base >= long))
+      return 'The Ichimoku base period must be shorter than the long range.'
     return
   }
   if (kind === 'roofing_filter') {

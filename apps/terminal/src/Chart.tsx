@@ -6,7 +6,7 @@ import { ChartAnnotations } from './ChartAnnotations'
 import type { AnnotationPicker } from './ChartAnnotations'
 import { EMPTY_ANNOTATIONS, bezierCurve, cyclicTimeLines, fibonacciExtensions, fibonacciFanLevels, fibonacciRetracements, fibonacciTimeZones, formatAnnotationAnchor, markerColumn, markerTimeWindow, sineLineCurve } from './chart-annotations'
 import type { ChartAnnotation, TimeColumn } from './chart-annotations'
-import { isPriceStudy, studyOverlays, STUDIES } from './studies'
+import { ICHIMOKU_CLOUD_DISPLACEMENT, isPriceStudy, studyOverlays, STUDIES } from './studies'
 import type { PanelLine, PanelStudy, StudyValue, StudyValues } from './studies'
 import { kagiLayout, kagiSegmentAt } from './kagi-chart'
 import type { KagiLayout } from './kagi-chart'
@@ -32,6 +32,7 @@ export type RegressionDrawingView = {
 
 type View = { end: number; count: number }
 type Series = (number | null)[]
+type PlottedPriceLine = { color: string; series: Series; stepped?: boolean }
 const NO_STUDIES: StudyValues[] = []
 type PlottedStudy = Omit<PanelStudy, 'lines'> & {
   lines: (Omit<PanelLine, 'series'> & { series: Series })[]
@@ -63,6 +64,7 @@ function plotValue(value: StudyValue): number | null {
 type ChartObservation = KagiSegment | PointFigureBox
 type Plot = {
   left: number; right: number; top: number; bottom: number; high: number; low: number
+  observedRight?: number
   barAt?: (x: number) => number
   pointAt?: (x: number, y: number) => number | null
 }
@@ -109,6 +111,11 @@ const chartNames: Record<ChartType, string> = {
   kagi: 'Kagi',
   'point-and-figure': 'Point and Figure',
 }
+const CLOUD_CHART_TYPES = new Set<ChartType>([
+  'candles', 'hollow-candles', 'volume-candles', 'line', 'area', 'step-line',
+  'baseline', 'high-low-band', 'ohlc', 'heikin-ashi',
+])
+
 function hollowCandleColor(close: number, previousClose: number | undefined) {
   if (previousClose === undefined || close === previousClose) return UNCHANGED
   return close > previousClose ? UP : DOWN
@@ -188,6 +195,40 @@ function projectStudyLine(series: StudyValue[], sourceIndices: number[] | undefi
   return sourceIndices ? sourceIndices.map(index => plotValue(series[index])) : series.map(plotValue)
 }
 
+function drawCloud(
+  ctx: CanvasRenderingContext2D, lines: readonly PlottedPriceLine[], start: number, end: number,
+  x: (index: number) => number, y: (value: number) => number,
+) {
+  const [a, b] = lines
+  const rising = new Path2D(), falling = new Path2D()
+  function band(path: Path2D, left: number, right: number, a0: number, a1: number, b0: number, b1: number) {
+    path.moveTo(left, y(a0))
+    path.lineTo(right, y(a1))
+    path.lineTo(right, y(b1))
+    path.lineTo(left, y(b0))
+    path.closePath()
+  }
+  for (let i = start + 1; i < end; i++) {
+    const a0 = a.series[i - 1], a1 = a.series[i], b0 = b.series[i - 1], b1 = b.series[i]
+    if (a0 == null || a1 == null || b0 == null || b1 == null) continue
+    const first = a0 - b0, last = a1 - b1
+    const left = x(i - 1), right = x(i)
+    if (first * last < 0) {
+      const fraction = first / (first - last)
+      const cross = left + fraction * (right - left)
+      const value = a0 + fraction * (a1 - a0)
+      band(first > 0 ? rising : falling, left, cross, a0, value, b0, value)
+      band(last > 0 ? rising : falling, cross, right, value, a1, value, b1)
+    } else {
+      band(first + last >= 0 ? rising : falling, left, right, a0, a1, b0, b1)
+    }
+  }
+  ctx.fillStyle = 'rgba(120, 204, 179, 0.22)'
+  ctx.fill(rising)
+  ctx.fillStyle = 'rgba(236, 154, 147, 0.22)'
+  ctx.fill(falling)
+}
+
 function draw(
   canvas: HTMLCanvasElement,
   width: number,
@@ -223,7 +264,8 @@ function draw(
   pointFigure: PointFigureLayout | undefined,
   activePrice: number | undefined,
   studies: PlottedStudy[],
-  priceLines: readonly { color: string; series: Series; stepped?: boolean }[],
+  priceLines: readonly PlottedPriceLine[],
+  cloudLines: readonly PlottedPriceLine[] | undefined,
   activeStudyValues: (number | null)[][],
   scatter: ReturnType<typeof priceVolumeScatter>,
 ): Plot | undefined {
@@ -277,6 +319,8 @@ function draw(
     volTop = top + (bottom - top) * 0.8,
     priceBottom = closeBased || equivolumeOffsets ? bottom : volTop - 13
   const start = view.end - view.count
+  const projectedSlots = cloudLines && view.end === bars.length ? ICHIMOKU_CLOUD_DISPLACEMENT : 0
+  const cloudEnd = view.end + projectedSlots
   let low = derivedAxis ? 0 : Infinity,
     high = derivedAxis ? 0 : -Infinity,
     maxVol = 0
@@ -320,6 +364,15 @@ function draw(
     high = Math.max(high, openingGapChart ? b.open : closeBounds ? b.close : b.high, sma[i] ?? -Infinity, ema[i] ?? -Infinity)
     for (const { series } of priceLines) {
       const value = series[i]
+      if (value != null) {
+        low = Math.min(low, value)
+        high = Math.max(high, value)
+      }
+    }
+  }
+  for (const { series } of cloudLines ?? []) {
+    for (let index = start; index < cloudEnd; index++) {
+      const value = series[index]
       if (value != null) {
         low = Math.min(low, value)
         high = Math.max(high, value)
@@ -384,7 +437,8 @@ function draw(
     ),
   )
   const right = width - Math.min(axisWidth, width / 2),
-    dx = (right - left) / view.count
+    dx = (right - left) / (view.count + projectedSlots)
+  const observedRight = projectedSlots ? left + view.count * dx : undefined
   const y = (v: number) =>
     top + ((high - v) / (high - low)) * (priceBottom - top)
   const equi = equivolumeOffsets && equivolumeLayout(equivolumeOffsets, start, view.end, left, right)
@@ -430,6 +484,12 @@ function draw(
     ctx.fillStyle = '#93a19e'
     const span = ctx.measureText(label).width
     ctx.fillText(label, clamp(at - span / 2, left, right - span), bottom + 15)
+  }
+  if (cloudLines) drawCloud(ctx, cloudLines, start, cloudEnd, x, y)
+  if (observedRight !== undefined) {
+    ctx.setLineDash([3, 4])
+    line(observedRight, top, observedRight, bottom, '#576663')
+    ctx.setLineDash([])
   }
   // Combine bars that share a pixel column, preserving visible OHLC extrema and summed volume.
   const stride = Math.max(1, Math.ceil(1.65 / dx))
@@ -895,6 +955,9 @@ function draw(
     }
     ctx.stroke()
   }
+  for (const { color, series } of cloudLines ?? []) {
+    drawStudyLine(ctx, series, start, cloudEnd, x, y, color, 1.5)
+  }
   for (const { color, series, stepped } of derivedAxis ? [] : priceLines) {
     drawStudyLine(ctx, series, start, view.end, x, y, color, 2, stepped)
   }
@@ -1283,7 +1346,7 @@ function draw(
       }
     }
   }
-  return { left, right, top, bottom: priceBottom, high, low, barAt: equi?.barAt }
+  return { left, right, top, bottom: priceBottom, high, low, observedRight, barAt: equi?.barAt }
 }
 
 export function Spark({ bars }: { bars: Bar[] }) {
@@ -1414,8 +1477,15 @@ export function Chart({
     sourceIndices.map(index => ema[index]) : ema, [sourceIndices, ema])
   const panels = useMemo(() => scatterChart ? [] : studies.filter(study => !isPriceStudy(study)), [studies, scatterChart])
   const priceStudies = useMemo(() => scatterChart ? [] : studies.filter(isPriceStudy), [studies, scatterChart])
+  const cloud = priceStudies.find(study => study.kind === 'ichimoku_cloud')
+  const canPlotCloud = CLOUD_CHART_TYPES.has(type) && sourceIndices === undefined
+  const plottedCloud = useMemo<PlottedPriceLine[] | undefined>(() => {
+    if (!canPlotCloud || !cloud?.lines.some(line => line.series.at(-1) != null)) return
+    const prefix: Series = Array(ICHIMOKU_CLOUD_DISPLACEMENT).fill(null)
+    return cloud.lines.map(line => ({ color: line.color, series: prefix.concat(projectStudyLine(line.series, undefined)) }))
+  }, [canPlotCloud, cloud])
   const plottedPriceLines = useMemo(() => [
-    ...priceStudies.flatMap(study => study.lines.map(line => ({
+    ...priceStudies.filter(study => study.kind !== 'ichimoku_cloud').flatMap(study => study.lines.map(line => ({
       color: line.color, series: projectStudyLine(line.series, sourceIndices), stepped: line.stepped,
     }))),
     ...(anchoredVwaps ?? []).map(line => ({
@@ -1641,10 +1711,11 @@ export function Chart({
           crosshairPrice,
           plottedStudies,
           plottedPriceLines,
+          plottedCloud,
           activeStudyPlotValues,
           scatter,
         )
-  }, [plotted, view, plottedSma, plottedEma, active, size, drawing, annotations, markerTimeline, drawingLevels, type, equivolumeOffsets, baselineTicks, closeChanges, openingGaps, gapAndBody, trueRanges, candleRanges, derivedPlot, swings, closeDistributions, bandSeconds, timeframe, kagi, pointFigure, crosshairPrice, plottedStudies, plottedPriceLines, activeStudyPlotValues, scatter])
+  }, [plotted, view, plottedSma, plottedEma, active, size, drawing, annotations, markerTimeline, drawingLevels, type, equivolumeOffsets, baselineTicks, closeChanges, openingGaps, gapAndBody, trueRanges, candleRanges, derivedPlot, swings, closeDistributions, bandSeconds, timeframe, kagi, pointFigure, crosshairPrice, plottedStudies, plottedPriceLines, plottedCloud, activeStudyPlotValues, scatter])
   function pan(amount: number) {
     hover(null)
     setView((v) => changeView(v, n, v.count, amount))
@@ -1666,8 +1737,9 @@ export function Chart({
     return () => el.removeEventListener('wheel', wheel)
   }, [n, onTimestamp])
   function barIndexAt(x: number, bounds: Plot) {
-    return x < bounds.left || x > bounds.right ? null :
-      bounds.barAt?.(x) ?? clamp(start + Math.floor((x - bounds.left) / (bounds.right - bounds.left) * view.count),
+    const right = bounds.observedRight ?? bounds.right
+    return x < bounds.left || x > right ? null :
+      bounds.barAt?.(x) ?? clamp(start + Math.floor((x - bounds.left) / (right - bounds.left) * view.count),
         start, view.end - 1)
   }
   function move(e: ReactPointerEvent<HTMLCanvasElement>) {
@@ -1675,7 +1747,7 @@ export function Chart({
     if (!bounds) return
     if (drag.current) {
       const shift = Math.round(
-        ((drag.current.x - e.clientX) / (bounds.right - bounds.left)) * view.count,
+        ((drag.current.x - e.clientX) / ((bounds.observedRight ?? bounds.right) - bounds.left)) * view.count,
       )
       hover(null)
       setView({ ...view, end: clamp(drag.current.end + shift, view.count, n) })
@@ -1926,6 +1998,9 @@ export function Chart({
             const value = series[sourceIndex]
             return <span key={key ?? kind}><small>{label ?? title}</small> {value == null ? '—' : fixed(value, 6)}</span>
           })}
+          {kind === 'ichimoku_cloud' && <span><small>
+            {canPlotCloud ? 'Calculated here, plotted ' + ICHIMOKU_CLOUD_DISPLACEMENT + ' bars forward' : 'Calculated here. Cloud draws on time-based price charts.'}
+          </small></span>}
           {sourceAt && <span><small>Prior close UTC</small> {priorCloseAt == null ? '—' : utc(priorCloseAt)}</span>}
         </div>
       })}

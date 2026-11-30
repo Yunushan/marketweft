@@ -108,10 +108,12 @@ const CANDLE_RANGE_BREAKDOWN_BACKUP_VERSION = 99
 const FORECAST_ERRORS_BACKUP_VERSION = 100
 const GAP_AND_BODY_BACKUP_VERSION = 101
 const ICHIMOKU_MIDPOINTS_BACKUP_VERSION = 102
+const ICHIMOKU_CLOUD_BACKUP_VERSION = 103
 const SAMPLE_VERSION = 1
 
 function backupVersion({ preferences, series }: CatalogData) {
   const studies = Object.values(preferences.studies ?? {})
+  if (studies.some(pane => pane?.ichimoku_cloud)) return ICHIMOKU_CLOUD_BACKUP_VERSION
   if (studies.some(pane => pane?.ichimoku_midpoints)) return ICHIMOKU_MIDPOINTS_BACKUP_VERSION
   if (Object.values(preferences.chartTypes ?? {}).includes('gap-and-body')) return GAP_AND_BODY_BACKUP_VERSION
   if (studies.some(pane => pane?.regression_residual || pane?.forecast_error || pane?.forecast_mae))
@@ -373,6 +375,7 @@ export async function verifyWorkspaceBackup(
     FORECAST_ERRORS_BACKUP_VERSION,
     GAP_AND_BODY_BACKUP_VERSION,
     ICHIMOKU_MIDPOINTS_BACKUP_VERSION,
+    ICHIMOKU_CLOUD_BACKUP_VERSION,
     PRICE_VOLUME_SCATTER_BACKUP_VERSION,
     NORMALIZED_PRICE_AND_RANGE_BACKUP_VERSION,
     STOCHASTIC_RSI_AND_ULTIMATE_BACKUP_VERSION,

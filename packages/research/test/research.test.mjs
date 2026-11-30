@@ -9,6 +9,19 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('Ichimoku leading spans retain source availability, exact rounding and signed zero', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ichimoku-midpoints.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const values = engine.ichimokuLeadingSpans(2, 3, 4, bars)
+  assert.deepEqual(values.map(({ spanA, spanB }) => [spanA, spanB]), [
+    [null, null], [null, null], [-2250000n, null], [0n, -1000000n],
+    [1000001n, -500000n], [1n, 1n], [-1000000n, 0n],
+  ])
+  assert.deepEqual(engine.ichimokuLeadingSpans(2, 3, 4, bars.slice(0, 4)), values.slice(0, 4))
+  assert.throws(() => engine.ichimokuLeadingSpans(2, 3, 3, bars), /increase in that order/)
+})
+
 test('the public SDK preserves independently warmed Ichimoku ranges and exact signed midpoints', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ichimoku-midpoints.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

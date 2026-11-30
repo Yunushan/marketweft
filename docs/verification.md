@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.327.0 · Ichimoku Cloud leading spans
+
+- Native Rust, Wasm and TypeScript verify source-bar availability, exact quarter-tick and half-tick rounding, genuine zero and the 100,000-bar limit.
+- Offline Chromium draws both spans in the future bar slots, rejects price hover there, exports the exact source rows and restores workspace backups with and without the cloud.
+
 ## 0.326.0 · Cumulative breadth research transports
 
 - The Linux x64 research service passes nine REST, nine WebSocket and thirteen gRPC integration tests. The cumulative breadth tests enforce screen scope, distinguish gaps from zero, and recover the same total at a resumed offset.

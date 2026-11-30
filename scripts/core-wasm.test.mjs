@@ -10,6 +10,18 @@ const [wasm, csv] = await Promise.all([
 ]);
 const core = await instantiateMarketCore(Uint8Array.from(wasm).buffer);
 
+test('Ichimoku leading spans retain source availability, exact rounding and signed zero', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-ichimoku-midpoints.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const values = core.ichimokuLeadingSpans(2, 3, 4, bars);
+  assert.deepEqual(values.map(({ spanA, spanB }) => [spanA, spanB]), [
+    [null, null], [null, null], [-2250000n, null], [0n, -1000000n],
+    [1000001n, -500000n], [1n, 1n], [-1000000n, 0n],
+  ]);
+  assert.deepEqual(core.ichimokuLeadingSpans(2, 3, 4, bars.slice(0, 4)), values.slice(0, 4));
+  assert.throws(() => core.ichimokuLeadingSpans(2, 3, 3, bars), /increase in that order/);
+});
+
 test('Ichimoku midpoint lines retain signed halves, genuine zero and each warm-up', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-ichimoku-midpoints.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

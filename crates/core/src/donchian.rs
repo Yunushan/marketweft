@@ -18,14 +18,13 @@ pub fn donchian_channels(period: usize, bars: &[Bar]) -> Result<Vec<Option<Price
         let upper = bars[high].high;
         PriceBand {
             lower,
-            middle: range_midpoint(lower, upper),
+            middle: round_half(lower + upper),
             upper,
         }
     })
 }
 
-fn range_midpoint(lower: i64, upper: i64) -> i64 {
-    let sum = lower + upper;
+fn round_half(sum: i64) -> i64 {
     sum / 2 + sum % 2
 }
 
@@ -48,14 +47,60 @@ pub fn ichimoku_midpoints(
     {
         return Err("Use a positive Ichimoku conversion period shorter than the base period and at most 100,000 bars.".into());
     }
-    let measure = |_, high: usize, low: usize| range_midpoint(bars[low].low, bars[high].high);
-    let conversion = rolling_extrema(conversion_period, bars, measure)?;
-    let base = rolling_extrema(base_period, bars, measure)?;
+    let conversion = rolling_range_sums(conversion_period, bars)?;
+    let base = rolling_range_sums(base_period, bars)?;
     Ok(conversion
         .into_iter()
         .zip(base)
-        .map(|(conversion, base)| IchimokuMidpoints { conversion, base })
+        .map(|(conversion, base)| IchimokuMidpoints {
+            conversion: conversion.map(round_half),
+            base: base.map(round_half),
+        })
         .collect())
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IchimokuLeadingSpans {
+    pub span_a: Option<i64>,
+    pub span_b: Option<i64>,
+}
+
+/// Leading span values at the source bar where they become available.
+/// The chart applies the forward display displacement separately.
+pub fn ichimoku_leading_spans(
+    conversion_period: usize,
+    base_period: usize,
+    long_period: usize,
+    bars: &[Bar],
+) -> Result<Vec<IchimokuLeadingSpans>, String> {
+    if conversion_period == 0
+        || conversion_period >= base_period
+        || base_period >= long_period
+        || long_period > MAX_BARS
+        || bars.len() > MAX_BARS
+    {
+        return Err("Use positive Ichimoku conversion, base and long periods in increasing order and at most 100,000 bars.".into());
+    }
+    let conversion = rolling_range_sums(conversion_period, bars)?;
+    let base = rolling_range_sums(base_period, bars)?;
+    let long = rolling_range_sums(long_period, bars)?;
+    Ok(conversion
+        .into_iter()
+        .zip(base)
+        .zip(long)
+        .map(|((conversion, base), long)| IchimokuLeadingSpans {
+            span_a: conversion.zip(base).map(|(conversion, base)| {
+                // Average both unrounded midpoints before rounding to the nearest tick.
+                let sum = conversion + base;
+                (sum + 2 * sum.signum()) / 4
+            }),
+            span_b: long.map(round_half),
+        })
+        .collect())
+}
+
+fn rolling_range_sums(period: usize, bars: &[Bar]) -> Result<Vec<Option<i64>>, String> {
+    rolling_extrema(period, bars, |_, high, low| bars[high].high + bars[low].low)
 }
 
 pub(crate) fn rolling_extrema<T>(

@@ -1,4 +1,7 @@
-use marketweft_core::{ichimoku_midpoints, parse_csv, Bar, IchimokuMidpoints, MAX_BARS, MAX_TICKS};
+use marketweft_core::{
+    ichimoku_leading_spans, ichimoku_midpoints, parse_csv, Bar, IchimokuLeadingSpans,
+    IchimokuMidpoints, MAX_BARS, MAX_TICKS,
+};
 
 #[test]
 fn independently_warms_and_rounds_signed_midpoints_over_observed_prefixes() {
@@ -59,5 +62,56 @@ fn preserves_wide_prices_at_the_largest_supported_window() {
             conversion: Some(MAX_TICKS),
             base: Some(MAX_TICKS)
         }
+    );
+}
+
+#[test]
+fn leading_spans_round_once_and_hold_exact_values_at_each_source_bar() {
+    let bars = parse_csv(include_str!("fixtures/synthetic-ichimoku-midpoints.csv")).unwrap();
+    let expected = [
+        (None, None),
+        (None, None),
+        (Some(-2_250_000), None),
+        (Some(0), Some(-1_000_000)),
+        (Some(1_000_001), Some(-500_000)),
+        (Some(1), Some(1)),
+        (Some(-1_000_000), Some(0)),
+    ]
+    .map(|(span_a, span_b)| IchimokuLeadingSpans { span_a, span_b });
+    for count in 0..=bars.len() {
+        assert_eq!(
+            ichimoku_leading_spans(2, 3, 4, &bars[..count]).unwrap(),
+            expected[..count],
+        );
+    }
+    let mut invalid = bars.clone();
+    invalid[6].time = invalid[5].time;
+    assert!(ichimoku_leading_spans(2, 3, 4, &invalid).is_err());
+    for (conversion, base, long) in [(0, 2, 3), (2, 2, 3), (2, 3, 3), (2, 3, MAX_BARS + 1)] {
+        assert!(ichimoku_leading_spans(conversion, base, long, &bars).is_err());
+    }
+}
+
+#[test]
+fn leading_spans_keep_large_signed_prices_and_round_negative_half_ticks() {
+    let bars: Vec<_> = (0..MAX_BARS)
+        .map(|time| Bar {
+            time: time as i64,
+            open: -MAX_TICKS,
+            high: -MAX_TICKS + 1,
+            low: -MAX_TICKS,
+            close: -MAX_TICKS,
+            volume: 0,
+        })
+        .collect();
+    let values = ichimoku_leading_spans(1, 2, MAX_BARS, &bars).unwrap();
+    assert_eq!(values[1].span_a, Some(-MAX_TICKS));
+    assert_eq!(values[1].span_b, None);
+    assert_eq!(
+        values[MAX_BARS - 1],
+        IchimokuLeadingSpans {
+            span_a: Some(-MAX_TICKS),
+            span_b: Some(-MAX_TICKS)
+        },
     );
 }
