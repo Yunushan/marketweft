@@ -31,6 +31,7 @@ __all__ = [
     "ResearchEngine", "ResearchError", "ReturnDistribution", "ReturnDistributionBin", "ScalarPluginPoint",
     "MarketBreadth", "MarketBreadthPoint", "MarketBreadthSeries",
     "ScreenPrice", "ScreenReport", "ScreenResult", "ScreenRow",
+    "SectorHeatmap", "SectorHeatmapComparison", "SectorHeatmapGroup", "SectorHeatmapListing",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
 ]
 
@@ -50,6 +51,9 @@ _MAX_SCALAR_SERIES = 256
 _SCREEN_PROTOCOL = "marketweft-screen"
 _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _BREADTH_SERIES_PROTOCOL = "marketweft-breadth-series"
+_SECTOR_HEATMAP_PROTOCOL = "marketweft-sector-heatmap"
+_SECTOR_COMPARISON_PROTOCOL = "marketweft-sector-comparison"
+_SECTOR_LABEL = re.compile(r"[A-Za-z0-9 ._/&-]{1,40}\Z")
 _MONTHLY_PROTOCOL = "marketweft-monthly-returns"
 _RETURN_DISTRIBUTION_PROTOCOL = "marketweft-return-distribution"
 _NORMAL_QQ_PROTOCOL = "marketweft-normal-qq"
@@ -267,6 +271,45 @@ class MarketBreadth:
 @dataclass(frozen=True)
 class ScreenReport(ScreenResult):
     breadth: MarketBreadth
+
+
+@dataclass(frozen=True)
+class SectorHeatmapListing:
+    listing_id: str
+    instrument: str
+    rank: int | None
+    return_units: int | None
+    weight: int | None
+    classification_effective_at: int | None
+    classification_observed_at: int | None
+    contribution: int | None
+
+
+@dataclass(frozen=True)
+class SectorHeatmapGroup:
+    sector: str | None
+    known_weight: int
+    covered_weight: int
+    weighted_return: int | None
+    contribution: int | None
+    breadth: MarketBreadth
+    listings: tuple[SectorHeatmapListing, ...]
+
+
+@dataclass(frozen=True)
+class SectorHeatmap:
+    universe: str
+    known_weight: int
+    covered_weight: int
+    contribution: int | None
+    breadth: MarketBreadth
+    groups: tuple[SectorHeatmapGroup, ...]
+
+
+@dataclass(frozen=True)
+class SectorHeatmapComparison:
+    before: SectorHeatmap
+    after: SectorHeatmap
 
 
 @dataclass(frozen=True)
@@ -1811,6 +1854,95 @@ def _screen_wire(
     return header + membership + prices
 
 
+def _sector_wire(
+    membership_csv: str, prices_csv: str, sectors_csv: str, times: tuple[str, ...], protocol: str,
+) -> bytes:
+    if any(not isinstance(timestamp, str) or not _UTC.fullmatch(timestamp) for timestamp in times):
+        raise ValueError("Sector times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.")
+    membership, prices, sectors = (text.encode("utf-8") for text in (membership_csv, prices_csv, sectors_csv))
+    if len(membership) > 1024 * 1024 or len(prices) > 2 * 1024 * 1024 or len(sectors) > 1024 * 1024:
+        raise ValueError("Membership, price or sector CSV exceeds its input limit.")
+    header = "\t".join((protocol, "1", str(len(membership)), str(len(prices)), *times))
+    return header.encode("ascii") + b"\n" + membership + prices + sectors
+
+
+def _sector_snapshot(universe: str, lines: list[str], effective: int, known: int) -> SectorHeatmap:
+    header = lines[0].split("\t") if lines else []
+    if not _IDENTITY.fullmatch(universe) or len(header) != 9 or header[0] != "H":
+        raise ResearchError("Invalid sector heatmap summary.")
+    total_known, total_covered = map(_whole, header[1:3])
+    total_contribution = _i128(header[3]) if header[3] else None
+    breadth = _breadth_counts(header[4:])
+    groups = []
+    sectors: set[str | None] = set()
+    identities: set[str] = set()
+    ranks: set[int] = set()
+    position = 1
+    while position < len(lines):
+        fields = lines[position].split("\t")
+        if len(fields) != 11 or fields[0] != "S":
+            raise ResearchError("Invalid sector heatmap group.")
+        _, label, group_known, group_covered, weighted, contribution, *counts = fields
+        sector = label or None
+        if (sector in sectors or (sector is not None and
+                (not _SECTOR_LABEL.fullmatch(sector) or not any(char.isalnum() for char in sector)))):
+            raise ResearchError("Invalid or repeated sector label.")
+        sectors.add(sector)
+        group_breadth = _breadth_counts(counts)
+        group_known, group_covered = _whole(group_known), _whole(group_covered)
+        listings = []
+        position += 1
+        while position < len(lines) and lines[position].startswith("L\t"):
+            listing = _sector_listing(lines[position], sector, effective, known)
+            if listing.listing_id in identities or (listing.rank is not None and listing.rank in ranks):
+                raise ResearchError("Repeated listing or rank in the sector heatmap.")
+            identities.add(listing.listing_id)
+            if listing.rank is not None:
+                ranks.add(listing.rank)
+            listings.append(listing)
+            position += 1
+        missing = sum(listing.rank is None for listing in listings)
+        comparable = group_breadth.advancing + group_breadth.declining + group_breadth.unchanged
+        if (not listings or missing != group_breadth.missing or comparable + missing != len(listings)
+                or group_known != sum(listing.weight or 0 for listing in listings)
+                or group_covered != sum(listing.weight or 0 for listing in listings if listing.rank is not None)):
+            raise ResearchError("Sector breadth or weights do not reconcile with listing evidence.")
+        groups.append(SectorHeatmapGroup(
+            sector, group_known, group_covered, _i128(weighted) if weighted else None,
+            _i128(contribution) if contribution else None, group_breadth, tuple(listings),
+        ))
+    counts = ("advancing", "declining", "unchanged", "missing")
+    if (total_known != sum(group.known_weight for group in groups)
+            or total_covered != sum(group.covered_weight for group in groups)
+            or any(sum(getattr(group.breadth, name) for group in groups) != getattr(breadth, name) for name in counts)
+            or ranks != set(range(1, len(ranks) + 1))):
+        raise ResearchError("Universe breadth, weights or ranks do not reconcile with sectors.")
+    return SectorHeatmap(universe, total_known, total_covered, total_contribution, breadth, tuple(groups))
+
+
+def _sector_listing(line: str, sector: str | None, effective: int, known: int) -> SectorHeatmapListing:
+    fields = line.split("\t")
+    if len(fields) != 9:
+        raise ResearchError("Invalid sector listing evidence.")
+    _, listing, instrument, rank, change, weight, classified, observed, contribution = fields
+    if not _IDENTITY.fullmatch(listing) or not _INSTRUMENT.fullmatch(instrument):
+        raise ResearchError("Invalid sector listing identity.")
+    rank = _whole(rank) if rank else None
+    price_return = _i128(change) if change else None
+    weight = _whole(weight) if weight else None
+    at, seen = (_whole(value) if value else None for value in (classified, observed))
+    if ((rank is None) != (price_return is None) or (rank is not None and not 1 <= rank <= 5000)
+            or (weight is not None and not 0 <= weight <= 1_000_000)
+            or (at is None) != (seen is None)
+            or (at is None and (sector is not None or weight is not None))
+            or (at is not None and not _MIN_UTC_SECOND <= at <= effective)
+            or (seen is not None and not _MIN_UTC_SECOND <= seen <= known)):
+        raise ResearchError("Sector listing evidence falls outside its cutoff or value range.")
+    return SectorHeatmapListing(
+        listing, instrument, rank, price_return, weight, at, seen, _i128(contribution) if contribution else None,
+    )
+
+
 @dataclass(frozen=True)
 class ScreenComparisonLeg:
     status: str | None
@@ -2281,6 +2413,37 @@ class ResearchEngine:
         output = self._invoke(request, "breadth-series")
         start, end = (_epoch_second(datetime.fromisoformat(value[:-1])) for value in times[:2])
         return _breadth_series_result(output, start, end, interval_seconds)
+
+    def sector_heatmap(
+        self, membership_csv: str, prices_csv: str, sectors_csv: str, *,
+        baseline_at: str, effective_at: str, known_at: str,
+    ) -> SectorHeatmap:
+        """Return exact sector breadth, weights and classification evidence at a cutoff."""
+        times = (baseline_at, effective_at, known_at)
+        request = _sector_wire(membership_csv, prices_csv, sectors_csv, times, _SECTOR_HEATMAP_PROTOCOL)
+        effective, known = (_epoch_second(datetime.fromisoformat(value[:-1])) for value in times[1:])
+        universe, lines = _response(self._invoke(request, "sector-heatmap"), _SECTOR_HEATMAP_PROTOCOL)
+        return _sector_snapshot(universe, lines, effective, known)
+
+    def compare_sector_heatmaps(
+        self, membership_csv: str, prices_csv: str, sectors_csv: str, *, baseline_at: str,
+        before_effective_at: str, before_known_at: str, after_effective_at: str, after_known_at: str,
+    ) -> SectorHeatmapComparison:
+        """Compare sector snapshots under two independent effective and knowledge cutoffs."""
+        times = (baseline_at, before_effective_at, before_known_at, after_effective_at, after_known_at)
+        request = _sector_wire(membership_csv, prices_csv, sectors_csv, times, _SECTOR_COMPARISON_PROTOCOL)
+        before_at, before_known, after_at, after_known = (
+            _epoch_second(datetime.fromisoformat(value[:-1])) for value in times[1:]
+        )
+        universe, lines = _response(self._invoke(request, "sector-compare"), _SECTOR_COMPARISON_PROTOCOL)
+        separators = [index for index, line in enumerate(lines) if line == ""]
+        if len(separators) != 1:
+            raise ResearchError("Invalid sector comparison snapshot boundary.")
+        split = separators[0]
+        return SectorHeatmapComparison(
+            _sector_snapshot(universe, lines[:split], before_at, before_known),
+            _sector_snapshot(universe, lines[split + 1:], after_at, after_known),
+        )
 
     def compare_universe_ranks(
         self,

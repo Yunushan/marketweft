@@ -88,6 +88,7 @@ mod scalar_plugin;
 mod scenarios;
 mod screen;
 mod sector;
+mod sector_wire;
 mod session_relative_volume;
 mod stochastic;
 mod strength_and_volume;

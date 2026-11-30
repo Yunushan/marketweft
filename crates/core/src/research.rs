@@ -20,6 +20,8 @@ use crate::portfolio_scenario_wire::{portfolio_scenario_report, portfolio_scenar
 use crate::recorded_trade_wire::{parse_recorded_trade_sources, write_trade_markout};
 use crate::replay::MAX_CALENDAR_CSV_BYTES;
 use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES};
+use crate::sector::MAX_SECTOR_CSV_BYTES;
+use crate::sector_wire::{append_heatmap, heatmap_sources};
 use crate::tick_bars::write_price_profile;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::{
@@ -36,6 +38,8 @@ pub const MAX_REQUEST_BYTES: usize =
     MAX_INPUT_BYTES + MAX_FORMULA_LIBRARY_BYTES + MAX_SOURCE_BYTES + 128;
 pub const MAX_SCREEN_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + 128;
 pub const MAX_RANK_COMPARISON_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + 192;
+pub const MAX_SECTOR_REQUEST_BYTES: usize =
+    MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + MAX_SECTOR_CSV_BYTES + 256;
 pub const MAX_FINANCIAL_REQUEST_BYTES: usize = 2 * MAX_FINANCIAL_CSV_BYTES + 128;
 pub const MAX_OPTION_REQUEST_BYTES: usize = 2 * MAX_OPTION_CSV_BYTES + 128;
 pub const MAX_AMERICAN_OPTION_REQUEST_BYTES: usize =
@@ -1167,6 +1171,82 @@ pub fn market_breadth_series_request(bytes: &[u8]) -> Result<String, String> {
     );
     write_breadth_series(&mut result, &points);
     Ok(result)
+}
+
+/// Return sector, price and weight evidence using only reports known at one cutoff.
+pub fn sector_heatmap_request(bytes: &[u8]) -> Result<String, String> {
+    sector_request(bytes, "marketweft-sector-heatmap")
+}
+
+/// Compare complete sector heatmaps at two independently observed cutoffs.
+pub fn compare_sector_heatmaps_request(bytes: &[u8]) -> Result<String, String> {
+    sector_request(bytes, "marketweft-sector-comparison")
+}
+
+fn sector_request(bytes: &[u8], protocol: &str) -> Result<String, String> {
+    if bytes.len() > MAX_SECTOR_REQUEST_BYTES {
+        return Err("Sector request exceeds its byte limit.".into());
+    }
+    let (header, payload) = std::str::from_utf8(bytes)
+        .map_err(|_| "Use a UTF-8 sector request.")?
+        .split_once('\n')
+        .ok_or("Missing sector request header.")?;
+    let fields: Vec<_> = header.splitn(10, '\t').collect();
+    let [kind, "1", membership, prices, baseline, cutoffs @ ..] = fields.as_slice() else {
+        return Err("Invalid sector request or protocol version.".into());
+    };
+    let expected_cutoffs = if protocol == "marketweft-sector-heatmap" {
+        2
+    } else {
+        4
+    };
+    if *kind != protocol || cutoffs.len() != expected_cutoffs {
+        return Err("Invalid sector request or protocol version.".into());
+    }
+    let size = |value: &str, limit: usize| {
+        value
+            .parse::<usize>()
+            .ok()
+            .filter(|count| *count <= limit)
+            .ok_or("Invalid sector request CSV length.")
+    };
+    let (membership, prices, metadata) = heatmap_sources(
+        payload,
+        size(membership, MAX_MEMBERSHIP_BYTES)?,
+        size(prices, MAX_PRICE_BYTES)?,
+    )?;
+    let time = |value: &str| {
+        exact_utc(value).ok_or("Sector times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.")
+    };
+    let baseline = time(baseline)?;
+    let cutoff = |effective, known| -> Result<ScreenCutoff, &str> {
+        Ok(ScreenCutoff {
+            effective_at: time(effective)?,
+            known_at: time(known)?,
+        })
+    };
+    let universe = parse_universe(membership)?;
+    let prices = PriceBook::parse(&universe, prices)?;
+    let mut output = format!("{protocol}\t{PROTOCOL_VERSION}\t{}\n", universe.name());
+    match cutoffs {
+        [effective, known] => append_heatmap(
+            &mut output,
+            prices.heatmap(metadata, baseline, time(effective)?, time(known)?)?,
+        ),
+        [old_effective, old_known, new_effective, new_known] => {
+            let comparison = prices.compare_heatmaps(
+                metadata,
+                baseline,
+                cutoff(old_effective, old_known)?,
+                cutoff(new_effective, new_known)?,
+            )?;
+            append_heatmap(&mut output, comparison.before);
+            output.push('\n');
+            append_heatmap(&mut output, comparison.after);
+        }
+        _ => return Err("Invalid sector request cutoffs.".into()),
+    }
+    Ok(output)
 }
 
 fn screen_request(bytes: &[u8], include_breadth: bool) -> Result<String, String> {

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.354.0 · Native and Python sector heatmaps
+
+- Native Rust verifies byte framing, exact UTC cutoffs, empty snapshots, late closes, classification revisions and preservation of the original heatmap results on rewind.
+- An isolated Python wheel install passes 92 tests on Python 3.10 and 3.12 with the optimized Linux research command. Sector tests verify missing versus zero breadth, zero-weight declines, independent cutoffs and malformed output rejection.
+
 ## 0.353.0 · Point-in-time sector breadth
 
 - Native Rust reconciles every heatmap total with the point-in-time screen, checks a decline of one tick despite a rounded return of zero, and verifies zero-weight counts, missing closes, true unchanged and classification revisions.

@@ -6,7 +6,7 @@ use crate::{
 use std::collections::BTreeMap;
 
 const MAX_ROWS: usize = 10_000;
-const MAX_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_SECTOR_CSV_BYTES: usize = 1024 * 1024;
 const RETURN_SCALE: i128 = 1_000_000_000_000;
 const DISPLAY_DIVISOR: i128 = RETURN_SCALE / 1_000_000;
 
@@ -59,7 +59,7 @@ type Timeline = BTreeMap<i64, Vec<Classification>>;
 type Classifications = BTreeMap<String, Timeline>;
 
 fn parse(universe: &UniverseBook, csv: &str) -> Result<Classifications, String> {
-    if csv.len() > MAX_BYTES {
+    if csv.len() > MAX_SECTOR_CSV_BYTES {
         return Err("Sector and weight CSV exceeds 1 MiB.".into());
     }
     let mut lines = csv
