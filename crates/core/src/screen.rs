@@ -86,6 +86,22 @@ impl MarketBreadth {
     }
 }
 
+pub(crate) fn write_market_breadth(output: &mut String, rows: &[ScreenRow<'_>]) {
+    use std::fmt::Write;
+
+    let breadth = MarketBreadth::from_screen(rows);
+    let net = breadth
+        .net_advances()
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    writeln!(
+        output,
+        "{}\t{}\t{}\t{}\t{}",
+        breadth.advancing, breadth.declining, breadth.unchanged, breadth.missing, net
+    )
+    .unwrap();
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScreenCutoff {
     pub effective_at: i64,

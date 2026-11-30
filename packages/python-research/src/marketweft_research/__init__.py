@@ -27,7 +27,7 @@ __all__ = [
     "RecordedMarkoutLevel", "RecordedMarkoutQuote", "RecordedTradeMarkout",
     "RecordedTradeMarkoutsSnapshot", "RecordedTradePrint", "RecordedTradePrintsSnapshot",
     "ResearchEngine", "ResearchError", "ScalarPluginPoint",
-    "ScreenPrice", "ScreenResult", "ScreenRow",
+    "MarketBreadth", "ScreenPrice", "ScreenReport", "ScreenResult", "ScreenRow",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
 ]
 
@@ -44,6 +44,8 @@ _MAX_SOURCE = 2048
 _MAX_CSV = 8 * 1024 * 1024
 _MAX_SCALAR_PLUGIN = 64 * 1024
 _MAX_SCALAR_SERIES = 256
+_SCREEN_PROTOCOL = "marketweft-screen"
+_SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _MONTHLY_PROTOCOL = "marketweft-monthly-returns"
 _MACRO_PROTOCOL = "marketweft-macro-calendar"
 _NOTIONAL_BARS_PROTOCOL = "marketweft-notional-bars"
@@ -177,6 +179,20 @@ class ScreenRow:
 class ScreenResult:
     universe: str
     rows: tuple[ScreenRow, ...]
+
+
+@dataclass(frozen=True)
+class MarketBreadth:
+    advancing: int
+    declining: int
+    unchanged: int
+    missing: int
+    net_advances: int | None
+
+
+@dataclass(frozen=True)
+class ScreenReport(ScreenResult):
+    breadth: MarketBreadth
 
 
 @dataclass(frozen=True)
@@ -1416,8 +1432,7 @@ def _price(ticks: str, observed: str) -> ScreenPrice | None:
     return ScreenPrice(amount, _whole(observed))
 
 
-def _screen_result(output: bytes) -> ScreenResult:
-    universe, lines = _response(output, "marketweft-screen")
+def _screen_rows(universe: str, lines: list[str]) -> tuple[ScreenRow, ...]:
     if not _IDENTITY.fullmatch(universe) or len(lines) > 5000:
         raise ResearchError("Invalid universe identity or row limit in screen response.")
     rows = []
@@ -1439,7 +1454,39 @@ def _screen_result(output: bytes) -> ScreenResult:
             raise ResearchError("Rank or return exceeds the universe screen range.")
         rows.append(ScreenRow(listing, instrument, change, _whole(effective), _whole(observed),
                               rank_value, return_units, baseline, current))
-    return ScreenResult(universe, tuple(rows))
+    return tuple(rows)
+
+
+def _screen_result(output: bytes) -> ScreenResult:
+    universe, lines = _response(output, _SCREEN_PROTOCOL)
+    return ScreenResult(universe, _screen_rows(universe, lines))
+
+
+def _screen_report_result(output: bytes) -> ScreenReport:
+    universe, lines = _response(output, _SCREEN_REPORT_PROTOCOL)
+    fields = lines[0].split("\t") if lines else []
+    if len(fields) != 5:
+        raise ResearchError("Missing or invalid market breadth counts.")
+    advancing, declining, unchanged, missing = map(_whole, fields[:4])
+    net = _whole(fields[4]) if fields[4] else None
+    rows = _screen_rows(universe, lines[1:])
+    compared = advancing + declining + unchanged
+    if (min(advancing, declining, unchanged, missing) < 0 or compared + missing != len(rows)
+            or missing != sum(row.rank is None for row in rows)
+            or net != (advancing - declining if compared else None)):
+        raise ResearchError("Market breadth counts do not reconcile with the screen rows.")
+    return ScreenReport(universe, rows, MarketBreadth(advancing, declining, unchanged, missing, net))
+
+
+def _screen_wire(membership_csv: str, prices_csv: str, times: tuple[str, str, str], protocol: str) -> bytes:
+    if any(not isinstance(timestamp, str) or not _UTC.fullmatch(timestamp) for timestamp in times):
+        raise ValueError("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.")
+    membership = membership_csv.encode("utf-8")
+    prices = prices_csv.encode("utf-8")
+    if len(membership) > 1024 * 1024 or len(prices) > 2 * 1024 * 1024:
+        raise ValueError("Membership and prices CSV exceed the screen input limits.")
+    header = "\t".join((protocol, "1", str(len(membership)), *times)).encode("ascii") + b"\n"
+    return header + membership + prices
 
 
 @dataclass(frozen=True)
@@ -1820,14 +1867,22 @@ class ResearchEngine:
     ) -> ScreenResult:
         """Rank the effective universe using closes observed by the inclusive knowledge cutoff."""
         times = (baseline_at, effective_at, known_at)
-        if any(not isinstance(timestamp, str) or not _UTC.fullmatch(timestamp) for timestamp in times):
-            raise ValueError("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.")
-        membership = membership_csv.encode("utf-8")
-        prices = prices_csv.encode("utf-8")
-        if len(membership) > 1024 * 1024 or len(prices) > 2 * 1024 * 1024:
-            raise ValueError("Membership and prices CSV exceed the screen input limits.")
-        header = "\t".join(("marketweft-screen", "1", str(len(membership)), *times)).encode("ascii") + b"\n"
-        return _screen_result(self._invoke(header + membership + prices, "screen"))
+        request = _screen_wire(membership_csv, prices_csv, times, _SCREEN_PROTOCOL)
+        return _screen_result(self._invoke(request, "screen"))
+
+    def screen_universe_report(
+        self,
+        membership_csv: str,
+        prices_csv: str,
+        *,
+        baseline_at: str,
+        effective_at: str,
+        known_at: str,
+    ) -> ScreenReport:
+        """Return exact market breadth with the same point-in-time evidence as the universe screen."""
+        times = (baseline_at, effective_at, known_at)
+        request = _screen_wire(membership_csv, prices_csv, times, _SCREEN_REPORT_PROTOCOL)
+        return _screen_report_result(self._invoke(request, "screen-report"))
 
     def compare_universe_ranks(
         self,

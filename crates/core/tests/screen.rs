@@ -1,4 +1,12 @@
-use marketweft_core::{parse_universe, MarketBreadth, PriceBook, ScreenRow};
+use marketweft_core::{
+    parse_universe,
+    research::{screen_universe_report_request, screen_universe_request},
+    MarketBreadth, PriceBook, ScreenRow,
+};
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+};
 
 const MEMBERSHIP: &str = include_str!("fixtures/synthetic-universe.csv");
 const PRICES: &str = include_str!("fixtures/synthetic-universe-prices.csv");
@@ -117,6 +125,83 @@ fn market_breadth_replays_late_closes_revisions_delistings_and_rewind() {
     check(delayed(1439), [1, 1, 0, 0], Some(0));
     assert_eq!(delayed(1440), both);
     assert_eq!(report(0, 600, 719), pending);
+}
+
+#[test]
+fn native_market_breadth_protocol_reuses_the_exact_screen_evidence() {
+    let request = |protocol, base, effective, known| {
+        format!("{protocol}\t1\t{}\t2025-06-02T{base}Z\t2025-06-02T{effective}Z\t2025-06-02T{known}Z\n{MEMBERSHIP}{PRICES}", MEMBERSHIP.len())
+    };
+    let early_args = ("14:00:00", "14:10:00", "14:11:59");
+    let early = request(
+        "marketweft-screen-report",
+        early_args.0,
+        early_args.1,
+        early_args.2,
+    );
+    let original = request(
+        "marketweft-screen",
+        early_args.0,
+        early_args.1,
+        early_args.2,
+    );
+    let expected = screen_universe_report_request(early.as_bytes()).unwrap();
+    let legacy = screen_universe_request(original.as_bytes()).unwrap();
+    let (summary, rows) = expected
+        .split_once('\n')
+        .unwrap()
+        .1
+        .split_once('\n')
+        .unwrap();
+    assert_eq!(summary, "1\t0\t0\t1\t1");
+    assert_eq!(rows, legacy.split_once('\n').unwrap().1);
+    let late = request(
+        "marketweft-screen-report",
+        "14:00:00",
+        "14:10:00",
+        "14:12:00",
+    );
+    assert_eq!(
+        screen_universe_report_request(late.as_bytes())
+            .unwrap()
+            .lines()
+            .nth(1),
+        Some("2\t0\t0\t0\t2")
+    );
+    let empty = request(
+        "marketweft-screen-report",
+        "14:00:00",
+        "14:35:00",
+        "14:35:00",
+    );
+    assert_eq!(
+        screen_universe_report_request(empty.as_bytes()).unwrap(),
+        "marketweft-screen-report\t1\tDEMO-BASKET\n0\t0\t0\t0\t\n"
+    );
+    assert_eq!(
+        screen_universe_report_request(early.as_bytes()).unwrap(),
+        expected
+    );
+    assert!(screen_universe_report_request(original.as_bytes()).is_err());
+    assert!(screen_universe_request(early.as_bytes()).is_err());
+    let invalid = early.replacen("\t1\t", "\t2\t", 1);
+    assert!(screen_universe_report_request(invalid.as_bytes()).is_err());
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_marketweft-research"))
+        .arg("screen-report")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(early.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, expected.as_bytes());
 }
 
 #[test]

@@ -1401,17 +1401,7 @@ fn universe_screen(membership_bytes: usize, include_breadth: bool) -> u32 {
         let mut text = String::new();
         let rows = prices.screen(baseline_at, effective_at, known_at)?;
         if include_breadth {
-            let breadth = crate::MarketBreadth::from_screen(&rows);
-            let net = breadth
-                .net_advances()
-                .map(|value| value.to_string())
-                .unwrap_or_default();
-            writeln!(
-                text,
-                "{}\t{}\t{}\t{}\t{}",
-                breadth.advancing, breadth.declining, breadth.unchanged, breadth.missing, net
-            )
-            .unwrap();
+            crate::screen::write_market_breadth(&mut text, &rows);
         }
         for row in rows {
             write!(

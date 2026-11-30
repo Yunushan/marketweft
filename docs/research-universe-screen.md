@@ -49,6 +49,24 @@ const { breadth, rows } = research.universeScreenReport(
 
 Counts use exact closes at both endpoints. `netAdvances` is `null` when every active listing is missing an endpoint or when the universe is empty. [Market breadth rules](universe-screen.md#market-breadth).
 
+## Native and Python market breadth
+
+The Python SDK returns an immutable report with the universe ID, market breadth and the ranked rows with both membership and price evidence.
+
+```python
+report = engine.screen_universe_report(
+    membership_csv, prices_csv,
+    baseline_at="2025-06-02T14:00:00Z",
+    effective_at="2025-06-02T14:10:00Z",
+    known_at="2025-06-02T14:11:59Z",
+)
+assert report.breadth.advancing == 1
+assert report.breadth.missing == 1
+assert report.breadth.net_advances == 1
+```
+
+The native command is `marketweft-research screen-report`. Use the standard screening request fields with the identifier `marketweft-screen-report` and protocol `1`. The response starts with the same identifier, protocol and universe ID. The next line contains tab-separated advancing, declining, unchanged, missing and net advance counts. The final count is an empty field when every price comparison is unavailable. The rest of the response uses the existing screening row format. [Market breadth rules and fixture](universe-screen.md#market-breadth).
+
 ## MCP
 
 Call `screen_universe_as_of` with `membership_csv`, `prices_csv`, `baseline_at`, `effective_at` and `known_at`. Each MCP row includes the selected membership change and its effective and observation times, the two close observations, rank and return. Close ticks and return units are decimal strings. Unavailable closes, returns or ranks are `null`.

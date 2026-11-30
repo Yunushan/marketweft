@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 import unittest
 
-from marketweft_research import ResearchEngine, ResearchError
+from marketweft_research import MarketBreadth, ResearchEngine, ResearchError
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -53,6 +53,25 @@ class ScreenTest(unittest.TestCase):
         self.assertIsNone(relisted.rows[0].baseline)
         self.assertEqual(relisted.rows[0].current.ticks, 75_000_000)
         self.assertEqual(self.query("14:10:00", "14:10:00"), added)
+
+    def test_market_breadth_replays_late_observation_removal_and_exact_rewind(self):
+        def report(effective, known, baseline="14:00:00"):
+            return self.engine.screen_universe_report(MEMBERSHIP, PRICES, baseline_at=utc(baseline),
+                                                     effective_at=utc(effective), known_at=utc(known))
+
+        early = report("14:10:00", "14:11:59")
+        self.assertEqual(early.breadth, MarketBreadth(1, 0, 0, 1, 1))
+        self.assertEqual(early.rows, self.query("14:10:00", "14:11:59").rows)
+        self.assertEqual(early.universe, "DEMO-BASKET")
+        self.assertEqual(report("14:10:00", "14:12:00").breadth, MarketBreadth(2, 0, 0, 0, 2))
+        self.assertEqual(report("14:20:00", "14:25:00").breadth, MarketBreadth(1, 0, 0, 0, 1))
+        self.assertEqual(report("14:25:00", "14:25:00", "14:20:00").breadth, MarketBreadth(0, 1, 0, 0, -1))
+        self.assertEqual(report("14:00:00", "14:00:00").breadth, MarketBreadth(0, 0, 1, 0, 0))
+        self.assertEqual(report("14:35:00", "14:35:00").breadth, MarketBreadth(0, 0, 0, 0, None))
+        self.assertEqual(report("14:45:00", "14:45:00").breadth, MarketBreadth(0, 0, 0, 1, None))
+        self.assertEqual(report("14:10:00", "14:11:59"), early)
+        with self.assertRaisesRegex(ResearchError, "Baseline time"):
+            report("14:10:00", "14:10:00", "14:12:00")
 
     def test_large_return_survives_the_native_protocol_exactly(self):
         prices = (

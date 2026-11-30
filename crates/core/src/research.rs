@@ -19,7 +19,7 @@ use crate::portfolio_allocation_wire::{portfolio_allocation_report, portfolio_al
 use crate::portfolio_scenario_wire::{portfolio_scenario_report, portfolio_scenario_rows};
 use crate::recorded_trade_wire::{parse_recorded_trade_sources, write_trade_markout};
 use crate::replay::MAX_CALENDAR_CSV_BYTES;
-use crate::screen::MAX_PRICE_BYTES;
+use crate::screen::{write_market_breadth, MAX_PRICE_BYTES};
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::{
     parse_csv, parse_dividends, parse_universe, AggressorSide, AmericanValuation,
@@ -943,6 +943,20 @@ pub fn evaluate_formula_request(bytes: &[u8]) -> Result<String, String> {
 
 /// Rank the effective membership using only closes and revisions known at the cutoff.
 pub fn screen_universe_request(bytes: &[u8]) -> Result<String, String> {
+    screen_request(bytes, false)
+}
+
+/// Return exact breadth counts followed by each ranked listing and its evidence.
+pub fn screen_universe_report_request(bytes: &[u8]) -> Result<String, String> {
+    screen_request(bytes, true)
+}
+
+fn screen_request(bytes: &[u8], include_breadth: bool) -> Result<String, String> {
+    let protocol = if include_breadth {
+        "marketweft-screen-report"
+    } else {
+        "marketweft-screen"
+    };
     if bytes.len() > MAX_SCREEN_REQUEST_BYTES {
         return Err("Universe screen request exceeds its byte limit.".into());
     }
@@ -952,7 +966,7 @@ pub fn screen_universe_request(bytes: &[u8]) -> Result<String, String> {
         .ok_or("Missing universe screen header.")?;
     let mut fields = header.split('\t');
     let (
-        Some("marketweft-screen"),
+        Some(identifier),
         Some("1"),
         Some(membership),
         Some(baseline),
@@ -971,6 +985,9 @@ pub fn screen_universe_request(bytes: &[u8]) -> Result<String, String> {
     else {
         return Err("Invalid universe screen request or protocol version.".into());
     };
+    if identifier != protocol {
+        return Err("Invalid universe screen request or protocol version.".into());
+    }
     let membership = membership
         .parse::<usize>()
         .ok()
@@ -987,10 +1004,10 @@ pub fn screen_universe_request(bytes: &[u8]) -> Result<String, String> {
     let universe = parse_universe(membership)?;
     let prices = PriceBook::parse(&universe, closes)?;
     let rows = prices.screen(baseline_at, effective_at, known_at)?;
-    let mut output = format!(
-        "marketweft-screen\t{PROTOCOL_VERSION}\t{}\n",
-        universe.name()
-    );
+    let mut output = format!("{protocol}\t{PROTOCOL_VERSION}\t{}\n", universe.name());
+    if include_breadth {
+        write_market_breadth(&mut output, &rows);
+    }
     for row in rows {
         let listing = row.listing;
         write!(

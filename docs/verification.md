@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.321.0 · Native and Python market breadth
+
+- The native protocol test compares the ranked rows byte for byte with the existing screen command and verifies inclusive cutoffs, signed and unavailable net counts, rewind and invalid protocol rejection.
+- An independently installed Python wheel passes all 72 tests on Python 3.12 and the four screening tests on Python 3.10. Offline Chromium and TypeScript reproduce the same close and cutoff evidence using the rebuilt Wasm.
+
 ## 0.320.0 · Point-in-time market breadth
 
 - Rust verifies all four counts and net advances from the exact close pairs. It covers one-tick moves that round to zero, missing prices, close revisions, delayed membership reports, delisting and a successor with no baseline.

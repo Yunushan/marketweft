@@ -148,6 +148,10 @@ for report in result.dividends:
 
 The fixture's USD 16.234568 midpoint yields 32.53% at this cutoff with 128 steps. The return value contains the selected reports with exact integer millionths per share and UTC seconds. An unavailable result has a status and empty model values. A dividend currency mismatch is an input error. [Demo cash-dividend inputs and replay](../../docs/option-chain.md#discrete-cash-dividends) · [MCP American valuations](../../docs/local-mcp-research.md#american-option-valuations).
 
+## Point-in-time market breadth
+
+Use `screen_universe_report` with the same membership and price CSV files and UTC cutoffs as `screen_universe`. It returns the original ranking rows with exact close ticks, selected membership reports and observation times alongside advancing, declining, unchanged and missing counts. The exact signed `net_advances` is `None` when no listing has both closes. [Market breadth example and native protocol](../../docs/research-universe-screen.md#native-and-python-market-breadth).
+
 ## Native protocol
 
 `marketweft-research --version` prints the process protocol version. An evaluation sends one UTF-8 request to standard input. The first line contains these tab-separated fields in order.
