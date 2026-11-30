@@ -34,6 +34,14 @@ Call `compare_universe_ranks_as_of` to compare two snapshots using a shared base
 
 The server negotiates protocol revision 2025-11-25 during initialization. A malformed RPC request returns a protocol error. A rejected tool query leaves the connection ready for another request. [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).
 
+## Sector heatmaps
+
+Call the read-only `sector_heatmap_as_of` tool with the contents of the three reports in `membership_csv`, `prices_csv` and `sectors_csv`. Supply `baseline_at`, `effective_at` and inclusive `known_at` in `YYYY-MM-DDTHH:MM:SSZ` format. The tool uses the configured native research executable. [Sector heatmap inputs](sector-heatmap.md)
+
+Each page includes full snapshot breadth, known and covered weight, and contribution. The returned sectors keep their full aggregate values even when only some listings appear on the page. Each listing has its rank, selected classification times, weight, return and contribution. Weights are integer millionths. Returns and contributions are decimal strings in 0.0001 percentage-point units. Missing values use `null`. The structured result and text result carry the same data.
+
+The optional `limit` defaults to 200 and accepts 1 to 1,000 listings. Pass `next_offset` with identical CSVs and cutoffs to continue. To compare knowledge cutoffs, run the tool at each cutoff with the same baseline and effective time. The demo moves from one missing Financials close at 14:10 UTC to two advances in Technology when the revision arrives at 14:16 UTC. [Demo and cutoff evidence](sector-heatmap.md#sector-breadth)
+
 ## Candlestick scans
 
 Call the read-only `scan_candle_patterns` tool with `calendar_csv`, `history_csv`, `interval_seconds`, inclusive UTC `known_at` and a family in `selection`. The optional page size `limit` defaults to 200 and accepts up to 1,000 hits. Reuse the source data and cutoff with `next_offset` to continue.

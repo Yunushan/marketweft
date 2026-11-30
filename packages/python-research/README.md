@@ -58,6 +58,8 @@ Use `compare_universe_ranks` with a shared baseline and separate effective and k
 
 Use `ResearchEngine.sector_heatmap` for one snapshot or `compare_sector_heatmaps` for two independent cutoff pairs. Send the same membership, price and sector CSV reports used by the terminal plus an exact UTC baseline. Results keep each sector’s breadth, weight coverage and original classification timestamps. [Sector heatmap inputs and wire format](../../docs/sector-heatmap.md#native-and-python-sector-heatmaps)
 
+Use the read-only `sector_heatmap_as_of` MCP tool for structured pages with full sector and universe aggregates. [MCP sector heatmaps](../../docs/local-mcp-research.md#sector-heatmaps)
+
 ## Session relative volume
 
 Pass the original calendar and OHLCV text from [historical replay](../../docs/historical-replay.md#session-relative-volume). Use a whole number of seconds, a session lookback, and an inclusive UTC cutoff.

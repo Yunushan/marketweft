@@ -65,3 +65,5 @@ The demo starts with one advancing listing and one missing close at 14:10 UTC. K
 ## Local service sector heatmaps
 
 The screen-scoped service returns the same snapshot through REST, resumable WebSocket and typed gRPC. Each page carries full breadth and weight totals, sector aggregates and the selected membership, price and classification evidence for the listed rows. [Local sector heatmap requests](local-rest-research.md#sector-heatmaps)
+
+The read-only MCP tool `sector_heatmap_as_of` pages the same breadth and weight totals with exact classification, rank and contribution fields. [Sector heatmaps through MCP](local-mcp-research.md#sector-heatmaps)

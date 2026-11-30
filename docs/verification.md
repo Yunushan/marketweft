@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.356.0 · Read-only MCP sector heatmaps
+
+- Isolated installations of the Python wheel pass 93 tests on Python 3.10 and 3.12. The sector test covers full aggregates during paging, missing and late closes, reclassification, rewind, exact zero weight and a one-tick decline whose displayed return rounds to zero.
+- The official MCP client validates the advertised output schema and reproduces the exact 1.6% weighted return, continued pages and the empty post-delisting snapshot using the optimized Linux native engine.
+
 ## 0.355.0 · Sector heatmaps over the local research service
 
 - Linux Rust integration tests verify 14:10 UTC missing coverage, the late Financials close at 14:12, the 14:16 reclassification with a 1.6% Technology weighted return, exact rewind, and an empty post-delisting snapshot.

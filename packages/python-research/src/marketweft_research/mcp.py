@@ -20,13 +20,14 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.28.0"
+SERVER_VERSION = "0.29.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
 MIN_I64 = -(1 << 63)
 TOOL_NAME = "evaluate_historical_formula"
 SCREEN_TOOL_NAME = "screen_universe_as_of"
+SECTOR_HEATMAP_TOOL_NAME = "sector_heatmap_as_of"
 BREADTH_SERIES_TOOL_NAME = "market_breadth_series_as_of"
 RANK_COMPARISON_TOOL_NAME = "compare_universe_ranks_as_of"
 FINANCIAL_TOOL_NAME = "financial_snapshot_as_of"
@@ -316,6 +317,46 @@ def _object_schema(properties: dict, *, nullable: bool = False, optional: tuple[
         "required": [name for name in properties if name not in optional],
         "additionalProperties": False,
     }
+
+
+_SECTOR_TIMES = ("baseline_at", "effective_at", "known_at")
+_SECTOR_HEATMAP_INPUT = _object_schema({
+    **{key: SCREEN_INPUT_SCHEMA["properties"][key]
+       for key in ("membership_csv", "prices_csv", *_SECTOR_TIMES, "offset", "limit")},
+    "sectors_csv": {"type": "string", "minLength": 1, "maxLength": 1024 * 1024},
+}, optional=("offset", "limit"))
+_SECTOR_LISTING = _object_schema({
+    **{key: _SCREEN_ROW_PROPERTIES[key] for key in ("listing_id", "instrument", "rank", "return_units")},
+    "weight": {"type": ["integer", "null"], "minimum": 0, "maximum": 1_000_000},
+    "classification_effective_at": {"type": ["integer", "null"]},
+    "classification_observed_at": {"type": ["integer", "null"]},
+    "contribution": _OPTIONAL_TICKS_SCHEMA,
+})
+_SECTOR_TOTALS = {
+    "breadth": _object_schema(_SCREEN_BREADTH_PROPERTIES),
+    **{key: {"type": "integer", "minimum": 0, "maximum": 5_000_000_000}
+       for key in ("known_weight", "covered_weight")},
+    "contribution": _OPTIONAL_TICKS_SCHEMA,
+}
+_SECTOR_GROUP = _object_schema({
+    "sector": {"type": ["string", "null"], "minLength": 1, "maxLength": 40},
+    **_SECTOR_TOTALS,
+    "weighted_return": _OPTIONAL_TICKS_SCHEMA,
+    "listings": {"type": "array", "minItems": 1, "maxItems": MAX_ROWS, "items": _SECTOR_LISTING},
+})
+SECTOR_HEATMAP_TOOL = {
+    "name": SECTOR_HEATMAP_TOOL_NAME,
+    "description": "Show exact sector breadth, weights and contributions at independent effective and knowledge cutoffs. Pages keep the full sector and snapshot totals. Reuse the same CSVs and cutoffs with next_offset to continue.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": _SECTOR_HEATMAP_INPUT,
+    "outputSchema": _object_schema({
+        **{key: _SCREEN_PAGE_PROPERTIES[key] for key in ("universe", "offset", "next_offset")},
+        **{key: _UTC_SCHEMA for key in _SECTOR_TIMES},
+        **{key: _SCREEN_PAGE_PROPERTIES["total_rows"] for key in ("total_groups", "total_listings")},
+        **_SECTOR_TOTALS,
+        "groups": {"type": "array", "maxItems": MAX_ROWS, "items": _SECTOR_GROUP},
+    }),
+}
 
 
 _BREADTH_SERIES_TIMES = ("from_at", "through_at", "known_at")
@@ -1219,7 +1260,7 @@ class ResearchServer:
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
                               BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL,
-                              CANDLE_PATTERN_TOOL]}
+                              CANDLE_PATTERN_TOOL, SECTOR_HEATMAP_TOOL]}
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments")
@@ -1227,6 +1268,8 @@ class ResearchServer:
                 return self._evaluate(arguments)
             if name == SCREEN_TOOL_NAME:
                 return self._screen(arguments)
+            if name == SECTOR_HEATMAP_TOOL_NAME:
+                return self._sector_heatmap(arguments)
             if name == BREADTH_SERIES_TOOL_NAME:
                 return self._breadth_series(arguments)
             if name == RANK_COMPARISON_TOOL_NAME:
@@ -1820,6 +1863,50 @@ class ResearchServer:
                 }
                 for row in page
             ],
+        })
+
+    def _sector_heatmap(self, arguments) -> dict:
+        schema = _SECTOR_HEATMAP_INPUT
+        if not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys():
+            raise RequestError(-32602, "Supply only the documented sector heatmap arguments.")
+        text = {key: arguments.get(key) for key in schema["required"]}
+        if not all(isinstance(value, str) and value for value in text.values()):
+            raise RequestError(-32602, "Supply the membership, price and sector CSVs and the three UTC times.")
+        offset = _integer(arguments, "offset", 0, 0, 5000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.sector_heatmap(**text)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+
+        def totals(snapshot) -> dict:
+            return {
+                "breadth": asdict(snapshot.breadth),
+                "known_weight": snapshot.known_weight,
+                "covered_weight": snapshot.covered_weight,
+                "contribution": None if snapshot.contribution is None else str(snapshot.contribution),
+            }
+
+        total = 0
+        groups = []
+        for group in report.groups:
+            start = max(0, offset - total)
+            end = offset + limit - total
+            total += len(group.listings)
+            if end <= 0 or start >= len(group.listings):
+                continue
+            groups.append({
+                "sector": group.sector,
+                **totals(group),
+                "weighted_return": None if group.weighted_return is None else str(group.weighted_return),
+                "listings": [_fixed_fields(row, "return_units", "contribution") for row in group.listings[start:end]],
+            })
+
+        return _structured({
+            "universe": report.universe, **{key: text[key] for key in _SECTOR_TIMES},
+            "total_listings": total, "total_groups": len(report.groups),
+            "offset": offset, "next_offset": offset + limit if offset + limit < total else None,
+            **totals(report), "groups": groups,
         })
 
     def _breadth_series(self, arguments) -> dict:

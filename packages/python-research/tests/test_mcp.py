@@ -76,7 +76,7 @@ class McpTest(unittest.TestCase):
                           mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
                           mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
                           mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, mcp.RETURN_DISTRIBUTION_TOOL_NAME,
-                          mcp.CANDLE_PATTERN_TOOL_NAME])
+                          mcp.CANDLE_PATTERN_TOOL_NAME, mcp.SECTOR_HEATMAP_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
         self.assertIn("outputSchema", tools[0])
         pages = [message["result"]["structuredContent"] for message in replies[3:6]]
@@ -679,6 +679,87 @@ class McpTest(unittest.TestCase):
         self.assertEqual(replies["ambiguous"]["error"]["code"], -32602)
         self.assertEqual(replies["invalid"]["error"]["code"], -32602)
         self.assertEqual(replies["rewind"]["result"]["structuredContent"], pay)
+
+    def test_sector_heatmap_pages_preserve_aggregates_and_exact_rewind(self):
+        fixtures = ROOT / "crates/core/tests/fixtures"
+        membership, prices, sectors = (
+            (fixtures / filename).read_text(encoding="utf-8") for filename in (
+                "synthetic-universe.csv", "synthetic-universe-prices.csv", "synthetic-universe-sectors.csv",
+            )
+        )
+        baseline, active, late, revised = (
+            f"2025-06-02T{time}Z" for time in ("14:00:00", "14:10:00", "14:12:00", "14:16:00")
+        )
+        arguments = {
+            "membership_csv": membership, "prices_csv": prices, "sectors_csv": sectors,
+            "baseline_at": baseline, "effective_at": active, "known_at": active, "limit": 1,
+        }
+
+        def request(identifier, **overrides):
+            return rpc("tools/call", identifier, {
+                "name": mcp.SECTOR_HEATMAP_TOOL_NAME, "arguments": {**arguments, **overrides},
+            })
+
+        empty = "2025-06-02T14:35:00Z"
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(
+                rpc("initialize", "init", INITIALIZE), rpc("notifications/initialized"), rpc("tools/list", "tools"),
+                request("early"), request("missing", offset=1), request("late", known_at=late, offset=1),
+                request("revised", known_at=revised), request("tail", known_at=revised, offset=1),
+                request("exhausted", known_at=revised, offset=2), request("rewind", offset=1),
+                request("empty", effective_at=empty, known_at=empty),
+                request("zero", known_at=revised, offset=1,
+                        prices_csv=prices.replace("Z,50.5", "Z,49.999999"),
+                        sectors_csv=sectors.replace("Technology,0.4", "Technology,0")),
+                request("invalid_field", path="sectors.csv"),
+                request("invalid_limit", limit=True), request("invalid_offset", offset=5001),
+                request("invalid_cutoff", known_at="2025-06-02T14:16:00+00:00"),
+            ),
+            timeout=15, capture_output=True, check=True,
+        )
+        self.assertEqual(process.stderr, b"")
+        replies = {message["id"]: message for message in map(json.loads, process.stdout.splitlines())}
+        tool = next(item for item in replies["tools"]["result"]["tools"] if item["name"] == mcp.SECTOR_HEATMAP_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+        self.assertEqual(tool["inputSchema"]["properties"]["sectors_csv"]["maxLength"], 1024 * 1024)
+
+        def page(identifier):
+            result = replies[identifier]["result"]
+            self.assertEqual(json.loads(result["content"][0]["text"]), result["structuredContent"])
+            return result["structuredContent"]
+
+        early, missing, observed, corrected, tail = map(page, ("early", "missing", "late", "revised", "tail"))
+        self.assertEqual((early["total_listings"], early["total_groups"], early["next_offset"]), (2, 2, 1))
+        self.assertEqual(early["breadth"], {"advancing": 1, "declining": 0, "unchanged": 0, "missing": 1, "net_advances": 1})
+        self.assertEqual((early["known_weight"], early["covered_weight"], early["contribution"]), (1000000, 600000, "12000"))
+        self.assertEqual(missing["breadth"], early["breadth"])
+        self.assertEqual(missing["groups"][0]["sector"], "Financials")
+        self.assertIsNone(missing["groups"][0]["listings"][0]["return_units"])
+        self.assertIsNone(missing["groups"][0]["breadth"]["net_advances"])
+        self.assertEqual(observed["groups"][0]["listings"][0]["return_units"], "120000")
+        self.assertEqual(observed["groups"][0]["breadth"]["advancing"], 1)
+        self.assertEqual((corrected["known_at"], corrected["total_groups"], corrected["covered_weight"]), (revised, 1, 1000000))
+        self.assertEqual(tail["groups"][0]["sector"], "Technology")
+        self.assertEqual(tail["groups"][0]["breadth"], corrected["groups"][0]["breadth"])
+        self.assertEqual(tail["groups"][0]["weighted_return"], "16000")
+        listing, = tail["groups"][0]["listings"]
+        self.assertEqual((listing["listing_id"], listing["return_units"], listing["contribution"]), ("BETA-001", "10000", "4000"))
+        self.assertEqual(listing["classification_observed_at"] - listing["classification_effective_at"], 11 * 60)
+        self.assertEqual(page("exhausted")["breadth"], corrected["breadth"])
+        self.assertEqual(page("exhausted")["groups"], [])
+        self.assertEqual(page("rewind"), missing)
+        self.assertEqual((page("empty")["total_listings"], page("empty")["groups"]), (0, []))
+        self.assertIsNone(page("empty")["breadth"]["net_advances"])
+        zero = page("zero")
+        self.assertEqual(zero["breadth"]["net_advances"], 0)
+        self.assertEqual(zero["breadth"]["declining"], 1)
+        listing, = zero["groups"][0]["listings"]
+        self.assertEqual((listing["weight"], listing["return_units"], listing["contribution"]), (0, "0", "0"))
+        for invalid in ("invalid_field", "invalid_limit", "invalid_offset"):
+            self.assertEqual(replies[invalid]["error"]["code"], -32602)
+        self.assertTrue(replies["invalid_cutoff"]["result"]["isError"])
 
     def test_candle_patterns_preserve_context_and_exact_session_cutoff(self):
         fixtures = ROOT / "crates/core/tests/fixtures"
