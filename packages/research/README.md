@@ -131,6 +131,10 @@ Call `dividendLedger(instrument, csv, shares)` for fixed whole-share entitlement
 
 Pass `"long-shadow"` to `replayCandlePatterns(calendar, interval, bars, knownAt, selection)` to scan for Hammer, Hanging Man, Inverted Hammer and Shooting Star. The returned bar indexes are aligned with the input and carry the exact observed session close. [Rules and sample](../../docs/candlestick-patterns.md#long-shadow-patterns).
 
+## Normal Q–Q
+
+Pass ascending UTC close observations to `engine.observedNormalQq(observations)`. Use the inclusive historical prefix for the cutoff you want. The result contains `unavailable` and `unchanged` counts and the full set of points. Each point carries the signed quantile in millionths of a standard deviation, the return as a bigint in millionths of a percentage point, and both exact close prices and times. [Normal Q–Q chart](../../docs/chart-workspace.md#normal-qq-chart)
+
 ## Return distribution
 
 Use `observedReturnDistribution(widthBasisPoints, observations)` with 1 to 10,000 basis points and ascending UTC seconds. Pass bars directly or supply `{ time, close }` rows with `null` for unavailable closes. Each bin returns its exact lower and exclusive upper bound as `bigint` millionths of a percentage point, its count and its first and last contributing times. The report also counts eligible, unavailable and unchanged pairs. Slice the inputs at the observation cutoff to reproduce an earlier report. [Chart and example](../../docs/chart-workspace.md#return-distribution-chart).

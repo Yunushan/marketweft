@@ -1413,6 +1413,21 @@ export interface ReturnDistributionObservation {
   close: number | null;
 }
 
+export interface NormalQqPoint {
+  quantile: number;
+  percent: bigint;
+  priorAt: number;
+  priorClose: bigint;
+  at: number;
+  close: bigint;
+}
+
+export interface NormalQq {
+  unavailable: number;
+  unchanged: number;
+  points: NormalQqPoint[];
+}
+
 export interface ReturnDistributionBin {
   lower: bigint;
   upper: bigint;
@@ -1556,6 +1571,7 @@ export interface MarketCore {
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   observedDrawdown(bars: readonly Bar[]): (DrawdownPoint | null)[];
   observedTimeUnderwater(bars: readonly Bar[]): TimeUnderwaterPoint[];
+  observedNormalQq(observations: readonly ReturnDistributionObservation[]): NormalQq;
   observedReturnDistribution(widthBasisPoints: number, observations: readonly ReturnDistributionObservation[]): ReturnDistribution;
   observedCloseDistributions(bars: readonly Bar[], size: number): CloseDistribution[];
   monthlyReturns(bars: readonly Bar[], firstYear: number, lastYear: number, knownThrough: number): MonthlyReturn[];
@@ -1791,6 +1807,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_observed_drawdown(): number;
   mw_observed_time_underwater(): number;
   mw_monthly_returns(firstYear: number, lastYear: number, knownThrough: bigint): number;
+  mw_observed_normal_qq(): number;
   mw_observed_return_distribution(widthBasisPoints: number): number;
   mw_observed_close_distributions(size: number): number;
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
@@ -2414,6 +2431,15 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
 
   function decodeBars(out: DataView): Bar[] {
     return Array.from({ length: out.byteLength / 48 }, (_, i) => decodeBar(out, i * 48));
+  }
+
+  function putReturnObservations(observations: readonly ReturnDistributionObservation[], label: string) {
+    const dest = input(observations.length * 16);
+    for (const [index, { time, close }] of observations.entries()) {
+      if (!Number.isSafeInteger(time)) throw new Error(label + ' require integer UTC seconds.');
+      dest.setBigInt64(index * 16, BigInt(time), true);
+      dest.setBigInt64(index * 16 + 8, close === null ? MISSING : indicatorCloseTicks(close), true);
+    }
   }
 
   function putIndicatorBars(bars: readonly Bar[], operation: string, extraBytes = 0) {
@@ -3341,17 +3367,34 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
           percent: percent === WIDE_MISSING ? null : percent };
       });
     },
+    observedNormalQq(observations) {
+      if (observations.length > 100000) throw new Error('Use at most 100,000 closes.');
+      putReturnObservations(observations, 'Normal Q–Q plots');
+      const result = output(api.mw_observed_normal_qq());
+      const headerSize = 8;
+      const pointSize = 52;
+      if (result.byteLength < headerSize || (result.byteLength - headerSize) % pointSize !== 0) {
+        throw new Error('Invalid Normal Q–Q result.');
+      }
+      const points = Array.from({ length: (result.byteLength - headerSize) / pointSize }, (_, index) => {
+        const offset = headerSize + index * pointSize;
+        return {
+          quantile: result.getInt32(offset, true),
+          percent: signed128(result, offset + 4),
+          priorAt: Number(result.getBigInt64(offset + 20, true)),
+          priorClose: result.getBigInt64(offset + 28, true),
+          at: Number(result.getBigInt64(offset + 36, true)),
+          close: result.getBigInt64(offset + 44, true),
+        };
+      });
+      return { unavailable: result.getUint32(0, true), unchanged: result.getUint32(4, true), points };
+    },
     observedReturnDistribution(widthBasisPoints, observations) {
       if (!Number.isInteger(widthBasisPoints) || widthBasisPoints < 1 || widthBasisPoints > 10000 ||
           observations.length > 100000) {
         throw new Error('Use a return bin width of 1–10,000 basis points and at most 100,000 closes.');
       }
-      const dest = input(observations.length * 16);
-      for (const [index, { time, close }] of observations.entries()) {
-        if (!Number.isSafeInteger(time)) throw new Error('Return distributions require integer UTC seconds.');
-        dest.setBigInt64(index * 16, BigInt(time), true);
-        dest.setBigInt64(index * 16 + 8, close === null ? MISSING : indicatorCloseTicks(close), true);
-      }
+      putReturnObservations(observations, 'Return distributions');
       const result = output(api.mw_observed_return_distribution(widthBasisPoints));
       const headerSize = 12;
       const binSize = 52;

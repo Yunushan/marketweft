@@ -59,6 +59,8 @@ Rogers–Satchell Volatility. Two-bar windows end at 13.207976 and 13.417559
 percent. Windows containing zero or negative prices leave blank rows.
 Import return-distribution.csv and choose Return distribution. The 1 percent
 bins include eight returns and identify two unavailable pairs in the sample.
+Choose Normal Q–Q with the same file. The lowest of eight returns is
+-3.921569 percent at a standard normal quantile of -1.385198.
 Import ulcer-index.csv and enable Ulcer Index with a three-bar period.
 The first result is 13.2093 percent and the recovered close window returns zero.
 Import rolling-log-volatility.csv and enable Parkinson, Yang–Zhang, Realized

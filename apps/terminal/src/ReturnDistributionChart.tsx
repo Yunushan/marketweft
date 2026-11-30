@@ -4,6 +4,7 @@ import type { SeriesMetadata } from './catalog-schema'
 import type { TimeframeView } from './chart-export'
 import { formatAnnotationAnchor } from './chart-annotations'
 import { downloadFile } from './download'
+import { returnCloseObservations } from './return-close-observations'
 import { fixed } from './fixed-point'
 import type { MarketCore, ReturnDistribution } from './market-core'
 import type { Asset } from './workspace'
@@ -22,11 +23,7 @@ export function ReturnDistributionChart({ asset, core, timeframe, cutoff, export
   const [exportError, setExportError] = useState('')
   const result = useMemo<{ report?: ReturnDistribution; error?: string }>(() => {
     try {
-      const observations = timeframe ? timeframe.buckets.map(bucket => ({
-        time: 'closeTime' in bucket ? bucket.closeTime : bucket.bar.time + timeframe.targetSeconds,
-        close: bucket.observedBars === bucket.expectedBars ? bucket.bar.close : null,
-      })) : asset.bars
-      return { report: core.observedReturnDistribution(width, observations) }
+      return { report: core.observedReturnDistribution(width, returnCloseObservations(asset.bars, timeframe)) }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not calculate the return distribution.' }
     }

@@ -180,6 +180,16 @@ The Python result retains all exact fields as integers. The command and SDK use 
 
 REST, WebSocket, gRPC and read-only MCP also expose the same bins. Continue with the last `next_offset` and original inputs to keep the full coverage counters on each page. [Return distribution service](local-rest-research.md#return-distribution) · [Read-only MCP](local-mcp-research.md#return-distribution)
 
+### Normal QQ chart
+
+Choose **Normal Q–Q** to plot ordered close-to-close returns against theoretical standard normal quantiles. The horizontal axis measures standard deviations and the vertical axis measures observed percentage returns. A near-linear pattern is consistent with normal-shaped returns. Curvature can reveal asymmetry or heavier or lighter tails. The theoretical quantiles use Filliben plotting positions. [NIST normal probability plot](https://www.itl.nist.gov/div898/handbook/eda/section3/normprpl.htm)
+
+The shared engine compares each observed positive close with the preceding positive close and preserves both prices and UTC timestamps. A missing or nonpositive close breaks the adjacent pair. Fixed and session rollups use completed bucket closes and keep an incomplete returned bucket as a gap. Exact ratios determine rank before the percentage is rounded to six decimal places. Equal ratios are ordered by their ending UTC timestamp. Normal quantiles are rounded to six decimal places.
+
+Import the bundled `return-distribution.csv`. Through 14:04 UTC the sample has four eligible returns. Through 14:12 UTC it has eight eligible returns and two unavailable pairs. The lowest point is −3.921569% at −1.385198 standard deviations and links the 14:06 close of 102 to the 14:09 close of 98. Select a closing time in the ranked table to highlight the matching point and share its UTC cursor with a linked pane.
+
+The table shows 12 ranks at a time while the plot keeps the whole observed sample in view. The CSV includes all ranks, their source prices and timestamps, coverage counts and the cutoff. A redistribution grant is required. Workspace backup version 109 records the chart selection.
+
 ### Close distribution chart
 
 Choose **Close distribution** in either chart pane. MarketWeft divides the observed closes into groups of five from the beginning of the selected timeframe. The box spans the first and third quartiles, the center line marks the median, and the whiskers show the minimum and maximum. Each box appears at the last observation in its group. An incomplete aggregation bucket or an unobserved timestamp contributes no close. A trailing group appears once it has all five observations.

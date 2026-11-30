@@ -28,6 +28,22 @@ test('long-shadow patterns keep the observed signed trend and shortened close cu
   assert.ok(engine.replayCandlePatterns(calendar, 60, bars, utc(close)).every(hit => hit.kind !== 'shooting-star'))
 })
 
+test('the installed SDK ranks Normal Q–Q evidence at two cutoffs', async () => {
+  const engine = await createResearchEngine(wasm);
+  const csv = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8');
+  const bars = engine.parseBars(csv);
+  const early = engine.observedNormalQq(bars.slice(0, 5));
+  const late = engine.observedNormalQq(bars);
+  assert.deepEqual([early.points.length, early.unavailable, early.unchanged], [4, 0, 1]);
+  assert.deepEqual([late.points.length, late.unavailable, late.unchanged], [8, 2, 1]);
+  assert.deepEqual(early.points.map(point => point.quantile), [-998149, -291191, 291191, 998149]);
+  assert.deepEqual(late.points[0], {
+    quantile: -1385198, percent: -3921569n, priorAt: bars[6].time, priorClose: 102000000n,
+    at: bars[7].time, close: 98000000n,
+  });
+  assert.deepEqual(engine.observedNormalQq(bars.slice(0, 5)), early);
+});
+
 test('return distribution uses exact signed ratios and reconciles availability before and after rewind', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

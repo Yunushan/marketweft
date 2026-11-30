@@ -1823,3 +1823,56 @@ pre {
   gap: .6rem;
   margin-top: .8rem;
 }
+.normal-qq {
+  padding: 0 1rem 1rem;
+}
+.normal-qq-figure {
+  margin: 1rem 0;
+}
+.normal-qq-figure figcaption {
+  margin-bottom: .4rem;
+}
+.normal-qq-plot {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .25rem .5rem;
+}
+.normal-qq-range {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.normal-qq-plot canvas {
+  width: 100%;
+  background: #101922;
+  border: 1px solid #354657;
+}
+.normal-qq-ticks, .normal-qq-plot p {
+  grid-column: 2;
+}
+.normal-qq-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.normal-qq-plot p {
+  margin: 0;
+  text-align: center;
+}
+.normal-qq-evidence {
+  overflow-x: auto;
+}
+.normal-qq-evidence table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.normal-qq-evidence th, .normal-qq-evidence td {
+  text-align: left;
+  padding: .35rem .5rem;
+}
+.normal-qq-evidence button {
+  white-space: nowrap;
+}

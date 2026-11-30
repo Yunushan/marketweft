@@ -4684,26 +4684,48 @@ pub extern "C" fn mw_monthly_returns(first_year: u16, last_year: u16, known_thro
     })
 }
 
+fn return_observations(input: &[u8]) -> Result<Vec<(i64, Option<i64>)>, String> {
+    let (rows, trailing) = input.as_chunks::<16>();
+    if !trailing.is_empty() || rows.len() > MAX_BARS {
+        return Err("Invalid return observation input size.".into());
+    }
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let [at, close] = row.as_chunks::<8>().0 else {
+                unreachable!()
+            };
+            let close = i64::from_le_bytes(*close);
+            (
+                i64::from_le_bytes(*at),
+                (close != i64::MIN).then_some(close),
+            )
+        })
+        .collect())
+}
+
+#[no_mangle]
+pub extern "C" fn mw_observed_normal_qq() -> u32 {
+    process(|input| {
+        let report = crate::observed_normal_qq(&return_observations(input)?)?;
+        let mut bytes = Vec::with_capacity(8 + report.points.len() * 52);
+        bytes.extend_from_slice(&report.unavailable.to_le_bytes());
+        bytes.extend_from_slice(&report.unchanged.to_le_bytes());
+        for point in report.points {
+            bytes.extend_from_slice(&point.quantile.to_le_bytes());
+            bytes.extend_from_slice(&point.percent.to_le_bytes());
+            for value in [point.prior_at, point.prior_close, point.at, point.close] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn mw_observed_return_distribution(width_basis_points: u32) -> u32 {
     process(|input| {
-        let (rows, trailing) = input.as_chunks::<16>();
-        if !trailing.is_empty() || rows.len() > MAX_BARS {
-            return Err("Invalid return distribution input size.".into());
-        }
-        let closes: Vec<_> = rows
-            .iter()
-            .map(|row| {
-                let [at, close] = row.as_chunks::<8>().0 else {
-                    unreachable!()
-                };
-                let close = i64::from_le_bytes(*close);
-                (
-                    i64::from_le_bytes(*at),
-                    (close != i64::MIN).then_some(close),
-                )
-            })
-            .collect();
+        let closes = return_observations(input)?;
         let result = crate::observed_return_distribution(width_basis_points, &closes)?;
         let mut bytes = Vec::with_capacity(12 + result.bins.len() * 52);
         for count in [result.pairs, result.unavailable, result.unchanged] {

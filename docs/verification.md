@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.340.0 · Normal Q–Q
+
+- Native Rust verifies the ranked source pairs, tie ordering before rounding, finite quantiles for 99,999 returns and unchanged results in the Return distribution chart.
+- The Wasm and TypeScript suites verify the four- and eight-return cutoffs. Offline Chromium checks the plotted tail, exact-price CSV, incomplete rollups, permission checks, unchanged plot across evidence pages, backup and rewind.
+
 ## 0.339.0 · Candlestick scan transports
 
 - Linux x64 Rust integration tests verify formula scope, an exact shortened close, empty results and matching REST, WebSocket and gRPC pages across resume and rewind.

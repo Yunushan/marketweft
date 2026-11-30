@@ -33,9 +33,50 @@ pub fn observed_return_distribution(
     }
     let width = i128::from(width_basis_points) * 10_000;
     let mut bins = BTreeMap::new();
-    let mut pairs = 0;
-    let mut unavailable = 0;
-    let mut unchanged = 0;
+    let coverage = visit_observed_returns(closes, |pair| {
+        let change = i128::from(pair.close - pair.prior_close);
+        let lower = (change * 100_000_000).div_euclid(i128::from(pair.prior_close) * width) * width;
+        let bin = bins.entry(lower).or_insert(ReturnBin {
+            lower,
+            upper: lower + width,
+            first_at: pair.at,
+            last_at: pair.at,
+            count: 0,
+        });
+        bin.count += 1;
+        bin.last_at = pair.at;
+    })?;
+    Ok(ReturnDistribution {
+        pairs: coverage.pairs,
+        unavailable: coverage.unavailable,
+        unchanged: coverage.unchanged,
+        bins: bins.into_values().collect(),
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ObservedReturn {
+    pub at: i64,
+    pub close: i64,
+    pub prior_at: i64,
+    pub prior_close: i64,
+}
+
+#[derive(Default)]
+pub(crate) struct ReturnCoverage {
+    pub pairs: u32,
+    pub unavailable: u32,
+    pub unchanged: u32,
+}
+
+pub(crate) fn visit_observed_returns(
+    closes: &[(i64, Option<i64>)],
+    mut visit: impl FnMut(ObservedReturn),
+) -> Result<ReturnCoverage, String> {
+    if closes.len() > MAX_BARS {
+        return Err("Use at most 100,000 closes.".into());
+    }
+    let mut coverage = ReturnCoverage::default();
     let mut previous_at = None;
     let mut previous = None;
     for (index, &(at, close)) in closes.iter().enumerate() {
@@ -45,29 +86,19 @@ pub fn observed_return_distribution(
             return Err("A close is outside the supported fixed-point range.".into());
         }
         let positive = close.filter(|value| *value > 0);
-        if let (Some(prior), Some(current)) = (previous, positive) {
-            let change = i128::from(current - prior);
-            let lower = (change * 100_000_000).div_euclid(i128::from(prior) * width) * width;
-            let bin = bins.entry(lower).or_insert(ReturnBin {
-                lower,
-                upper: lower + width,
-                first_at: at,
-                last_at: at,
-                count: 0,
+        if let (Some((prior_at, prior_close)), Some(close)) = (previous, positive) {
+            visit(ObservedReturn {
+                at,
+                close,
+                prior_at,
+                prior_close,
             });
-            bin.count += 1;
-            bin.last_at = at;
-            pairs += 1;
-            unchanged += u32::from(current == prior);
+            coverage.pairs += 1;
+            coverage.unchanged += u32::from(close == prior_close);
         } else if index > 0 {
-            unavailable += 1;
+            coverage.unavailable += 1;
         }
-        previous = positive;
+        previous = positive.map(|close| (at, close));
     }
-    Ok(ReturnDistribution {
-        pairs,
-        unavailable,
-        unchanged,
-        bins: bins.into_values().collect(),
-    })
+    Ok(coverage)
 }

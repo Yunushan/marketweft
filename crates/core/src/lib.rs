@@ -49,6 +49,7 @@ mod macro_calendar;
 mod macro_wire;
 mod monthly_returns;
 mod moving_averages;
+mod normal_qq;
 mod normalized_indicators;
 mod notional_bars;
 mod ohlc_volatility;
@@ -197,6 +198,7 @@ pub use moving_averages::{
     kaufman_efficiency_ratio, linearly_weighted_average, tillson_t3, triangular_moving_average,
     triple_exponential_moving_average,
 };
+pub use normal_qq::{observed_normal_qq, NormalQq, NormalQqPoint};
 pub use normalized_indicators::{
     normalized_average_true_range, percentage_price_oscillator, PpoValue,
 };
