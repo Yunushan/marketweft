@@ -1,4 +1,6 @@
-use crate::{history::validate_ohlcv, replay, Bar, EventKind, Session};
+use crate::{
+    history::validate_ohlcv, parse_csv, parse_sessions, replay, Bar, EventKind, Session, MAX_BARS,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u32)]
@@ -25,7 +27,7 @@ pub enum CandlePattern {
 }
 
 impl CandlePattern {
-    pub(crate) fn wire(self) -> (&'static str, usize) {
+    fn wire(self) -> (&'static str, usize) {
         match self {
             Self::Doji => ("doji", 0),
             Self::BullishEngulfing => ("bullish-engulfing", 1),
@@ -211,6 +213,51 @@ pub fn replay_long_shadow_patterns(
         known_at,
         PatternSet::LongShadow,
     )
+}
+
+pub const MAX_CANDLE_PATTERN_HITS: usize = 3 * MAX_BARS;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObservedCandlePattern {
+    pub kind: &'static str,
+    pub bar_index: usize,
+    pub context_start_index: usize,
+    pub opened_at: i64,
+    pub context_start_at: i64,
+    pub observed_at: i64,
+}
+
+/// Scan a caller-supplied calendar and OHLCV history and preserve source evidence.
+pub fn observed_candle_patterns(
+    calendar: &str,
+    history: &str,
+    selection: &str,
+    interval: u32,
+    known: i64,
+) -> Result<Vec<ObservedCandlePattern>, String> {
+    let calendar = parse_sessions(calendar)?;
+    let bars = parse_csv(history)?;
+    let hits = match selection {
+        "classic" => replay_candle_patterns(&calendar, interval, &bars, known),
+        "range" => replay_candle_range_patterns(&calendar, interval, &bars, known),
+        "long-shadow" => replay_long_shadow_patterns(&calendar, interval, &bars, known),
+        _ => return Err("Choose classic, range or long-shadow patterns.".into()),
+    }?;
+    Ok(hits
+        .into_iter()
+        .map(|hit| {
+            let (kind, prior) = hit.kind.wire();
+            let context = hit.bar_index - prior;
+            ObservedCandlePattern {
+                kind,
+                bar_index: hit.bar_index,
+                context_start_index: context,
+                opened_at: bars[hit.bar_index].time,
+                context_start_at: bars[context].time,
+                observed_at: hit.observed_at,
+            }
+        })
+        .collect())
 }
 
 enum PatternSet {

@@ -81,6 +81,8 @@ assert (hit.kind, hit.context_start_index, hit.bar_index) == ("shooting-star", 1
 
 At 14:03:39 UTC the scan has only the first three matches. The fourth includes the 14:00 UTC context start and the 14:03:00 UTC candle open. The native and Python interfaces use the same completed-session replay as the terminal and TypeScript SDK.
 
+The same scan is available in the scoped REST, WebSocket and gRPC service and the read-only MCP process. Each page carries exact indexes and timestamps and the total match count. [Candlestick scan service](local-rest-research.md#candlestick-scans) · [Read-only MCP](local-mcp-research.md#candlestick-scans)
+
 ## Morning and Evening Stars
 
 MarketWeft classifies three consecutive completed candles. The first real body must cover at least half its high–low range. The middle real body can be at most half the first body's width and must be separated from it by a strict price gap. The third real body must be wider than the middle, point in the opposite direction from the first, and close strictly past the first body's midpoint. A falling first candle with a gap below its body gives a Morning Star. A rising first candle with a gap above its body gives an Evening Star. A middle candle that meets the Doji rule selects the corresponding Doji Star. [Morning Star reference](https://ta-lib.org/functions/cdlmorningstar.html) · [Evening Star reference](https://ta-lib.org/functions/cdleveningstar.html)

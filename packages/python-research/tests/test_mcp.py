@@ -75,7 +75,8 @@ class McpTest(unittest.TestCase):
                           mcp.LISTING_DOWNSIDE_RISK_TOOL_NAME, mcp.RECORDED_TRADE_PRINTS_TOOL_NAME,
                           mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
                           mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
-                          mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, mcp.RETURN_DISTRIBUTION_TOOL_NAME])
+                          mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, mcp.RETURN_DISTRIBUTION_TOOL_NAME,
+                          mcp.CANDLE_PATTERN_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
         self.assertIn("outputSchema", tools[0])
         pages = [message["result"]["structuredContent"] for message in replies[3:6]]
@@ -678,6 +679,46 @@ class McpTest(unittest.TestCase):
         self.assertEqual(replies["ambiguous"]["error"]["code"], -32602)
         self.assertEqual(replies["invalid"]["error"]["code"], -32602)
         self.assertEqual(replies["rewind"]["result"]["structuredContent"], pay)
+
+    def test_candle_patterns_preserve_context_and_exact_session_cutoff(self):
+        fixtures = ROOT / "crates/core/tests/fixtures"
+        history, sessions = ((fixtures / f"synthetic-long-shadow-{kind}.csv").read_text(encoding="utf-8")
+                             for kind in ("patterns", "sessions"))
+        early, late = "2025-06-12T14:03:39Z", "2025-06-12T14:03:40Z"
+        arguments = {"history_csv": history, "calendar_csv": sessions, "selection": "long-shadow",
+                     "interval_seconds": 60, "known_at": late, "limit": 2}
+
+        def request(request_id, **overrides):
+            return rpc("tools/call", request_id, {
+                "name": mcp.CANDLE_PATTERN_TOOL_NAME, "arguments": {**arguments, **overrides},
+            })
+
+        result = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", 1, INITIALIZE), rpc("notifications/initialized"), rpc("tools/list", 2),
+                       request(3, known_at=early, offset=2), request(4), request(5, offset=2),
+                       request(6, known_at="1970-01-01T00:00:00Z"), request(7, interval_seconds=True),
+                       request(8, history_file="history.csv"), request(9, known_at=early, offset=2)),
+            timeout=15, capture_output=True, check=True,
+        )
+        self.assertEqual(result.stderr, b"")
+        replies = {message["id"]: message for message in map(json.loads, result.stdout.splitlines())}
+        tool = next(item for item in replies[2]["result"]["tools"] if item["name"] == mcp.CANDLE_PATTERN_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertEqual(tool["inputSchema"]["properties"]["selection"]["enum"], ["classic", "range", "long-shadow"])
+        earlier, first, tail, empty = (replies[index]["result"]["structuredContent"] for index in range(3, 7))
+        self.assertEqual((earlier["total_hits"], first["total_hits"], tail["total_hits"]), (3, 4, 4))
+        self.assertEqual((first["next_offset"], tail["next_offset"]), (2, None))
+        self.assertEqual([hit["kind"] for hit in first["hits"] + tail["hits"]],
+                         ["hammer", "hanging-man", "inverted-hammer", "shooting-star"])
+        self.assertEqual(earlier["hits"], tail["hits"][:1])
+        self.assertEqual((tail["hits"][1]["bar_index"], tail["hits"][1]["context_start_index"]), (15, 12))
+        self.assertEqual(tail["hits"][1]["observed_at"] - tail["hits"][1]["opened_at"], 40)
+        self.assertEqual((empty["total_hits"], empty["hits"], empty["next_offset"]), (0, [], None))
+        self.assertEqual(replies[7]["error"]["code"], -32602)
+        self.assertEqual(replies[8]["error"]["code"], -32602)
+        self.assertEqual(replies[9]["result"]["structuredContent"], earlier)
+        self.assertEqual(json.loads(replies[9]["result"]["content"][0]["text"]), earlier)
 
     def test_return_distribution_pages_keep_full_counters_and_rewind(self):
         history = (ROOT / "crates/core/tests/fixtures/synthetic-return-distribution.csv").read_text(encoding="utf-8")

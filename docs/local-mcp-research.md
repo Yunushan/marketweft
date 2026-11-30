@@ -34,6 +34,12 @@ Call `compare_universe_ranks_as_of` to compare two snapshots using a shared base
 
 The server negotiates protocol revision 2025-11-25 during initialization. A malformed RPC request returns a protocol error. A rejected tool query leaves the connection ready for another request. [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).
 
+## Candlestick scans
+
+Call the read-only `scan_candle_patterns` tool with `calendar_csv`, `history_csv`, `interval_seconds`, inclusive UTC `known_at` and a family in `selection`. The optional page size `limit` defaults to 200 and accepts up to 1,000 hits. Reuse the source data and cutoff with `next_offset` to continue.
+
+The sample long-shadow scan has three hits at 14:03:39 UTC. One second later, a Shooting Star appears with match index 15, context index 12 and an observed close 40 seconds after its candle opened. The text and structured pages carry the same evidence. [Shared service fields](local-rest-research.md#candlestick-scans) · [Sample inputs](candlestick-patterns.md#native-and-python-pattern-scans)
+
 ## Return distribution
 
 Call the read-only `return_distribution_as_of` tool with `history_csv`, inclusive UTC `known_through` and `width_basis_points` from 1 to 10,000. The optional `limit` defaults to 200 and accepts up to 1,000 bins. Reuse the same inputs and `next_offset` to continue.

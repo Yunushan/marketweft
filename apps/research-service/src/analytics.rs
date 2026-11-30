@@ -1,41 +1,43 @@
 use crate::{
     proto::{
-        AmericanOptionQuery, AmericanOptionResponse, AppliedDividend, Close, DividendLedgerEvent,
-        DividendLedgerMovement, DividendLedgerPage, DividendLedgerQuery, EquityConcentrationPage,
-        EquityConcentrationQuery, EquityConcentrationRow, EquityTargetDriftPage,
-        EquityTargetDriftQuery, EquityTargetDriftRow, EquityTargetEvidence, FormulaPage,
-        FormulaQuery, FormulaRow, ListingDownsideRiskPage, ListingDownsideRiskQuery,
-        ListingDownsideRiskRow, MacroCalendarPage, MacroCalendarQuery, MacroCalendarRow,
-        MarketBreadthSeriesPage, MarketBreadthSeriesPoint, MarketBreadthSeriesQuery,
-        MonthlyReturnsClose, MonthlyReturnsPage, MonthlyReturnsQuery, MonthlyReturnsRow,
-        OptionModel, OptionPage, OptionQuery, OptionRow, OptionUnderlying,
-        PortfolioAllocationListing, PortfolioAllocationQuery, PortfolioAllocationResponse,
-        PortfolioAllocationSample, PortfolioFxPage, PortfolioFxQuery, PortfolioFxRate,
-        PortfolioFxRow, PortfolioScenarioCoverage, PortfolioScenarioPath,
-        PortfolioScenarioPercentiles, PortfolioScenariosPage, PortfolioScenariosQuery,
-        RankComparisonLeg, RankComparisonPage, RankComparisonQuery, RankComparisonRow,
-        RecordedMarkoutLevel, RecordedMarkoutQuote, RecordedNotionalBar, RecordedNotionalBarsPage,
-        RecordedNotionalBarsQuery, RecordedPriceProfilePage, RecordedPriceProfileQuery,
-        RecordedProfileArea, RecordedProfileLevel, RecordedTradeMarkoutRow,
-        RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery, RecordedTradePrint,
-        RecordedTradePrintsPage, RecordedTradePrintsQuery, ReturnDistributionBin,
-        ReturnDistributionPage, ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery,
-        ScreenRow, SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
+        AmericanOptionQuery, AmericanOptionResponse, AppliedDividend, CandlePatternMatch,
+        CandlePatternPage, CandlePatternQuery, Close, DividendLedgerEvent, DividendLedgerMovement,
+        DividendLedgerPage, DividendLedgerQuery, EquityConcentrationPage, EquityConcentrationQuery,
+        EquityConcentrationRow, EquityTargetDriftPage, EquityTargetDriftQuery,
+        EquityTargetDriftRow, EquityTargetEvidence, FormulaPage, FormulaQuery, FormulaRow,
+        ListingDownsideRiskPage, ListingDownsideRiskQuery, ListingDownsideRiskRow,
+        MacroCalendarPage, MacroCalendarQuery, MacroCalendarRow, MarketBreadthSeriesPage,
+        MarketBreadthSeriesPoint, MarketBreadthSeriesQuery, MonthlyReturnsClose,
+        MonthlyReturnsPage, MonthlyReturnsQuery, MonthlyReturnsRow, OptionModel, OptionPage,
+        OptionQuery, OptionRow, OptionUnderlying, PortfolioAllocationListing,
+        PortfolioAllocationQuery, PortfolioAllocationResponse, PortfolioAllocationSample,
+        PortfolioFxPage, PortfolioFxQuery, PortfolioFxRate, PortfolioFxRow,
+        PortfolioScenarioCoverage, PortfolioScenarioPath, PortfolioScenarioPercentiles,
+        PortfolioScenariosPage, PortfolioScenariosQuery, RankComparisonLeg, RankComparisonPage,
+        RankComparisonQuery, RankComparisonRow, RecordedMarkoutLevel, RecordedMarkoutQuote,
+        RecordedNotionalBar, RecordedNotionalBarsPage, RecordedNotionalBarsQuery,
+        RecordedPriceProfilePage, RecordedPriceProfileQuery, RecordedProfileArea,
+        RecordedProfileLevel, RecordedTradeMarkoutRow, RecordedTradeMarkoutsPage,
+        RecordedTradeMarkoutsQuery, RecordedTradePrint, RecordedTradePrintsPage,
+        RecordedTradePrintsQuery, ReturnDistributionBin, ReturnDistributionPage,
+        ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
+        SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
     },
     ApiError,
 };
 use axum::http::StatusCode;
 use marketweft_core::{
-    monthly_returns, observed_return_distribution, parse_csv, parse_dividend_positions,
-    parse_dividends, parse_exact_utc, parse_replay_dividends, parse_sessions, parse_universe,
-    session_relative_volume, AmericanValuationRequest, BestQuote, CashOptionError, DepthStatus,
-    DepthTape, DividendKind, EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition,
-    FormulaLibrary, FxAmount, FxBook, Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth,
-    MonthWindow, MonthlyClose, OptionAnalytics, OptionBook, OptionSide, PortfolioBook,
-    PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook, PriceObservation, ProfileArea,
-    ReportKind, ScenarioAllocation, ScenarioConfig, ScreenComparisonLeg, ScreenCutoff,
-    StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction,
-    FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS, MAX_MONTHLY_RETURN_YEARS,
+    monthly_returns, observed_candle_patterns, observed_return_distribution, parse_csv,
+    parse_dividend_positions, parse_dividends, parse_exact_utc, parse_replay_dividends,
+    parse_sessions, parse_universe, session_relative_volume, AmericanValuationRequest, BestQuote,
+    CashOptionError, DepthStatus, DepthTape, DividendKind, EquityTargetBook, ExerciseStyle,
+    Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount, FxBook, Instrument,
+    ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose, OptionAnalytics,
+    OptionBook, OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery,
+    PriceBook, PriceObservation, ProfileArea, ReportKind, ScenarioAllocation, ScenarioConfig,
+    ScreenComparisonLeg, ScreenCutoff, StampedDepthLevel, ThreeQuantiles,
+    TradeClassificationConfig, TradeTape, UniverseAction, FORMULA_VERSION, MAX_AMERICAN_STEPS,
+    MAX_BARS, MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -50,6 +52,7 @@ pub(crate) enum ResearchPage {
     Formula(FormulaPage),
     MonthlyReturns(MonthlyReturnsPage),
     ReturnDistribution(ReturnDistributionPage),
+    CandlePatterns(CandlePatternPage),
     MacroCalendar(MacroCalendarPage),
     Screen(ScreenPage),
     MarketBreadthSeries(MarketBreadthSeriesPage),
@@ -161,6 +164,62 @@ pub(crate) fn formula(
     evaluate_formula(request(bytes)?, &mut |page| {
         emit(ResearchPage::Formula(page))
     })
+}
+
+pub(crate) fn candle_patterns(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_candle_patterns(request(bytes)?, &mut |page| {
+        emit(ResearchPage::CandlePatterns(page))
+    })
+}
+
+pub(crate) fn evaluate_candle_patterns(
+    query: CandlePatternQuery,
+    emit: &mut dyn FnMut(CandlePatternPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, MAX_CANDLE_PATTERN_HITS as u64)?;
+    let known = parse_exact_utc(&query.known_at).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.",
+        )
+    })?;
+    let hits = observed_candle_patterns(
+        &query.calendar_csv,
+        &query.history_csv,
+        &query.selection,
+        query.interval_seconds,
+        known,
+    )
+    .map_err(analytical_error)?;
+    pages(
+        offset,
+        limit,
+        hits.len(),
+        emit,
+        |offset, range, next_offset| CandlePatternPage {
+            selection: query.selection.clone(),
+            interval_seconds: query.interval_seconds,
+            known_at: query.known_at.clone(),
+            total_hits: hits.len() as u32,
+            offset,
+            next_offset,
+            hits: hits[range]
+                .iter()
+                .map(|hit| CandlePatternMatch {
+                    kind: hit.kind.to_string(),
+                    bar_index: hit.bar_index as u32,
+                    context_start_index: hit.context_start_index as u32,
+                    opened_at: hit.opened_at,
+                    context_start_at: hit.context_start_at,
+                    observed_at: hit.observed_at,
+                })
+                .collect(),
+        },
+    );
+    Ok(())
 }
 
 pub(crate) fn return_distribution(

@@ -53,6 +53,7 @@ _BREADTH_SERIES_PROTOCOL = "marketweft-breadth-series"
 _MONTHLY_PROTOCOL = "marketweft-monthly-returns"
 _RETURN_DISTRIBUTION_PROTOCOL = "marketweft-return-distribution"
 _CANDLE_PATTERN_PROTOCOL = "marketweft-candle-patterns"
+_MAX_CANDLE_PATTERN_HITS = 300_000
 _CANDLE_CONTEXT = {
     "classic": {
         "doji": 0,
@@ -1476,7 +1477,7 @@ def _epoch_second(instant: datetime) -> int:
 def _candle_patterns(output: bytes, selection: str, interval: int, known: int) -> CandlePatternScan:
     count, lines = _response(output, _CANDLE_PATTERN_PROTOCOL)
     size = _whole(count)
-    if not 0 <= size <= 300_000 or len(lines) != size + 1:
+    if not 0 <= size <= _MAX_CANDLE_PATTERN_HITS or len(lines) != size + 1:
         raise ResearchError("Invalid candle pattern match count.")
     if lines[0].split("\t") != ["Q", selection, str(interval), str(known)]:
         raise ResearchError("Candle pattern settings differ from the request.")

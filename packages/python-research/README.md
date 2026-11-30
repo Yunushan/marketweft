@@ -247,6 +247,8 @@ The MCP server offers the same records as read-only pages with exact decimal str
 
 Use `ResearchEngine.replay_candle_patterns(calendar_csv, history_csv, interval_seconds=..., known_at=..., selection=...)` to scan completed candles. Choose classic, range or long-shadow patterns. Each hit keeps its original input indexes, the first context opening time and the observed close. [Native command and Python example](../../docs/candlestick-patterns.md#native-and-python-pattern-scans).
 
+The read-only MCP tool `scan_candle_patterns` pages the same completed-candle results and preserves the original match and context evidence. [Tool contract](../../docs/local-mcp-research.md#candlestick-scans)
+
 ## Return distribution
 
 Call `ResearchEngine.return_distribution(history_csv, known_through=..., width_basis_points=100)` with the source OHLCV and an inclusive UTC cutoff. The result echoes the cutoff and width, includes exact signed bounds and timestamps for each occupied bin, and counts eligible, unavailable and unchanged pairs. [Native command and Python example](../../docs/chart-workspace.md#native-and-python-return-distribution).

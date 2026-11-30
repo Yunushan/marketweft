@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.339.0 · Candlestick scan transports
+
+- Linux x64 Rust integration tests verify formula scope, an exact shortened close, empty results and matching REST, WebSocket and gRPC pages across resume and rewind.
+- The installed Python wheel and the official MCP client verify the search schema, exact source indexes, the 40-second candle and a resumed page at the inclusive cutoff.
+
 ## 0.338.0 · Native and Python candle scans
 
 - The native protocol and executable verify all three pattern sets, exact context indexes, original opening times and the shortened 14:03:40 UTC close.

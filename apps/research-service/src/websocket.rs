@@ -26,6 +26,21 @@ pub(crate) async fn formula(
     upgrade(state, &headers, ws, Scope::Formula, analytics::formula).await
 }
 
+pub(crate) async fn candle_patterns(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Formula,
+        analytics::candle_patterns,
+    )
+    .await
+}
+
 pub(crate) async fn return_distribution(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,

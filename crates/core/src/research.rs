@@ -23,11 +23,11 @@ use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES}
 use crate::tick_bars::write_price_profile;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::{
-    observed_return_distribution, parse_csv, parse_dividends, parse_sessions, parse_universe,
-    replay_candle_patterns, replay_candle_range_patterns, replay_long_shadow_patterns,
-    AggressorSide, AmericanValuation, AmericanValuationRequest, FinancialBook, Formula, Instrument,
-    ListingRiskQuery, OptionBook, PriceBook, ScreenComparisonRow, ScreenCutoff,
-    TradeClassificationConfig, TradeTape, FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_INPUT_BYTES,
+    observed_candle_patterns, observed_return_distribution, parse_csv, parse_dividends,
+    parse_universe, AggressorSide, AmericanValuation, AmericanValuationRequest, FinancialBook,
+    Formula, Instrument, ListingRiskQuery, OptionBook, PriceBook, ScreenComparisonRow,
+    ScreenCutoff, TradeClassificationConfig, TradeTape, FORMULA_VERSION, MAX_AMERICAN_STEPS,
+    MAX_INPUT_BYTES,
 };
 use std::fmt::Write;
 
@@ -683,25 +683,21 @@ pub fn candle_pattern_request(bytes: &[u8]) -> Result<String, String> {
     let (calendar, history) = payload
         .split_at_checked(length)
         .ok_or("Invalid session calendar byte length.")?;
-    let calendar = parse_sessions(calendar)?;
-    let bars = parse_csv(history)?;
-    let hits = match *selection {
-        "classic" => replay_candle_patterns(&calendar, interval, &bars, known),
-        "range" => replay_candle_range_patterns(&calendar, interval, &bars, known),
-        "long-shadow" => replay_long_shadow_patterns(&calendar, interval, &bars, known),
-        _ => return Err("Choose classic, range or long-shadow patterns.".into()),
-    }?;
+    let hits = observed_candle_patterns(calendar, history, selection, interval, known)?;
     let mut result = format!(
         "marketweft-candle-patterns\t{PROTOCOL_VERSION}\t{}\nQ\t{selection}\t{interval}\t{known}\n",
         hits.len(),
     );
     for hit in hits {
-        let (name, prior) = hit.kind.wire();
-        let start = hit.bar_index - prior;
         writeln!(
             result,
-            "C\t{name}\t{}\t{start}\t{}\t{}\t{}",
-            hit.bar_index, bars[hit.bar_index].time, bars[start].time, hit.observed_at
+            "C\t{}\t{}\t{}\t{}\t{}\t{}",
+            hit.kind,
+            hit.bar_index,
+            hit.context_start_index,
+            hit.opened_at,
+            hit.context_start_at,
+            hit.observed_at,
         )
         .unwrap();
     }

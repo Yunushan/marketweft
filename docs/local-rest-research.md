@@ -36,6 +36,14 @@ The response carries exact integer values as decimal strings. Alongside each scr
 
 The service accepts at most 16 MiB per JSON body and reads each body within five seconds. The server returns 401 for missing or invalid tokens, 403 for a different scope or origin, and 422 for inputs rejected by the research engine.
 
+## Candlestick scans
+
+Send `POST /v1/candle-patterns` with a formula bearer credential. Supply `calendar_csv`, `history_csv`, `interval_seconds` and an inclusive UTC `known_at` cutoff. Choose `classic`, `range` or `long-shadow` in `selection`. The limits are 100,000 bars, 8 MiB of OHLCV and 1 MiB of calendar data. A page defaults to offset zero and 200 hits, with a maximum of 1,000 hits per page.
+
+Each page echoes the family, interval and cutoff and reports `total_hits` before pagination. Each hit carries its pattern name, original zero-based match and context indexes, the two opening times and the observed close. Timestamps use Unix seconds. An empty cutoff yields an empty page. The last page has no continuation.
+
+Connect to `/v1/candle-patterns/stream` and send the same query to stream the pages. Resume with the original inputs and the `next_offset` from the previous page. Use the unary gRPC method `marketweft.research.v1.Research/ScanCandlePatterns` for the same typed page. [Protobuf schema](../apps/research-service/proto/research.proto) · [Read-only MCP](local-mcp-research.md#candlestick-scans)
+
 ## Return distribution
 
 Send `POST /v1/return-distribution` with a formula bearer credential. Supply source OHLCV in `history_csv`, an exact inclusive UTC `known_through` and `width_basis_points` from 1 to 10,000. The CSV accepts up to 100,000 observations or 8 MiB. Pages default to an `offset` of zero and a `limit` of 200, with a maximum of 1,000 bins per page.
@@ -214,6 +222,7 @@ Use a Protobuf client over HTTP/2 at the printed service address. The default lo
 | `EvaluateFormula` | `MARKETWEFT_FORMULA_TOKEN` |
 | `GetMonthlyReturns` | `MARKETWEFT_FORMULA_TOKEN` |
 | `GetReturnDistribution` | `MARKETWEFT_FORMULA_TOKEN` |
+| `ScanCandlePatterns` | `MARKETWEFT_FORMULA_TOKEN` |
 | `GetMacroCalendar` | `MARKETWEFT_FORMULA_TOKEN` |
 | `ScreenUniverse` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetMarketBreadthSeries` | `MARKETWEFT_SCREEN_TOKEN` |

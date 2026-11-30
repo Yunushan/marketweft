@@ -7,6 +7,7 @@ service Research {
   rpc EvaluateFormula(FormulaQuery) returns (FormulaPage);
   rpc GetMonthlyReturns(MonthlyReturnsQuery) returns (MonthlyReturnsPage);
   rpc GetReturnDistribution(ReturnDistributionQuery) returns (ReturnDistributionPage);
+  rpc ScanCandlePatterns(CandlePatternQuery) returns (CandlePatternPage);
   rpc GetMacroCalendar(MacroCalendarQuery) returns (MacroCalendarPage);
   rpc ScreenUniverse(ScreenQuery) returns (ScreenPage);
   rpc GetMarketBreadthSeries(MarketBreadthSeriesQuery) returns (MarketBreadthSeriesPage);
@@ -25,6 +26,35 @@ service Research {
   rpc GetEquityTargetDrift(EquityTargetDriftQuery) returns (EquityTargetDriftPage);
   rpc SnapshotOptions(OptionQuery) returns (OptionPage);
   rpc ValueAmericanOption(AmericanOptionQuery) returns (AmericanOptionResponse);
+}
+
+message CandlePatternQuery {
+  string calendar_csv = 1;
+  string history_csv = 2;
+  string selection = 3;
+  uint32 interval_seconds = 4;
+  string known_at = 5;
+  optional uint64 offset = 6;
+  optional uint64 limit = 7;
+}
+
+message CandlePatternMatch {
+  string kind = 1;
+  uint32 bar_index = 2;
+  uint32 context_start_index = 3;
+  int64 opened_at = 4;
+  int64 context_start_at = 5;
+  int64 observed_at = 6;
+}
+
+message CandlePatternPage {
+  string selection = 1;
+  uint32 interval_seconds = 2;
+  string known_at = 3;
+  uint32 total_hits = 4;
+  uint32 offset = 5;
+  optional uint32 next_offset = 6;
+  repeated CandlePatternMatch hits = 7;
 }
 
 message ReturnDistributionQuery {

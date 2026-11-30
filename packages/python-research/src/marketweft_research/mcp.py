@@ -15,12 +15,12 @@ from . import (
 from . import (
     _MAX_CONCENTRATION_POSITIONS, _MAX_CSV, _MAX_EQUITY_TARGET_ROWS, _MAX_FINANCIAL_CSV, _MAX_FX_CURRENCIES, _MAX_MACRO_CSV, _MAX_MACRO_REPORTS,
     _MAX_MONTHLY_YEARS, _MAX_OPTION_CSV, _MAX_OPTION_DIVIDEND_CSV, _MAX_OPTION_ROWS, _MAX_PRICE_TICKS, _OPTION_STATUSES,
-    _PORTFOLIO_START, _WIDE,
+    _CANDLE_CONTEXT, _MAX_CANDLE_PATTERN_HITS, _MAX_SESSION_CALENDAR_BYTES, _PORTFOLIO_START, _WIDE,
 )
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.27.0"
+SERVER_VERSION = "0.28.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -34,6 +34,7 @@ OPTION_SNAPSHOT_TOOL_NAME = "option_snapshot_as_of"
 AMERICAN_OPTION_TOOL_NAME = "american_option_valuation_as_of"
 MONTHLY_RETURNS_TOOL_NAME = "monthly_returns_as_of"
 RETURN_DISTRIBUTION_TOOL_NAME = "return_distribution_as_of"
+CANDLE_PATTERN_TOOL_NAME = "scan_candle_patterns"
 MACRO_CALENDAR_TOOL_NAME = "macro_calendar_as_of"
 PORTFOLIO_SCENARIOS_TOOL_NAME = "portfolio_scenarios_as_of"
 PORTFOLIO_ALLOCATION_TOOL_NAME = "portfolio_allocation_as_of"
@@ -854,6 +855,35 @@ RECORDED_TRADE_PRINTS_TOOL = {
     "outputSchema": RECORDED_TRADE_PRINTS_OUTPUT,
 }
 
+_CANDLE_MATCH_COUNT = {"type": "integer", "minimum": 0, "maximum": _MAX_CANDLE_PATTERN_HITS}
+_CANDLE_BAR_INDEX = {"type": "integer", "minimum": 0, "maximum": 99_999}
+_CANDLE_SELECTION = {"type": "string", "enum": list(_CANDLE_CONTEXT)}
+_CANDLE_PARAMETERS = {
+    "selection": _CANDLE_SELECTION, "known_at": _UTC_SCHEMA,
+    "interval_seconds": {"type": "integer", "minimum": 1, "maximum": _U32_MAX},
+}
+CANDLE_PATTERN_INPUT = _object_schema({
+    "calendar_csv": {"type": "string", "minLength": 1, "maxLength": _MAX_SESSION_CALENDAR_BYTES},
+    "history_csv": _MONTHLY_INPUT["history_csv"], **_CANDLE_PARAMETERS,
+    "offset": _CANDLE_MATCH_COUNT, "limit": INPUT_SCHEMA["properties"]["limit"],
+}, optional=("offset", "limit"))
+CANDLE_PATTERN_OUTPUT = _object_schema({
+    **_CANDLE_PARAMETERS, "total_hits": _CANDLE_MATCH_COUNT, "offset": _CANDLE_MATCH_COUNT,
+    "next_offset": {**_CANDLE_MATCH_COUNT, "type": ["integer", "null"]},
+    "hits": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
+        "kind": {"type": "string", "enum": [kind for group in _CANDLE_CONTEXT.values() for kind in group]},
+        "bar_index": _CANDLE_BAR_INDEX, "context_start_index": _CANDLE_BAR_INDEX,
+        **dict.fromkeys(("opened_at", "context_start_at", "observed_at"), _TIME_SCHEMA),
+    })},
+})
+CANDLE_PATTERN_TOOL = {
+    "name": CANDLE_PATTERN_TOOL_NAME,
+    "description": "Scan completed candlesticks through a UTC cutoff and return exact source context indexes and observed closes.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": CANDLE_PATTERN_INPUT,
+    "outputSchema": CANDLE_PATTERN_OUTPUT,
+}
+
 _RETURN_WIDTH = {"type": "integer", "minimum": 1, "maximum": 10_000}
 _RETURN_BIN_COUNT = {"type": "integer", "minimum": 0, "maximum": 99_999}
 RETURN_DISTRIBUTION_INPUT = _object_schema({
@@ -1188,7 +1218,8 @@ class ResearchServer:
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
-                              BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL]}
+                              BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL,
+                              CANDLE_PATTERN_TOOL]}
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments")
@@ -1206,6 +1237,8 @@ class ResearchServer:
                 return self._option_snapshot(arguments)
             if name == AMERICAN_OPTION_TOOL_NAME:
                 return self._american_option(arguments)
+            if name == CANDLE_PATTERN_TOOL_NAME:
+                return self._candle_patterns(arguments)
             if name == RETURN_DISTRIBUTION_TOOL_NAME:
                 return self._return_distribution(arguments)
             if name == MONTHLY_RETURNS_TOOL_NAME:
@@ -1382,6 +1415,30 @@ class ResearchServer:
             "instrument": report.instrument, "known_at": known, "total_prints": len(report.prints),
             "offset": offset, "next_offset": end if end < len(report.prints) else None,
             "prints": [_fixed_fields(row, "sequence", "price_ticks", "size_ticks") for row in page],
+        })
+
+    def _candle_patterns(self, arguments) -> dict:
+        schema = CANDLE_PATTERN_INPUT
+        if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
+                or set(schema["required"]) - arguments.keys()):
+            raise RequestError(-32602, "Supply the documented candle pattern arguments.")
+        fields = {name: arguments[name] for name in ("calendar_csv", "history_csv", "known_at", "selection")}
+        if not all(isinstance(value, str) and value for value in fields.values()):
+            raise RequestError(-32602, "Supply the session calendar, history, UTC cutoff and pattern family as text.")
+        interval = _integer(arguments, "interval_seconds", 0, 1, _U32_MAX)
+        offset = _integer(arguments, "offset", 0, 0, _MAX_CANDLE_PATTERN_HITS)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.replay_candle_patterns(**fields, interval_seconds=interval)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        page = report.hits[offset:offset + limit]
+        end = offset + len(page)
+        return _structured({
+            "selection": report.selection, "interval_seconds": report.interval_seconds,
+            "known_at": fields["known_at"], "total_hits": len(report.hits),
+            "offset": offset, "next_offset": end if end < len(report.hits) else None,
+            "hits": [asdict(hit) for hit in page],
         })
 
     def _return_distribution(self, arguments) -> dict:

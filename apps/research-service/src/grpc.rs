@@ -3,18 +3,18 @@ use crate::{
     audit::{Outcome, Transport},
     proto::{
         research_server::{Research, ResearchServer},
-        AmericanOptionQuery, AmericanOptionResponse, DividendLedgerPage, DividendLedgerQuery,
-        EquityConcentrationPage, EquityConcentrationQuery, EquityTargetDriftPage,
-        EquityTargetDriftQuery, FormulaPage, FormulaQuery, ListingDownsideRiskPage,
-        ListingDownsideRiskQuery, MacroCalendarPage, MacroCalendarQuery, MarketBreadthSeriesPage,
-        MarketBreadthSeriesQuery, MonthlyReturnsPage, MonthlyReturnsQuery, OptionPage, OptionQuery,
-        PortfolioAllocationQuery, PortfolioAllocationResponse, PortfolioFxPage, PortfolioFxQuery,
-        PortfolioScenariosPage, PortfolioScenariosQuery, RankComparisonPage, RankComparisonQuery,
-        RecordedNotionalBarsPage, RecordedNotionalBarsQuery, RecordedPriceProfilePage,
-        RecordedPriceProfileQuery, RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery,
-        RecordedTradePrintsPage, RecordedTradePrintsQuery, ReturnDistributionPage,
-        ReturnDistributionQuery, ScreenPage, ScreenQuery, SessionRelativeVolumePage,
-        SessionRelativeVolumeQuery,
+        AmericanOptionQuery, AmericanOptionResponse, CandlePatternPage, CandlePatternQuery,
+        DividendLedgerPage, DividendLedgerQuery, EquityConcentrationPage, EquityConcentrationQuery,
+        EquityTargetDriftPage, EquityTargetDriftQuery, FormulaPage, FormulaQuery,
+        ListingDownsideRiskPage, ListingDownsideRiskQuery, MacroCalendarPage, MacroCalendarQuery,
+        MarketBreadthSeriesPage, MarketBreadthSeriesQuery, MonthlyReturnsPage, MonthlyReturnsQuery,
+        OptionPage, OptionQuery, PortfolioAllocationQuery, PortfolioAllocationResponse,
+        PortfolioFxPage, PortfolioFxQuery, PortfolioScenariosPage, PortfolioScenariosQuery,
+        RankComparisonPage, RankComparisonQuery, RecordedNotionalBarsPage,
+        RecordedNotionalBarsQuery, RecordedPriceProfilePage, RecordedPriceProfileQuery,
+        RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery, RecordedTradePrintsPage,
+        RecordedTradePrintsQuery, ReturnDistributionPage, ReturnDistributionQuery, ScreenPage,
+        ScreenQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -48,6 +48,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
         )
         .route_service(
             "/marketweft.research.v1.Research/GetReturnDistribution",
+            service.clone(),
+        )
+        .route_service(
+            "/marketweft.research.v1.Research/ScanCandlePatterns",
             service.clone(),
         )
         .route_service(
@@ -226,6 +230,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<FormulaQuery>,
     ) -> Result<GrpcResponse<FormulaPage>, Status> {
         unary(request, analytics::evaluate_formula).await
+    }
+
+    async fn scan_candle_patterns(
+        &self,
+        request: GrpcRequest<CandlePatternQuery>,
+    ) -> Result<GrpcResponse<CandlePatternPage>, Status> {
+        unary(request, analytics::evaluate_candle_patterns).await
     }
 
     async fn get_return_distribution(
