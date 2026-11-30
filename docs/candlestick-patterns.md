@@ -38,6 +38,19 @@ The match becomes observable when the second candle closes. **Classic patterns**
 
 Import `inside-outside.csv` with `candle-pattern-sessions.csv` at a 60-second interval. The first inside and outside bars become observable at 14:02 and 14:03 UTC on January 12, 2026. The high tie and missing interval add no match. The last inside bar becomes observable at the January 13 early close, 14:02:30 UTC. Rewind one event to omit that match from the scan. [Synthetic prices](../crates/core/tests/fixtures/synthetic-inside-outside.csv) · [Synthetic calendar](../crates/core/tests/fixtures/synthetic-candle-pattern-sessions.csv)
 
+## Long-shadow patterns
+
+Choose **Long-shadow patterns** in **Pattern set**. The scanner checks a nonzero real body with one shadow at least twice the body and the opposite shadow no more than one-quarter of the body. It requires the preceding three closes in the same session to move strictly in one direction. A missing interval, a session boundary or a tied close breaks the trend context. These rules report the shape at the observed close as a potential reversal setup. [Long-shadow definitions](https://chartschool.stockcharts.com/table-of-contents/chart-analysis/candlestick-charts/introduction-to-candlesticks#long-shadow-reversals)
+
+| Long shadow | Preceding closes fall | Preceding closes rise |
+| --- | --- | --- |
+| Lower | Hammer | Hanging Man |
+| Upper | Inverted Hammer | Shooting Star |
+
+Import `long-shadow-patterns.csv` and use `long-shadow-sessions.csv` with a 60-second interval. The first three sessions disclose the Hammer, Hanging Man and Inverted Hammer at 14:04 UTC. The June 12, 2025 Shooting Star appears exactly at the shortened 14:03:40 UTC close. Rewind before that close to recover the previous three matches.
+
+A saved alert retains the exact current candle and all three chronologically ordered prior trend candles in `data.trend`. Each carries its opening and observed-close UTC times and integer OHLCV ticks. Discovery, saving and export use the existing source permissions. The TypeScript SDK runs the same rules with `replayCandlePatterns(calendar, interval, bars, cutoff, "long-shadow")`.
+
 ## Morning and Evening Stars
 
 MarketWeft classifies three consecutive completed candles. The first real body must cover at least half its high–low range. The middle real body can be at most half the first body's width and must be separated from it by a strict price gap. The third real body must be wider than the middle, point in the opposite direction from the first, and close strictly past the first body's midpoint. A falling first candle with a gap below its body gives a Morning Star. A rising first candle with a gap above its body gives an Evening Star. A middle candle that meets the Doji rule selects the corresponding Doji Star. [Morning Star reference](https://ta-lib.org/functions/cdlmorningstar.html) · [Evening Star reference](https://ta-lib.org/functions/cdleveningstar.html)

@@ -122,6 +122,8 @@ With the same calendar and interval, import harami.csv for bullish and bearish
 Harami and Harami Cross matches, including the exact 14:02:30 UTC early close.
 Import candle-stars.csv with candle-star-sessions.csv to scan Morning and
 Evening Stars and Doji Stars at the close of the third candle.
+Import long-shadow-patterns.csv with long-shadow-sessions.csv, then select
+Long-shadow patterns. The Shooting Star appears at 14:03:40 UTC on June 12.
 Import inside-outside.csv with candle-pattern-sessions.csv and choose Inside
 and outside bars in the Candlestick patterns panel.
 To replay your own import, choose a matching UTC session calendar and bar
@@ -410,6 +412,8 @@ def main():
     files["forecast-errors.csv"] = (fixture / "synthetic-forecast-errors.csv").read_bytes()
     files["ulcer-index.csv"] = (fixture / "synthetic-ulcer-index.csv").read_bytes()
     files["return-distribution.csv"] = (fixture / "synthetic-return-distribution.csv").read_bytes()
+    files["long-shadow-patterns.csv"] = (fixture / "synthetic-long-shadow-patterns.csv").read_bytes()
+    files["long-shadow-sessions.csv"] = (fixture / "synthetic-long-shadow-sessions.csv").read_bytes()
     files["ichimoku-midpoints.csv"] = (fixture / "synthetic-ichimoku-midpoints.csv").read_bytes()
     files["ichimoku-lagging.csv"] = (fixture / "synthetic-ichimoku-lagging.csv").read_bytes()
     files["gap-and-body.csv"] = (fixture / "synthetic-gap-and-body.csv").read_bytes()

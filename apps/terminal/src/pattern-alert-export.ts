@@ -48,6 +48,7 @@ export async function patternAlertEvent(
       current: alert.current,
       ...(alert.previous ? { previous: alert.previous } : {}),
       ...(alert.first ? { first: alert.first } : {}),
+      ...(alert.trend ? { trend: alert.trend } : {}),
     },
   }, null, 2) + '\n'
 }

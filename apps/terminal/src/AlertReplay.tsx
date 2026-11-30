@@ -43,7 +43,11 @@ function PatternAlertRow({ row, download, exporting }: {
             <div><dt>Rule revision</dt><dd>{row.rule.revision}</dd></div>
             <div><dt>Replay context digest</dt><dd>{row.rule.contextDigest}</dd></div>
             <div><dt>Bar interval</dt><dd>{row.rule.interval} seconds</dd></div>
-            {([['First', row.first], ['Previous', row.previous], ['Current', row.current]] as const).map(([label, bar]) => bar && (
+            {([
+              ['First', row.first], ['Previous', row.previous],
+              ...(row.trend ?? []).map((bar, index) => ['Trend bar ' + (index + 1), bar] as const),
+              ['Current', row.current],
+            ] as const).map(([label, bar]) => bar && (
               <div key={bar.measuredAt}>
                 <dt>{label} OHLCV</dt>
                 <dd>{utc(bar.measuredAt)} · known {utc(bar.observedAt)}</dd>

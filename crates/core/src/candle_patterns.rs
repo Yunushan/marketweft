@@ -18,6 +18,10 @@ pub enum CandlePattern {
     EveningDojiStar = 12,
     InsideBar = 13,
     OutsideBar = 14,
+    Hammer = 15,
+    HangingMan = 16,
+    InvertedHammer = 17,
+    ShootingStar = 18,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -142,7 +146,13 @@ pub fn replay_candle_patterns(
     bars: &[Bar],
     known_at: i64,
 ) -> Result<Vec<CandlePatternHit>, String> {
-    replay_patterns(sessions, interval_seconds, bars, known_at, false)
+    replay_patterns(
+        sessions,
+        interval_seconds,
+        bars,
+        known_at,
+        PatternSet::Classic,
+    )
 }
 
 /// Detect strict range containment and expansion at each completed recorded bar.
@@ -152,7 +162,64 @@ pub fn replay_candle_range_patterns(
     bars: &[Bar],
     known_at: i64,
 ) -> Result<Vec<CandlePatternHit>, String> {
-    replay_patterns(sessions, interval_seconds, bars, known_at, true)
+    replay_patterns(
+        sessions,
+        interval_seconds,
+        bars,
+        known_at,
+        PatternSet::Range,
+    )
+}
+
+/// Detect long-shadow shapes with the preceding three consecutive closes as trend evidence.
+pub fn replay_long_shadow_patterns(
+    sessions: &[Session],
+    interval_seconds: u32,
+    bars: &[Bar],
+    known_at: i64,
+) -> Result<Vec<CandlePatternHit>, String> {
+    replay_patterns(
+        sessions,
+        interval_seconds,
+        bars,
+        known_at,
+        PatternSet::LongShadow,
+    )
+}
+
+enum PatternSet {
+    Classic,
+    Range,
+    LongShadow,
+}
+
+fn long_shadow_pattern(trend: [&Bar; 3], bar: &Bar) -> Option<CandlePattern> {
+    let [first, middle, last] = trend.map(|value| value.close);
+    let falling = first > middle && middle > last;
+    let rising = first < middle && middle < last;
+    let bottom = bar.open.min(bar.close);
+    let top = bar.open.max(bar.close);
+    let body = top - bottom;
+    if body == 0 || !(falling || rising) {
+        return None;
+    }
+    let lower = bottom - bar.low;
+    let upper = bar.high - top;
+    if lower >= 2 * body && 4 * upper <= body {
+        Some(if falling {
+            CandlePattern::Hammer
+        } else {
+            CandlePattern::HangingMan
+        })
+    } else if upper >= 2 * body && 4 * lower <= body {
+        Some(if falling {
+            CandlePattern::InvertedHammer
+        } else {
+            CandlePattern::ShootingStar
+        })
+    } else {
+        None
+    }
 }
 
 fn range_pattern(previous: &Bar, current: &Bar) -> Option<CandlePattern> {
@@ -170,11 +237,12 @@ fn replay_patterns(
     interval_seconds: u32,
     bars: &[Bar],
     known_at: i64,
-    ranges_only: bool,
+    selection: PatternSet,
 ) -> Result<Vec<CandlePatternHit>, String> {
     let times: Vec<_> = bars.iter().map(|bar| bar.time).collect();
     let events = replay(sessions, &times, interval_seconds)?;
     let mut hits = Vec::new();
+    let mut oldest = None;
     let mut earlier = None;
     let mut previous = None;
     for event in events
@@ -182,48 +250,46 @@ fn replay_patterns(
         .take_while(|event| event.observed_at <= known_at)
     {
         let Some(bar_index) = event.bar_index.filter(|_| event.kind == EventKind::Bar) else {
+            oldest = None;
             earlier = None;
             previous = None;
             continue;
         };
         let bar = &bars[bar_index];
         validate_ohlcv(bar, bar_index)?;
-        if ranges_only {
-            if let Some(kind) = previous.and_then(|prior| range_pattern(prior, bar)) {
-                hits.push(CandlePatternHit {
-                    kind,
-                    bar_index,
-                    observed_at: event.observed_at,
-                });
+        let patterns = match selection {
+            PatternSet::Classic => {
+                let doji = is_doji(bar);
+                [
+                    doji.then_some(CandlePattern::Doji),
+                    previous.and_then(|prior| pair_pattern(prior, bar, doji)),
+                    earlier
+                        .zip(previous)
+                        .and_then(|(first, middle)| star_pattern(first, middle, bar)),
+                ]
             }
-            previous = Some(bar);
-            continue;
-        }
-        let doji = is_doji(bar);
-        if doji {
-            hits.push(CandlePatternHit {
-                kind: CandlePattern::Doji,
-                bar_index,
-                observed_at: event.observed_at,
-            });
-        }
-        if let Some(kind) = previous.and_then(|prior| pair_pattern(prior, bar, doji)) {
-            hits.push(CandlePatternHit {
-                kind,
-                bar_index,
-                observed_at: event.observed_at,
-            });
-        }
-        if let Some(kind) = earlier
-            .zip(previous)
-            .and_then(|(first, middle)| star_pattern(first, middle, bar))
-        {
-            hits.push(CandlePatternHit {
-                kind,
-                bar_index,
-                observed_at: event.observed_at,
-            });
-        }
+            PatternSet::Range => [
+                previous.and_then(|prior| range_pattern(prior, bar)),
+                None,
+                None,
+            ],
+            PatternSet::LongShadow => [
+                oldest
+                    .zip(earlier)
+                    .zip(previous)
+                    .and_then(|((first, middle), last)| {
+                        long_shadow_pattern([first, middle, last], bar)
+                    }),
+                None,
+                None,
+            ],
+        };
+        hits.extend(patterns.into_iter().flatten().map(|kind| CandlePatternHit {
+            kind,
+            bar_index,
+            observed_at: event.observed_at,
+        }));
+        oldest = earlier;
         earlier = previous;
         previous = Some(bar);
     }

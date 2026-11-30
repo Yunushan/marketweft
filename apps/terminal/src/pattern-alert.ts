@@ -1,4 +1,4 @@
-import type { Bar, CandlePatternHit } from './market-core'
+import type { Bar, CandlePatternHit, CandlePatternSet } from './market-core'
 import type { PatternAlertSource } from './pattern-alert-export'
 import { sha256Text } from './sha256'
 
@@ -18,11 +18,24 @@ export const patternNames: Record<CandlePatternHit['kind'], string> = {
   'evening-doji-star': 'Evening Doji Star',
   'inside-bar': 'Inside Bar',
   'outside-bar': 'Outside Bar',
+  hammer: 'Hammer',
+  'hanging-man': 'Hanging Man',
+  'inverted-hammer': 'Inverted Hammer',
+  'shooting-star': 'Shooting Star',
 }
 
 const starPatterns = new Set<CandlePatternHit['kind']>([
   'morning-star', 'evening-star', 'morning-doji-star', 'evening-doji-star',
 ])
+
+const longShadowPatterns = new Set<CandlePatternHit['kind']>([
+  'hammer', 'hanging-man', 'inverted-hammer', 'shooting-star',
+])
+
+export function candlePatternSet(kind: CandlePatternHit['kind']): CandlePatternSet {
+  if (kind === 'inside-bar' || kind === 'outside-bar') return 'range'
+  return longShadowPatterns.has(kind) ? 'long-shadow' : 'classic'
+}
 
 type PatternBarEvidence = {
   measuredAt: number
@@ -43,6 +56,7 @@ export type PatternAlert = {
   current: PatternBarEvidence
   previous?: PatternBarEvidence
   first?: PatternBarEvidence
+  trend?: PatternBarEvidence[]
   source?: PatternAlertSource
 }
 
@@ -70,13 +84,17 @@ export async function patternAlerts(
     const bar = source[hit.barIndex]
     const current = candleEvidence(bar, hit.observedAt)
     const previous = source[hit.barIndex - 1]
+    const trend = longShadowPatterns.has(pattern) ?
+      source.slice(hit.barIndex - 3, hit.barIndex).map((evidence, index) =>
+        candleEvidence(evidence, source[hit.barIndex - 2 + index].time)) : undefined
     const id = 'CANDLE:' + rule.revision + ':' + contextDigest + ':' + pattern + ':' + bar.time
     return {
       id,
       type: 'candlestick',
       rule,
       current,
-      ...(pattern === 'doji' ? {} : { previous: candleEvidence(previous, bar.time) }),
+      ...(pattern === 'doji' || trend ? {} : { previous: candleEvidence(previous, bar.time) }),
+      ...(trend ? { trend } : {}),
       ...(starPatterns.has(pattern) ? { first: candleEvidence(source[hit.barIndex - 2], previous.time) } : {}),
       ...(provenance ? { source: provenance } : {}),
     }

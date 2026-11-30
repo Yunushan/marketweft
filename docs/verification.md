@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.337.0 · Long-shadow candlestick patterns
+
+- Rust, Wasm and TypeScript verify all four shapes, signed prices, exact shadow boundaries, tied and missing trend context, and the inclusive shortened session close.
+- Offline Chromium verifies pattern selection, rewind before the Shooting Star, and the persisted current OHLCV and three trend candles in the downloaded event.
+
 ## 0.336.0 · Return distribution transports
 
 - Linux x64 Rust integration tests verify formula scope, exact signed bounds above 64-bit range, empty prefixes and matching REST, WebSocket and gRPC pages. Resumed pages carry the same full coverage counts.

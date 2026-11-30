@@ -361,7 +361,10 @@ const candlePatternKinds = [
   'bullish-harami', 'bearish-harami', 'bullish-harami-cross', 'bearish-harami-cross',
   'morning-star', 'evening-star', 'morning-doji-star', 'evening-doji-star',
   'inside-bar', 'outside-bar',
+  'hammer', 'hanging-man', 'inverted-hammer', 'shooting-star',
 ] as const;
+export type CandlePatternSet = 'classic' | 'range' | 'long-shadow';
+
 export interface CandlePatternHit {
   kind: typeof candlePatternKinds[number];
   barIndex: number;
@@ -1606,7 +1609,7 @@ export interface MarketCore {
   bollingerMeasures(period: number, bars: readonly Bar[]): BollingerMeasures[];
   replay(calendar: string, intervalSeconds: number, bars: readonly Bar[]): ReplayEvent[];
   replayCandlePatterns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number,
-    selection?: 'classic' | 'range'): CandlePatternHit[];
+    selection?: CandlePatternSet): CandlePatternHit[];
   sessionRelativeVolume(calendar: string, intervalSeconds: number, bars: readonly Bar[],
     lookbackSessions: number, knownAt: number): SessionRelativeVolumePoint[];
   splitBook(instrument: string, csv: string): Split[];
@@ -1845,6 +1848,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_replay(calendarBytes: number, intervalSeconds: number): number;
   mw_replay_candle_patterns(calendarBytes: number, intervalSeconds: number): number;
   mw_replay_candle_range_patterns(calendarBytes: number, intervalSeconds: number): number;
+  mw_replay_long_shadow_patterns(calendarBytes: number, intervalSeconds: number): number;
   mw_session_relative_volume(calendarBytes: number, intervalSeconds: number, lookbackSessions: number): number;
   mw_split_book(): number;
   mw_split_revision_book(): number;
@@ -3777,7 +3781,13 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       }));
     },
     replayCandlePatterns(calendar, intervalSeconds, bars, knownAt, selection = 'classic') {
-      if (selection !== 'classic' && selection !== 'range') throw new Error('Choose classic or range patterns.');
+      let scan: (calendarBytes: number, seconds: number) => number;
+      switch (selection) {
+        case 'classic': scan = api.mw_replay_candle_patterns; break;
+        case 'range': scan = api.mw_replay_candle_range_patterns; break;
+        case 'long-shadow': scan = api.mw_replay_long_shadow_patterns; break;
+        default: throw new Error('Choose classic, range or long-shadow patterns.');
+      }
       const encoded = replayCalendar(calendar, intervalSeconds, bars.length);
       if (!Number.isSafeInteger(knownAt)) throw new Error('The observation cutoff must be integer UTC seconds.');
       const start = 8 + encoded.length;
@@ -3785,9 +3795,7 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       dest.setBigInt64(0, BigInt(knownAt), true);
       new Uint8Array(dest.buffer, dest.byteOffset + 8, encoded.length).set(encoded);
       for (const [index, bar] of bars.entries()) putBar(dest, start + index * 48, bar, 'Candle pattern replay');
-      const out = output(selection === 'range'
-        ? api.mw_replay_candle_range_patterns(encoded.length, intervalSeconds)
-        : api.mw_replay_candle_patterns(encoded.length, intervalSeconds));
+      const out = output(scan(encoded.length, intervalSeconds));
       if (out.byteLength % 16 !== 0) throw new Error('Invalid candle pattern response size.');
       return Array.from({ length: out.byteLength / 16 }, (_, index) => {
         const offset = index * 16;

@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { sourcePermissionRestriction } from './catalog-schema'
 import type { History, SourceRights } from './catalog-schema'
-import type { Bar, CandlePatternHit, MarketCore } from './market-core'
+import type { Bar, CandlePatternHit, CandlePatternSet, MarketCore } from './market-core'
 import { utc } from './workspace'
 import { saveAlerts } from './alert-inbox'
-import { patternAlerts, patternNames } from './pattern-alert'
+import { candlePatternSet, patternAlerts, patternNames } from './pattern-alert'
 import { patternAlertSource } from './pattern-alert-export'
 
 type Pattern = CandlePatternHit['kind']
-type PatternSet = 'classic' | 'range'
+const defaultPattern: Record<CandlePatternSet, Pattern> = { classic: 'doji', range: 'inside-bar', 'long-shadow': 'hammer' }
 type Delivery = { cursor: number; pattern: Pattern; message: string; failed?: boolean }
 
 export function CandlePatternReplay({
@@ -26,15 +26,14 @@ export function CandlePatternReplay({
   fixture: boolean
 }) {
   const [scan, setScan] = useState<{ cursor: number; hits: CandlePatternHit[]; error?: string } | null>(null)
-  const [patternSet, setPatternSet] = useState<PatternSet>('classic')
+  const [patternSet, setPatternSet] = useState<CandlePatternSet>('classic')
   const [pattern, setPattern] = useState<Pattern>('doji')
   const [saving, setSaving] = useState(false)
   const [delivery, setDelivery] = useState<Delivery | null>(null)
   const current = scan?.cursor === cursor ? scan : null
   const currentDelivery = delivery?.cursor === cursor && delivery.pattern === pattern ? delivery : null
   const hasMatches = current?.hits.some(hit => hit.kind === pattern) ?? false
-  const matchingKinds = (Object.keys(patternNames) as Pattern[]).filter(kind =>
-    (kind === 'inside-bar' || kind === 'outside-bar') === (patternSet === 'range'))
+  const matchingKinds = (Object.keys(patternNames) as Pattern[]).filter(kind => candlePatternSet(kind) === patternSet)
 
   function checkPermission(action: 'automatedUse' | 'storage') {
     const restriction = sourcePermissionRestriction(sourceHistory?.descriptor.sourceRights, action) ??
@@ -80,14 +79,15 @@ export function CandlePatternReplay({
       <summary>Candlestick patterns</summary>
       <label>Pattern set
         <select value={patternSet} disabled={saving} onChange={event => {
-          const next = event.target.value as PatternSet
+          const next = event.target.value as CandlePatternSet
           setPatternSet(next)
-          setPattern(next === 'range' ? 'inside-bar' : 'doji')
+          setPattern(defaultPattern[next])
           setScan(null)
           setDelivery(null)
         }}>
           <option value="classic">Classic patterns</option>
           <option value="range">Inside and outside bars</option>
+          <option value="long-shadow">Long-shadow patterns</option>
         </select>
       </label>
       <button type="button" className="outline" disabled={saving || bars.length === 0 || cutoff === undefined} onClick={run}>

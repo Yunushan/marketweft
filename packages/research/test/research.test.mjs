@@ -9,6 +9,25 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('long-shadow patterns keep the observed signed trend and shortened close cutoff', async () => {
+  const [source, calendar] = await Promise.all(['patterns', 'sessions'].map(kind =>
+    readFile(new URL('../../../crates/core/tests/fixtures/synthetic-long-shadow-' + kind + '.csv', import.meta.url), 'utf8')))
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const utc = at => Date.parse(at) / 1000
+  const scan = at => engine.replayCandlePatterns(calendar, 60, bars, utc(at), 'long-shadow')
+  const early = scan('2025-06-12T14:03:39Z')
+  assert.deepEqual(early.map(hit => [hit.kind, hit.barIndex]), [
+    ['hammer', 3], ['hanging-man', 7], ['inverted-hammer', 11],
+  ])
+  const close = '2025-06-12T14:03:40Z'
+  const late = scan(close)
+  assert.deepEqual(late.at(-1), { kind: 'shooting-star', barIndex: 15, observedAt: utc(close) })
+  assert.deepEqual(scan('2025-06-15T14:04:00Z'), late)
+  assert.deepEqual(scan('2025-06-12T14:03:39Z'), early)
+  assert.ok(engine.replayCandlePatterns(calendar, 60, bars, utc(close)).every(hit => hit.kind !== 'shooting-star'))
+})
+
 test('return distribution uses exact signed ratios and reconciles availability before and after rewind', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

@@ -127,6 +127,10 @@ Call `rollingCloseOrderStatistics(20, bars)` for the median and the current clos
 
 Call `dividendLedger(instrument, csv, shares)` for fixed whole-share entitlements, or `dividendPositionLedger(instrument, csv, positions)` for dated positions. Each event gives its observation time and signed currency movements as `bigint` millionths. Reports with `withholding_per_share` include net cash and withheld amounts. [Reported dividend withholding](../../docs/cash-dividends.md#reported-withholding)
 
+## Long-shadow candlestick patterns
+
+Pass `"long-shadow"` to `replayCandlePatterns(calendar, interval, bars, knownAt, selection)` to scan for Hammer, Hanging Man, Inverted Hammer and Shooting Star. The returned bar indexes are aligned with the input and carry the exact observed session close. [Rules and sample](../../docs/candlestick-patterns.md#long-shadow-patterns).
+
 ## Return distribution
 
 Use `observedReturnDistribution(widthBasisPoints, observations)` with 1 to 10,000 basis points and ascending UTC seconds. Pass bars directly or supply `{ time, close }` rows with `null` for unavailable closes. Each bin returns its exact lower and exclusive upper bound as `bigint` millionths of a percentage point, its count and its first and last contributing times. The report also counts eligible, unavailable and unchanged pairs. Slice the inputs at the observation cutoff to reproduce an earlier report. [Chart and example](../../docs/chart-workspace.md#return-distribution-chart).

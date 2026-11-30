@@ -5363,6 +5363,11 @@ pub extern "C" fn mw_replay_candle_range_patterns(calendar_bytes: usize, interva
     )
 }
 
+#[no_mangle]
+pub extern "C" fn mw_replay_long_shadow_patterns(calendar_bytes: usize, interval: u32) -> u32 {
+    replay_candle_pattern_rows(calendar_bytes, interval, crate::replay_long_shadow_patterns)
+}
+
 fn replay_candle_pattern_rows(
     calendar_bytes: usize,
     interval: u32,
