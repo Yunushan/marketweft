@@ -1,5 +1,5 @@
 import { validIndicatorPeriod } from './market-core'
-import type { AroonValue, Bar, BollingerMeasures, CloseForecastErrors, CloseOrderStatistics, CloseRegressionValues, CumulativeVolume, DigitalCloseFilters, FloorPivotLevels, LogVolatility, MarketCore, OhlcVolatility, PriceBand } from './market-core'
+import type { AroonValue, Bar, BollingerMeasures, CloseForecastErrors, CloseOrderStatistics, CloseRegressionDiagnostics, CloseRegressionValues, CumulativeVolume, DigitalCloseFilters, FloorPivotLevels, LogVolatility, MarketCore, OhlcVolatility, PriceBand } from './market-core'
 import type { ExportOverlay } from './chart-export'
 
 export const STUDIES = {
@@ -104,6 +104,10 @@ export const STUDIES = {
     minPeriod: 2, defaultPeriod: 14, color: '#efab82' },
   time_series_forecast: { name: 'Time Series Forecast', label: 'Time Series Forecast',
     minPeriod: 2, defaultPeriod: 14, color: '#8bbacf' },
+  regression_r_squared: { name: 'Regression R²', label: 'Regression R²',
+    minPeriod: 2, defaultPeriod: 14, color: '#b3c8ef' },
+  regression_residual_stddev: { name: 'Regression Residual Standard Deviation', label: 'Regression Residual Standard Deviation',
+    minPeriod: 3, defaultPeriod: 14, color: '#d5a5c8' },
   regression_residual: { name: 'Regression Residual', label: 'Regression Residual',
     minPeriod: 2, defaultPeriod: 14, color: '#9dc7eb' },
   forecast_error: { name: 'One-Step Forecast Error', label: 'One-Step Forecast Error',
@@ -295,6 +299,7 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
   const measuresByPeriod = new Map<number, BollingerMeasures[]>()
   const aroonByPeriod = new Map<number, (AroonValue | null)[]>()
   const regressionByPeriod = new Map<number, CloseRegressionValues[]>()
+  const diagnosticsByPeriod = new Map<number, CloseRegressionDiagnostics[]>()
   const forecastErrorsByPeriod = new Map<number, CloseForecastErrors[]>()
   const orderStatsByPeriod = new Map<number, CloseOrderStatistics[]>()
   const volatilityByPeriod = new Map<number, OhlcVolatility[]>()
@@ -619,6 +624,18 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
       }]
       return [{ kind, periods: [period], unit: 'price', zeroLine: true, lines: [
         { color: STUDIES[kind].color, series: values.map(point => point.slope) },
+      ] }]
+    }
+    if (kind === 'regression_r_squared' || kind === 'regression_residual_stddev') {
+      let values = diagnosticsByPeriod.get(period)
+      if (!values) {
+        values = core.rollingCloseRegressionDiagnostics(period, bars)
+        diagnosticsByPeriod.set(period, values)
+      }
+      const isRSquared = kind === 'regression_r_squared'
+      return [{ kind, periods: [period], unit: isRSquared ? undefined : 'price', zeroLine: true, lines: [
+        { color: STUDIES[kind].color, series: values.map(point =>
+          isRSquared ? point.rSquared : point.residualStandardDeviation) },
       ] }]
     }
     if (kind === 'regression_residual' || kind === 'forecast_error' || kind === 'forecast_mae') {

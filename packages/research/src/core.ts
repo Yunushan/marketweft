@@ -1568,6 +1568,12 @@ export type RiskRewardMeasurement = { riskTicks: bigint; rewardTicks: bigint; re
 export type RegressionChannel = { observations: number; startTicks: bigint; endTicks: bigint; residualTicks: bigint };
 export type QuadraticRegressionChannel = RegressionChannel & { fittedTicks: bigint[]; minimumTicks: bigint };
 export type CloseRegressionValues = { slope: bigint | null; forecast: bigint | null };
+export type CloseRegressionDiagnostics = {
+  /** Explained variance in millionths of a percentage point. */
+  rSquared: bigint | null;
+  /** Sample residual standard deviation in price ticks. */
+  residualStandardDeviation: bigint | null;
+};
 export type CloseForecastErrors = {
   fittedResidual: bigint | null;
   forecastError: bigint | null;
@@ -1659,6 +1665,7 @@ export interface MarketCore {
   theilSenRegression(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
   quadraticRegressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): QuadraticRegressionChannel | null;
   rollingCloseRegression(period: number, bars: readonly Bar[]): CloseRegressionValues[];
+  rollingCloseRegressionDiagnostics(period: number, bars: readonly Bar[]): CloseRegressionDiagnostics[];
   rollingCloseForecastErrors(period: number, bars: readonly Bar[]): CloseForecastErrors[];
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   observedDrawdown(bars: readonly Bar[]): (DrawdownPoint | null)[];
@@ -1922,6 +1929,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_theil_sen_regression(startAt: bigint, endAt: bigint): number;
   mw_quadratic_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_rolling_close_regression(period: number): number;
+  mw_rolling_close_regression_diagnostics(period: number): number;
   mw_rolling_close_forecast_errors(period: number): number;
   mw_least_squares_moving_average(period: number): number;
   mw_anchored_vwap(anchorAt: bigint): number;
@@ -3464,6 +3472,19 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       putIndicatorCloses(bars);
       return readIndicatorPairs(output(api.mw_rolling_close_regression(period)), bars.length,
         (slope, forecast) => ({ slope, forecast }));
+    },
+    rollingCloseRegressionDiagnostics(period, bars) {
+      validateIndicatorHistory(period, bars.length, 2);
+      putIndicatorCloses(bars);
+      const data = output(api.mw_rolling_close_regression_diagnostics(period));
+      if (data.byteLength !== bars.length * 16) throw new Error('Invalid regression diagnostics response size.');
+      return Array.from({ length: bars.length }, (_, index) => {
+        const offset = index * 16;
+        return {
+          rSquared: indicatorValue(data, offset),
+          residualStandardDeviation: indicatorValue(data, offset + 8),
+        };
+      });
     },
     rollingCloseForecastErrors(period, bars) {
       validateIndicatorHistory(period, bars.length, 2);

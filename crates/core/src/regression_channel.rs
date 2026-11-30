@@ -4,7 +4,7 @@ use crate::{
     history::{valid_second, validate_bar_time, validate_ohlcv},
     price_momentum::validate_closes,
     screen::rounded_div,
-    Bar, MAX_BARS,
+    Bar, MAX_BARS, MAX_TICKS, SCALE,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,6 +32,7 @@ struct CloseRegressionWindow {
     sum: i128,
     sum_z2: i128,
     sum_zy: i128,
+    sum_squared: i128,
 }
 
 impl CloseRegressionWindow {
@@ -126,6 +127,121 @@ pub fn rolling_close_forecast_errors(
     Ok(fitted.into_iter().map(Option::unwrap_or_default).collect())
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CloseRegressionDiagnostics {
+    /// Explained variance in millionths of a percentage point.
+    pub r_squared_percent_micros: Option<i64>,
+    /// Sample residual standard deviation in price ticks.
+    pub residual_standard_deviation_ticks: Option<i64>,
+}
+
+/// Measure the rolling close fit against the observed prices. Use observation
+/// order and a least-squares line with an intercept. Round each result once.
+pub fn rolling_close_regression_diagnostics(
+    period: usize,
+    closes: &[i64],
+) -> Result<Vec<CloseRegressionDiagnostics>, String> {
+    let windows = rolling_close_fits(period, closes, |_, window| {
+        let count = window.count as u128;
+        let centered_sum = window.sum.unsigned_abs();
+        let variance = WideUnsigned::product(count, window.sum_squared as u128)
+            .subtract(WideUnsigned::product(centered_sum, centered_sum));
+        let centered_covariance = window.sum_zy.unsigned_abs();
+
+        // Both sums of squares use the common denominator n * (n² − 1).
+        let total = variance.times(count * count - 1);
+        let explained = WideUnsigned::product(centered_covariance, 3 * centered_covariance);
+        let residual = total.subtract(explained);
+        let percent_scale = (100 * SCALE) as u64;
+        let r_squared_percent_micros = if total == WideUnsigned::ZERO {
+            None
+        } else if explained == WideUnsigned::ZERO {
+            Some(0)
+        } else if residual == WideUnsigned::ZERO {
+            Some(percent_scale as i64)
+        } else {
+            let scaled = explained.times(2 * u128::from(percent_scale));
+            Some(largest_within(percent_scale, |ticks| {
+                total.times(u128::from(2 * ticks - 1)) <= scaled
+            }) as i64)
+        };
+        let residual_standard_deviation_ticks = (count > 2).then(|| {
+            if residual == WideUnsigned::ZERO {
+                return 0;
+            }
+            let scaled = residual.times(4);
+            let divisor = count * (count * count - 1) * (count - 2);
+            largest_within(2 * MAX_TICKS as u64, |ticks| {
+                let threshold = u128::from(2 * ticks - 1);
+                WideUnsigned::product(threshold * threshold, divisor) <= scaled
+            }) as i64
+        });
+        CloseRegressionDiagnostics {
+            r_squared_percent_micros,
+            residual_standard_deviation_ticks,
+        }
+    })?;
+    Ok(windows.into_iter().map(Option::unwrap_or_default).collect())
+}
+
+// The input bounds keep the largest scaled comparison below 2^200. The
+// double-width product preserves exact half-tick thresholds when u128 is too small.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct WideUnsigned {
+    high: u128,
+    low: u128,
+}
+
+impl WideUnsigned {
+    const ZERO: Self = Self { high: 0, low: 0 };
+
+    fn product(left: u128, right: u128) -> Self {
+        let mask = u128::from(u64::MAX);
+        let left_low = left & mask;
+        let right_low = right & mask;
+        let bottom = left_low * right_low;
+        let cross_left = (left >> 64) * right_low;
+        let cross_right = left_low * (right >> 64);
+        let middle = (bottom >> 64) + (cross_left & mask) + (cross_right & mask);
+        Self {
+            high: (left >> 64) * (right >> 64)
+                + (cross_left >> 64)
+                + (cross_right >> 64)
+                + (middle >> 64),
+            low: (middle << 64) | (bottom & mask),
+        }
+    }
+
+    fn subtract(self, other: Self) -> Self {
+        let (low, borrow) = self.low.overflowing_sub(other.low);
+        Self {
+            high: self.high - other.high - u128::from(borrow),
+            low,
+        }
+    }
+
+    fn times(self, factor: u128) -> Self {
+        let product = Self::product(self.low, factor);
+        Self {
+            high: self.high * factor + product.high,
+            low: product.low,
+        }
+    }
+}
+
+fn largest_within(bound: u64, at_least: impl Fn(u64) -> bool) -> u64 {
+    let (mut lower, mut upper) = (0, bound);
+    while lower < upper {
+        let candidate = lower + (upper - lower).div_ceil(2);
+        if at_least(candidate) {
+            lower = candidate;
+        } else {
+            upper = candidate - 1;
+        }
+    }
+    lower
+}
+
 fn rolling_close_fits<T>(
     period: usize,
     closes: &[i64],
@@ -139,18 +255,22 @@ fn rolling_close_fits<T>(
     let sum_z2 = squared_centered_indexes(count);
     let mut sum = 0_i128;
     let mut weighted = 0_i128;
+    let mut sum_squared = 0_i128;
     Ok(closes
         .iter()
         .enumerate()
         .map(|(index, &close)| {
             if let Some(expired) = index.checked_sub(period) {
-                sum -= i128::from(closes[expired]);
+                let expired = i128::from(closes[expired]);
+                sum -= expired;
+                sum_squared -= expired * expired;
                 // Every remaining close moves one position toward index zero.
                 weighted -= sum;
             }
             let price = i128::from(close);
             weighted += index.min(period - 1) as i128 * price;
             sum += price;
+            sum_squared += price * price;
             (index + 1 >= period).then(|| {
                 calculate(
                     index,
@@ -159,6 +279,7 @@ fn rolling_close_fits<T>(
                         sum,
                         sum_z2,
                         sum_zy: 2 * weighted - (count - 1) * sum,
+                        sum_squared,
                     },
                 )
             })

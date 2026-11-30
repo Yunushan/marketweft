@@ -109,6 +109,9 @@ Import close-mad.csv and enable Close Median Absolute Deviation with period
 four. It reports 1.5 at 14:10 UTC and 3 at 14:11 UTC on June 3, 2025.
 Try Close Interquartile Range with period four on the same closes. The
 first complete window reports 27.75, and the final window reports 6.25.
+Import regression-diagnostics.csv and enable Regression R² and Regression
+Residual Standard Deviation with period three. At 14:07 UTC on June 5, 2025
+they report 99.324324 percent and 0.408248 price units.
 Import gap-and-body.csv and choose Gap and body contributions to compare the
 opening gap, signed candle body and exact prior-close evidence at each cutoff.
 Import rolling-regression.csv and enable Least Squares Moving Average with a
@@ -434,6 +437,7 @@ def main():
     files["theil-sen-regression.csv"] = (fixture / "synthetic-theil-sen-regression.csv").read_bytes()
     files["quadratic-regression.csv"] = (fixture / "synthetic-quadratic-regression.csv").read_bytes()
     files["parabolic-sar.csv"] = (fixture / "synthetic-parabolic-sar.csv").read_bytes()
+    files["regression-diagnostics.csv"] = (fixture / "synthetic-regression-diagnostics.csv").read_bytes()
     files["close-mad.csv"] = (fixture / "synthetic-close-mad.csv").read_bytes()
     files["true-range.csv"] = (fixture / "synthetic-true-range.csv").read_bytes()
     files["close-waterfall.csv"] = (fixture / "synthetic-close-waterfall.csv").read_bytes()

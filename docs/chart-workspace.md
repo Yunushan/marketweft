@@ -828,6 +828,14 @@ Both studies fit a least-squares line to the latest complete window of observed 
 
 Research CSV includes `linear_regression_slope_14` and `time_series_forecast_14` at the default periods. Workspace backup version 80 preserves each pane’s settings.
 
+### Regression R² and Residual Standard Deviation
+
+In **Indicators**, enable **Regression R²**, **Regression Residual Standard Deviation**, or both. Each study fits a line with an intercept to the visible closes in a trailing window. Closes use observation order, including when timestamps have gaps. Set each lookback independently per pane. Both default to 14 bars.
+
+R² measures the percentage of close variance explained by the line. It starts after two closes and remains unavailable when the window is flat. A nonflat window with a zero fitted slope reports 0%. Residual standard deviation measures the price-unit spread around the fitted line using the sum of squared residuals divided by the window length minus two. It starts after three closes and reports zero for an exact fit, including a flat window. Both values round once to six decimal places. [Linear fit statistics](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/summary.lm.html)
+
+Import the sample and use a three-bar lookback. On June 5, 2025 at 14:06:59 UTC the studies report 0% and 3.265986. At 14:07:00 UTC the next close changes them to 99.324324% and 0.408248. The final three closes fit exactly at 100% with zero residual deviation. Choose **Analysis** in the CSV export to save the exact values. [Synthetic diagnostic history](../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv)
+
 ### Regression residual and forecast errors
 
 Enable **Regression Residual**, **One-Step Forecast Error**, or **Mean Absolute Forecast Error** in **Indicators**. Each pane stores its own period for each study. The default is 14 and the allowed range is 2–100,000 observed closes.

@@ -126,10 +126,13 @@ const PARABOLIC_SAR_BACKUP_VERSION = 117
 const CLOSE_MAD_BACKUP_VERSION = 118
 const CLOSE_IQR_BACKUP_VERSION = 119
 const QUADRATIC_REGRESSION_BACKUP_VERSION = 120
+const REGRESSION_DIAGNOSTICS_BACKUP_VERSION = 121
 const SAMPLE_VERSION = 1
 
 function backupVersion({ preferences, series }: CatalogData) {
   const studies = Object.values(preferences.studies ?? {})
+  if (studies.some(pane => pane?.regression_r_squared || pane?.regression_residual_stddev))
+    return REGRESSION_DIAGNOSTICS_BACKUP_VERSION
   if (Object.values(preferences.annotations ?? {}).some(entries => entries.some(entry => entry.kind === 'quadratic-regression-channel')))
     return QUADRATIC_REGRESSION_BACKUP_VERSION
   if (studies.some(pane => pane?.close_iqr)) return CLOSE_IQR_BACKUP_VERSION
@@ -431,6 +434,7 @@ export async function verifyWorkspaceBackup(
     CLOSE_MAD_BACKUP_VERSION,
     CLOSE_IQR_BACKUP_VERSION,
     QUADRATIC_REGRESSION_BACKUP_VERSION,
+    REGRESSION_DIAGNOSTICS_BACKUP_VERSION,
     PRICE_VOLUME_SCATTER_BACKUP_VERSION,
     NORMALIZED_PRICE_AND_RANGE_BACKUP_VERSION,
     STOCHASTIC_RSI_AND_ULTIMATE_BACKUP_VERSION,

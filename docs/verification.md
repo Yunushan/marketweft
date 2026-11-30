@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.357.0 · Rolling regression diagnostics
+
+- Native Rust verifies exact R² and residual standard deviation across signed windows, including near-flat prices at the supported bound and a 100,000-close window with alternating price extremes. Existing regression channels and forecast errors pass the same suite.
+- Wasm, TypeScript and offline Chromium verify flat variance, a genuine zero slope, the exact UTC cutoff and a later perfect fit. Chromium verifies independent pane periods, byte-identical CSV rewind and workspace version 121 restoration.
+
 ## 0.356.0 · Read-only MCP sector heatmaps
 
 - Isolated installations of the Python wheel pass 93 tests on Python 3.10 and 3.12. The sector test covers full aggregates during paging, missing and late closes, reclassification, rewind, exact zero weight and a one-tick decline whose displayed return rounds to zero.

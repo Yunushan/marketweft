@@ -271,7 +271,8 @@ pub use range_position::williams_percent_r;
 pub use regression_channel::{
     least_squares_moving_average, quadratic_regression_channel, raff_regression_channel,
     regression_channel, rolling_close_forecast_errors, rolling_close_regression,
-    theil_sen_regression, CloseForecastErrors, CloseRegressionValues, QuadraticRegressionChannel,
+    rolling_close_regression_diagnostics, theil_sen_regression, CloseForecastErrors,
+    CloseRegressionDiagnostics, CloseRegressionValues, QuadraticRegressionChannel,
     RegressionChannel,
 };
 pub use renko::renko;

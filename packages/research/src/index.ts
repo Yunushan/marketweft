@@ -2,7 +2,7 @@ import { instantiateMarketCore } from './core.js'
 import type { Bar, EquityConcentration, EquityTargetDrift, FormulaFunction, FormulaResult, ListingDownsideRiskPoint, ListingRiskQuery, MarketCore, PortfolioAllocationQuery, PortfolioAllocationReport } from './core.js'
 
 export type {
-  AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, Bar, CandlePatternHit, CandlePatternSet, CandleRange, CloseForecastErrors, CloseOrderStatistics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
+  AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, Bar, CandlePatternHit, CandlePatternSet, CandleRange, CloseForecastErrors, CloseOrderStatistics, CloseRegressionDiagnostics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
   DigitalCloseFilters, DividendEvent, DividendMovement, GapAndBody,
   CrossSectionActions, CrossSectionConfig, CrossSectionDividendPosting, CrossSectionReport,
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,
@@ -104,6 +104,7 @@ export interface MarketResearch {
   roofingFilter: MarketCore['roofingFilter']
   candleRanges: MarketCore['candleRanges']
   gapAndBody: MarketCore['gapAndBody']
+  rollingCloseRegressionDiagnostics: MarketCore['rollingCloseRegressionDiagnostics']
   rollingCloseForecastErrors: MarketCore['rollingCloseForecastErrors']
   raffRegressionChannel: MarketCore['raffRegressionChannel']
   theilSenRegression: MarketCore['theilSenRegression']
@@ -204,6 +205,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     roofingFilter: core.roofingFilter,
     candleRanges: core.candleRanges,
     gapAndBody: core.gapAndBody,
+    rollingCloseRegressionDiagnostics: core.rollingCloseRegressionDiagnostics,
     rollingCloseForecastErrors: core.rollingCloseForecastErrors,
     raffRegressionChannel: core.raffRegressionChannel,
     theilSenRegression: core.theilSenRegression,

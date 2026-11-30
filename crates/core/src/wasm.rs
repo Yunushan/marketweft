@@ -5005,6 +5005,23 @@ pub extern "C" fn mw_rolling_close_forecast_errors(period: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_rolling_close_regression_diagnostics(period: usize) -> u32 {
+    process(|input| {
+        let rows = crate::rolling_close_regression_diagnostics(period, &indicator_closes(input)?)?;
+        let mut bytes = Vec::with_capacity(rows.len() * 16);
+        for row in rows {
+            for value in [
+                row.r_squared_percent_micros,
+                row.residual_standard_deviation_ticks,
+            ] {
+                bytes.extend_from_slice(&value.unwrap_or(i64::MIN).to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_regression_channel(start_at: i64, end_at: i64) -> u32 {
     process(|input| {
         crate::regression_channel(start_at, end_at, &decode_bars(input)?)
