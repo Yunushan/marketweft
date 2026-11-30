@@ -26,6 +26,7 @@ mod cumulative_volume;
 mod delisting;
 mod depth;
 mod digital_filters;
+mod direction_runs;
 mod directional;
 mod displaced_price_and_mass;
 mod dividend;
@@ -162,6 +163,7 @@ pub use depth::{
 pub use digital_filters::{
     digital_close_filters, fractal_adaptive_moving_average, roofing_filter, DigitalCloseFilters,
 };
+pub use direction_runs::rolling_close_direction_runs;
 pub use directional::{adx_rating, directional_movement, DirectionalMovement};
 pub use displaced_price_and_mass::{detrended_price_oscillator, mass_index};
 pub use dividend::{

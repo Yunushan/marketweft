@@ -109,6 +109,9 @@ Import close-mad.csv and enable Close Median Absolute Deviation with period
 four. It reports 1.5 at 14:10 UTC and 3 at 14:11 UTC on June 3, 2025.
 Try Close Interquartile Range with period four on the same closes. The
 first complete window reports 27.75, and the final window reports 6.25.
+Import close-direction-runs.csv and enable Close Direction Runs Z-score with
+period six. Compare 14:06 UTC with 14:07 UTC on June 9, 2025. The score moves
+from -1 to +1, then reaches zero at 14:09 UTC.
 Import regression-diagnostics.csv and enable Regression R² and Regression
 Residual Standard Deviation with period three. At 14:07 UTC on June 5, 2025
 they report 99.324324 percent and 0.408248 price units.
@@ -440,6 +443,7 @@ def main():
     files["theil-sen-regression.csv"] = (fixture / "synthetic-theil-sen-regression.csv").read_bytes()
     files["quadratic-regression.csv"] = (fixture / "synthetic-quadratic-regression.csv").read_bytes()
     files["parabolic-sar.csv"] = (fixture / "synthetic-parabolic-sar.csv").read_bytes()
+    files["close-direction-runs.csv"] = (fixture / "synthetic-close-direction-runs.csv").read_bytes()
     files["regression-diagnostics.csv"] = (fixture / "synthetic-regression-diagnostics.csv").read_bytes()
     files["close-mad.csv"] = (fixture / "synthetic-close-mad.csv").read_bytes()
     files["true-range.csv"] = (fixture / "synthetic-true-range.csv").read_bytes()

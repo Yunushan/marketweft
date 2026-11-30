@@ -640,6 +640,14 @@ A close-to-close return connects adjacent observed closes, including across a mi
 
 With a two-observation window, the bundled example ends at 2.612214%, 2.651254%, 2.60951% and 3.269979% respectively. The analysis columns are `parkinson_2`, `yang_zhang_2`, `realized_volatility_2` and `bipower_volatility_2`. Workspace backups that contain these studies use version 96. [Synthetic fixture](../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv)
 
+### Close Direction Runs Z-score
+
+Enable **Close Direction Runs Z-score** in **Indicators** and choose a lookback of at least four closes. The default is 20. The study compares consecutive observed closes inside the window and omits unchanged moves. Consecutive rises or falls form one run, including across unchanged observations. A session gap contributes only the movement between its adjacent observed closes.
+
+The study standardizes the observed run count against the conditional expectation and variance for the two direction counts. A negative value indicates fewer runs than expected and a positive value indicates more. It reports zero when the run count equals the expectation. It leaves the value unavailable during warm-up and when the conditional variance is zero. The descriptive Z-score rounds once to six decimal places and uses no continuity correction. [Two-category runs statistic](https://www.itl.nist.gov/div898/handbook/eda/section3/eda35d.htm)
+
+Import the signed sample and use a six-close lookback. At 14:06:59 UTC on June 9, 2025, the score is −1. The new close at 14:07 changes it to +1. The 14:09 close gives a genuine zero. Choose **Analysis** in the CSV export to compare the exact signed values and blank warm-up rows. [Synthetic direction runs](../crates/core/tests/fixtures/synthetic-close-direction-runs.csv)
+
 ### Close Interquartile Range
 
 Enable **Close Interquartile Range** in **Indicators** to measure the distance between the 25th and 75th percentiles of the latest observed closes. Each pane sets a period from 1 to 100,000 observations. The study uses type 7 interpolation between ranked closes, subtracts the exact quartiles, and rounds the spread to the nearest price millionth. [R’s interquartile range definition](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/IQR.html)

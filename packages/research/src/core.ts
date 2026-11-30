@@ -1633,6 +1633,7 @@ export interface MarketCore {
   bollingerBands(period: number, bars: readonly Bar[]): (BollingerBand | null)[];
   rollingCloseStandardDeviation(period: number, bars: readonly Bar[]): (bigint | null)[];
   rollingCloseOrderStatistics(period: number, bars: readonly Bar[]): CloseOrderStatistics[];
+  rollingCloseDirectionRuns(period: number, bars: readonly Bar[]): (bigint | null)[];
   rollingCloseInterquartileRange(period: number, bars: readonly Bar[]): (bigint | null)[];
   rollingCloseMedianAbsoluteDeviation(period: number, bars: readonly Bar[]): (bigint | null)[];
   ulcerIndex(period: number, bars: readonly Bar[]): Array<bigint | null>;
@@ -1887,6 +1888,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_bollinger_bands(period: number): number;
   mw_rolling_close_standard_deviation(period: number): number;
   mw_rolling_close_order_statistics(period: number): number;
+  mw_rolling_close_direction_runs(period: number): number;
   mw_rolling_close_interquartile_range(period: number): number;
   mw_rolling_close_median_absolute_deviation(period: number): number;
   mw_ulcer_index(period: number): number;
@@ -3277,6 +3279,11 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       putIndicatorCloses(bars);
       return readIndicatorPairs(output(api.mw_rolling_close_order_statistics(period)), bars.length,
         (median, percentileRank) => ({ median, percentileRank }));
+    },
+    rollingCloseDirectionRuns(period, bars) {
+      validateIndicatorHistory(period, bars.length, 4);
+      putIndicatorCloses(bars);
+      return readIndicatorTicks(output(api.mw_rolling_close_direction_runs(period)), bars.length);
     },
     rollingCloseInterquartileRange(period, bars) {
       validateIndicatorHistory(period, bars.length);

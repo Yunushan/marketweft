@@ -17,6 +17,8 @@ export const STUDIES = {
   bb: { name: 'Bollinger Bands', label: 'Bollinger Bands', minPeriod: 1, defaultPeriod: 20 },
   close_stddev: { name: 'Close Standard Deviation', label: 'Close Standard Deviation',
     minPeriod: 1, defaultPeriod: 20, color: '#acbdf0' },
+  close_direction_runs: { name: 'Close Direction Runs Z-score', label: 'Close Direction Runs Z-score',
+    minPeriod: 4, defaultPeriod: 20, color: '#9ac4d7' },
   close_iqr: { name: 'Close Interquartile Range', label: 'Close Interquartile Range',
     minPeriod: 1, defaultPeriod: 20, color: '#87bfdf' },
   close_mad: { name: 'Close Median Absolute Deviation', label: 'Close Median Absolute Deviation',
@@ -359,6 +361,9 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
     if (kind === 'bb') return [priceBands(kind, [period], core.bollingerBands(period, bars))]
     if (kind === 'close_stddev') return [{ kind, periods: [period], unit: 'price', zeroLine: true, lines: [
       { color: STUDIES[kind].color, series: core.rollingCloseStandardDeviation(period, bars) },
+    ] }]
+    if (kind === 'close_direction_runs') return [{ kind, periods: [period], unit: 'index', zeroLine: true, lines: [
+      { color: STUDIES[kind].color, series: core.rollingCloseDirectionRuns(period, bars) },
     ] }]
     if (kind === 'close_iqr') return [{ kind, periods: [period], unit: 'price', zeroLine: true, lines: [
       { color: STUDIES[kind].color, series: core.rollingCloseInterquartileRange(period, bars) },

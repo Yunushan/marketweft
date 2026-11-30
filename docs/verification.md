@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.359.0 · Close Direction Runs Z-score
+
+- Native Rust verifies exact signed values, unchanged moves, zero variance, genuine zero, the rolling window against standalone windows and 100,000 alternating closes.
+- Wasm, TypeScript and offline Chromium reproduce the exact 14:07 UTC cutoff and the earlier CSV. Chromium verifies independent pane periods and workspace version 122 restoration.
+
 ## 0.358.0 · Formula walk-forward training objectives
 
 - Native Rust verifies the original default, lowest maximum drawdown, deterministic strategy ID ties, untouched training evidence after a future bar changes, and a fresh test portfolio.

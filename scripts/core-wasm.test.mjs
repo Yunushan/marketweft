@@ -228,6 +228,17 @@ test('Theil–Sen regression keeps exact signed endpoints and median close resid
   assert.throws(() => core.theilSenRegression(tooLong[0].time, tooLong[512].time, tooLong), /512 observed closes/);
 });
 
+test('rolling close direction runs preserve signed scores, tied closes and exact prefixes', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-close-direction-runs.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const run = bars => core.rollingCloseDirectionRuns(6, bars);
+  const expected = [null, null, null, null, null, -1000000n, 1000000n, 1000000n, 0n,
+    -436436n, -436436n, -436436n, -1224745n, -707107n];
+  assert.deepEqual(run(bars), expected);
+  assert.deepEqual(run(bars.slice(0, 6)), expected.slice(0, 6));
+  assert.equal(core.rollingCloseDirectionRuns(7, bars).at(-1), -1224745n);
+});
+
 test('rolling regression diagnostics preserve exact cutoff, flat variance and zero residual', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

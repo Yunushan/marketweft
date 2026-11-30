@@ -318,6 +318,18 @@ test('formula walk-forward selects the training objective through the public SDK
   assert.throws(() => run({ objective: null }), /supported formula walk-forward objective/)
 })
 
+test('rolling close direction runs preserve signed scores, tied closes and exact prefixes', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-close-direction-runs.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const run = bars => engine.rollingCloseDirectionRuns(6, bars)
+  const expected = [null, null, null, null, null, -1000000n, 1000000n, 1000000n, 0n,
+    -436436n, -436436n, -436436n, -1224745n, -707107n]
+  assert.deepEqual(run(bars), expected)
+  assert.deepEqual(run(bars.slice(0, 6)), expected.slice(0, 6))
+  assert.equal(engine.rollingCloseDirectionRuns(7, bars).at(-1), -1224745n)
+})
+
 test('rolling regression diagnostics preserve exact cutoff, flat variance and zero residual', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

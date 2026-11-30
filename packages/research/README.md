@@ -78,6 +78,8 @@ Use `parabolicSar(bars)` to calculate one row per observed bar. Active `up` and 
 
 Use `rollingCloseMedianAbsoluteDeviation(period, bars)` for the unscaled median absolute deviation of each complete trailing close window. It returns exact `bigint` ticks and a `null` prefix during warm-up. [Close Median Absolute Deviation](../../docs/chart-workspace.md#close-median-absolute-deviation)
 
+Use `rollingCloseDirectionRuns(period, bars)` for a signed `bigint` Z-score in millionths, or `null` before a full window or when the conditional run-count variance is zero. [Close direction runs](../../docs/chart-workspace.md#close-direction-runs-z-score)
+
 Use `rollingCloseInterquartileRange(period, bars)` for the difference between the exact type 7 third and first quartiles in each complete trailing close window. It returns `bigint` price ticks and a `null` warm-up. [Close Interquartile Range](../../docs/chart-workspace.md#close-interquartile-range)
 
 Use `sectorHeatmap` or `compareSectorHeatmaps` for classification and weight evidence at known and effective cutoffs. Each snapshot and sector group exposes `breadth` with exact advance, decline, unchanged, missing and net advance counts. `netAdvances` is `null` if no member has both closes. [Sector breadth](../../docs/sector-heatmap.md#sector-breadth)
