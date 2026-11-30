@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.361.0 · Mann–Kendall Trend Z-score
+
+- Native Rust matches the rolling signed score and tied variance to direct pair enumeration across every window of the test history. It verifies an all-tied window, genuine zero, prefix equality and 100,000 observed closes.
+- Wasm, TypeScript and offline Chromium reproduce −0.522233, 0 and 1.566699 at the exact cutoffs. Chromium also verifies distinct pane periods, byte-identical CSV rewind and workspace version 124 restoration.
+
 ## 0.360.0 · Regression Mean Error Band
 
 - Native Rust verifies exact signed fits, variable half-widths, zero-width linear and constant fits, an absent final anchor and a 100,000-bar signed extreme window.

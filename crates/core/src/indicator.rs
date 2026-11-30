@@ -1,4 +1,4 @@
-use crate::{MAX_BARS, MAX_TICKS};
+use crate::{MAX_BARS, MAX_TICKS, SCALE};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Average {
@@ -9,6 +9,23 @@ pub enum Average {
 /// Round ties away from zero. i128 keeps the running sums and EMA weights exact.
 fn rounded_ratio(n: i128, d: i128) -> i128 {
     n.signum() * ((n.abs() + d / 2) / d)
+}
+
+/// Round a signed standardized statistic to millionths using exact squared
+/// half-tick comparisons. The caller bounds the products to u128.
+pub(crate) fn standardized_score(
+    difference: i128,
+    numerator_factor: u128,
+    denominator: u128,
+) -> Option<i64> {
+    if denominator == 0 {
+        return None;
+    }
+    let numerator = difference.unsigned_abs().pow(2) * numerator_factor * (SCALE as u128).pow(2);
+    let floor = (numerator / denominator).isqrt();
+    let midpoint = 2 * floor + 1;
+    let rounded = floor + u128::from(4 * numerator >= midpoint * midpoint * denominator);
+    Some(difference.signum() as i64 * rounded as i64)
 }
 
 pub(crate) fn advance_ema(previous: i128, current: i128, weight: i128) -> i128 {

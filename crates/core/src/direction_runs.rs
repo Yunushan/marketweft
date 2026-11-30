@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use crate::{price_momentum::validate_closes, SCALE};
+use crate::{indicator::standardized_score, price_momentum::validate_closes};
 
 /// Standardize the count of runs of consecutive rising or falling closes
 /// in each complete trailing window. Unchanged moves do not break a run.
@@ -53,9 +53,5 @@ fn z_score(runs: usize, rising: usize, count: usize) -> Option<i64> {
     // and scaled comparisons below 4.1e37, which fits u128.
     let centered = (runs as i128 - 1) * n - pairs;
     let denominator = (pairs * (pairs - n)) as u128;
-    let numerator = centered.unsigned_abs().pow(2) * (n - 1) as u128 * (SCALE as u128).pow(2);
-    let floor = (numerator / denominator).isqrt();
-    let midpoint = 2 * floor + 1;
-    let rounded = floor + u128::from(4 * numerator >= midpoint * midpoint * denominator);
-    Some(centered.signum() as i64 * rounded as i64)
+    standardized_score(centered, (n - 1) as u128, denominator)
 }

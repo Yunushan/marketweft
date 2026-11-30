@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Mann–Kendall Trend Z-score uses version 124. Each pane stores its own `mann_kendall_trend` setting with `enabled` and `period`.
+
 Regression Mean Error Band uses version 123. The annotation stores its two exact UTC anchor seconds in `lower` and `upper`. The selected source closes reproduce the fit and its variable half-widths.
 
 Close Direction Runs Z-score uses version 122. Each pane stores its own `close_direction_runs` setting with `enabled` and `period`.

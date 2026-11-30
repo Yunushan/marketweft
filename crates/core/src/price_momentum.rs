@@ -2,7 +2,7 @@ use crate::{
     close_distribution::quartile_numerator,
     donchian::RollingExtrema,
     history::{typical_sum, valid_second, validate_bar_time, validate_ohlcv},
-    indicator::exponential_tail,
+    indicator::{exponential_tail, standardized_score},
     moving_averages::weighted_tail,
     screen::rounded_div,
     Bar, MAX_BARS, MAX_TICKS, SCALE,
@@ -254,6 +254,58 @@ fn rolling_price_windows<T>(
             (index + 1 >= period).then(|| summarize(&window, &ordered, current_rank))
         })
         .collect()
+}
+
+/// Measure monotonic ordering in each trailing set of observed closes. Use
+/// the Mann–Kendall pair score, tie-adjusted variance and no continuity correction.
+/// Scores are signed millionths, with no value for zero variance.
+pub fn rolling_mann_kendall_trend(
+    period: usize,
+    closes: &[i64],
+) -> Result<Vec<Option<i64>>, String> {
+    validate_closes(period, closes)?;
+    if period < 3 {
+        return Err("Mann–Kendall Trend needs at least three closes per window.".into());
+    }
+    let prices: Vec<_> = closes.iter().map(|&close| i128::from(close)).collect();
+    let (ordered, ranks) = compressed_ranks(&prices);
+    let mut window = PriceWindow::new(ordered.len());
+    let mut counts = vec![0_i128; ordered.len()];
+    let count = period as i128;
+    let variance_without_ties = count * (count - 1) * (2 * count + 5);
+    let mut score = 0;
+    let mut tied_variance = 0;
+    let mut output = vec![None; closes.len()];
+
+    for (index, &rank) in ranks.iter().enumerate() {
+        if let Some(expired) = index.checked_sub(period) {
+            let previous_rank = ranks[expired];
+            let less = window.prefix(previous_rank).0;
+            let tied = counts[previous_rank];
+            // The outgoing close preceded every close still in the window.
+            score += 2 * less + tied - count;
+            tied_variance -= 6 * (tied - 1) * (tied + 1);
+            counts[previous_rank] -= 1;
+            window.update(previous_rank, prices[expired], -1);
+        }
+
+        let less = window.prefix(rank).0;
+        let tied = counts[rank];
+        let previous_count = index.min(period - 1) as i128;
+        score += 2 * less + tied - previous_count;
+        // Change t(t - 1)(2t + 5) only for the rank that gained a close.
+        tied_variance += 6 * tied * (tied + 2);
+        counts[rank] += 1;
+        window.update(rank, prices[index], 1);
+
+        if index + 1 >= period {
+            let variance = variance_without_ties - tied_variance;
+            // The largest pair score is below 5e9 and its scaled square
+            // fits u128. The variance denominator carries the factor of 18.
+            output[index] = standardized_score(score, 18, variance as u128);
+        }
+    }
+    Ok(output)
 }
 
 /// The percentage change from the signed close exactly one lookback ago.

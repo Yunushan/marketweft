@@ -118,6 +118,8 @@ they report 99.324324 percent and 0.408248 price units.
 The same file supplies two anchors for the Regression Mean Error Band.
 Use June 5 at 14:00 and 14:08 UTC to see the maximum standard error of
 1.487659 at the endpoints and a narrow center at 0.833999.
+Enable Mann–Kendall Trend Z-score with period three on the same closes.
+At 14:07 UTC on June 5 the score moves from zero to 1.566699.
 Import gap-and-body.csv and choose Gap and body contributions to compare the
 opening gap, signed candle body and exact prior-close evidence at each cutoff.
 Import rolling-regression.csv and enable Least Squares Moving Average with a

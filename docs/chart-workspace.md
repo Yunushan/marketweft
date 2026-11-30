@@ -648,6 +648,14 @@ A close-to-close return connects adjacent observed closes, including across a mi
 
 With a two-observation window, the bundled example ends at 2.612214%, 2.651254%, 2.60951% and 3.269979% respectively. The analysis columns are `parkinson_2`, `yang_zhang_2`, `realized_volatility_2` and `bipower_volatility_2`. Workspace backups that contain these studies use version 96. [Synthetic fixture](../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv)
 
+### Mann–Kendall Trend Z-score
+
+Enable **Mann–Kendall Trend Z-score** in **Indicators**. Set a lookback of at least three observed closes. The default is 20. The study compares every earlier close with every later close in the window. A later higher close contributes +1, a lower close contributes −1 and an equal close contributes zero. Using observed order keeps the pair count independent of missing calendar intervals.
+
+The study divides the signed pair score by its theoretical standard deviation, with a variance correction for groups of tied prices. It uses no continuity correction and rounds the descriptive Z-score once to six places. A fully tied window has zero variance and remains unavailable. Equal counts of rising and falling pairs give a genuine zero whenever the variance is positive. [Kendall trend and tied observations](https://water.usgs.gov/osw/wcp-water/detecting-trend.pdf)
+
+Import the signed diagnostic history and use a three-close lookback. At 14:05 UTC on June 5, 2025 the value is −0.522233. At 14:06:59 it is 0, and the observation at 14:07 changes it to 1.566699. The analysis CSV retains each value and the empty initial fields. Workspace version 124 preserves independent pane periods. [Synthetic history](../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv)
+
 ### Close Direction Runs Z-score
 
 Enable **Close Direction Runs Z-score** in **Indicators** and choose a lookback of at least four closes. The default is 20. The study compares consecutive observed closes inside the window and omits unchanged moves. Consecutive rises or falls form one run, including across unchanged observations. A session gap contributes only the movement between its adjacent observed closes.

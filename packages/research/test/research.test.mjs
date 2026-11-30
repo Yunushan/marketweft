@@ -332,6 +332,17 @@ test('mean error band uses exact variable widths and both source anchors', async
   assert.deepEqual(run(5, bars.slice(0, 6)), run(5))
 })
 
+test('Mann–Kendall trend preserves tied variance, signed scores and exact observed prefixes', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const run = bars => engine.rollingMannKendallTrend(3, bars)
+  const expected = [null, null, null, 1224745n, -522233n, 0n, 1566699n, 1566699n]
+  assert.deepEqual(run(bars), expected)
+  assert.deepEqual(run(bars.slice(0, 6)), expected.slice(0, 6))
+  assert.equal(engine.rollingMannKendallTrend(4, bars).at(-1), 2038099n)
+})
+
 test('rolling close direction runs preserve signed scores, tied closes and exact prefixes', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-close-direction-runs.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)
