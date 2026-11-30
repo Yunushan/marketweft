@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.335.0 · Native and Python Return distribution
+
+- The native protocol and executable emit the exact bin and query rows for the inclusive early cutoff, later observations and rewind. They also verify an empty prefix and reject invalid dates and protocol versions.
+- The installed Python wheel passes 81 tests. It verifies early, late, empty and rewound reports, signed boundaries beyond 64-bit range and rejection of inconsistent native totals and evidence.
+
 ## 0.334.0 · Return distribution chart
 
 - Rust, Wasm and TypeScript verify signed boundaries, a small loss below zero, an extreme return beyond signed 64-bit range, genuine unchanged closes and exact cutoff rewind.

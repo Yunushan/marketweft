@@ -27,7 +27,7 @@ __all__ = [
     "RecordedMarkoutLevel", "RecordedMarkoutQuote", "RecordedPriceProfile",
     "RecordedProfileArea", "RecordedProfileLevel", "RecordedTradeMarkout",
     "RecordedTradeMarkoutsSnapshot", "RecordedTradePrint", "RecordedTradePrintsSnapshot",
-    "ResearchEngine", "ResearchError", "ScalarPluginPoint",
+    "ResearchEngine", "ResearchError", "ReturnDistribution", "ReturnDistributionBin", "ScalarPluginPoint",
     "MarketBreadth", "MarketBreadthPoint", "MarketBreadthSeries",
     "ScreenPrice", "ScreenReport", "ScreenResult", "ScreenRow",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
@@ -50,6 +50,7 @@ _SCREEN_PROTOCOL = "marketweft-screen"
 _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _BREADTH_SERIES_PROTOCOL = "marketweft-breadth-series"
 _MONTHLY_PROTOCOL = "marketweft-monthly-returns"
+_RETURN_DISTRIBUTION_PROTOCOL = "marketweft-return-distribution"
 _MACRO_PROTOCOL = "marketweft-macro-calendar"
 _NOTIONAL_BARS_PROTOCOL = "marketweft-notional-bars"
 _TRADE_PRINTS_PROTOCOL = "marketweft-recorded-trade-prints"
@@ -121,6 +122,25 @@ class ScalarPluginPoint:
     time: int
     close: int
     value: int
+
+
+@dataclass(frozen=True)
+class ReturnDistributionBin:
+    lower: int
+    upper: int
+    count: int
+    first_at: int
+    last_at: int
+
+
+@dataclass(frozen=True)
+class ReturnDistribution:
+    known_through: int
+    width_basis_points: int
+    pairs: int
+    unavailable: int
+    unchanged: int
+    bins: tuple[ReturnDistributionBin, ...]
 
 
 @dataclass(frozen=True)
@@ -1423,6 +1443,42 @@ def _epoch_second(instant: datetime) -> int:
             + instant.hour * 3600 + instant.minute * 60 + instant.second)
 
 
+def _return_distribution(output: bytes, through: int, width_basis_points: int) -> ReturnDistribution:
+    count, lines = _response(output, _RETURN_DISTRIBUTION_PROTOCOL)
+    size = _whole(count)
+    if not 0 <= size < 100_000 or len(lines) != size + 2:
+        raise ResearchError("Invalid return distribution bin count.")
+    if lines[0].split("\t") != ["Q", str(through), str(width_basis_points)]:
+        raise ResearchError("Return distribution settings differ from the request.")
+    summary = lines[1].split("\t")
+    if len(summary) != 4 or summary[0] != "H":
+        raise ResearchError("Invalid return distribution summary.")
+    pairs, unavailable, unchanged = map(_whole, summary[1:])
+    if not 0 <= size <= pairs or not 0 <= unchanged <= pairs or not 0 <= unavailable < 100_000 - pairs:
+        raise ResearchError("Invalid return distribution coverage.")
+    width = width_basis_points * 10_000
+    minimum = -100_000_000 // width * width
+    maximum = (_MAX_PRICE_TICKS - 1) * 100_000_000
+    bins = []
+    unchanged_capacity = 0
+    for line in lines[2:]:
+        fields = line.split("\t")
+        if len(fields) != 6 or fields[0] != "B":
+            raise ResearchError("Invalid return distribution bin.")
+        lower, upper = map(_i128, fields[1:3])
+        count, first, last = map(_whole, fields[3:])
+        if (not minimum <= lower <= maximum or lower % width or upper - lower != width
+                or (bins and bins[-1].upper > lower) or not 1 <= count <= pairs
+                or not _MIN_UTC_SECOND <= first <= last <= through or (first == last) != (count == 1)):
+            raise ResearchError("Invalid return distribution bin evidence.")
+        bins.append(ReturnDistributionBin(lower, upper, count, first, last))
+        if lower == 0:
+            unchanged_capacity = count
+    if sum(bin.count for bin in bins) != pairs or unchanged > unchanged_capacity:
+        raise ResearchError("Return distribution bins do not reconcile.")
+    return ReturnDistribution(through, width_basis_points, pairs, unavailable, unchanged, tuple(bins))
+
+
 def _monthly_close(at: str, ticks: str, start: int, end: int, through: int) -> MonthlyClose | None:
     if not at and not ticks:
         return None
@@ -1951,6 +2007,25 @@ class ResearchEngine:
                 raise ResearchError("Scalar plugin series rows must be ordered within the requested UTC range.")
             points.append(point)
         return tuple(points)
+
+    def return_distribution(
+        self, csv: str, *, known_through: str, width_basis_points: int = 100,
+    ) -> ReturnDistribution:
+        """Return exact adjacent-close return bins through an inclusive UTC cutoff."""
+        if type(width_basis_points) is not int or not 1 <= width_basis_points <= 10_000:
+            raise ValueError("Use a return bin width of 1–10,000 basis points.")
+        if not isinstance(known_through, str) or not _UTC.fullmatch(known_through):
+            raise ValueError("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")
+        try:
+            through = _epoch_second(datetime.fromisoformat(known_through[:-1]))
+        except ValueError as exc:
+            raise ValueError("Use a valid UTC observation cutoff.") from exc
+        history = csv.encode("utf-8")
+        if len(history) > _MAX_CSV:
+            raise ValueError("CSV exceeds 8 MiB.")
+        header = f"{_RETURN_DISTRIBUTION_PROTOCOL}\t1\t{known_through}\t{width_basis_points}\n".encode("ascii")
+        output = self._invoke(header + history, "return-distribution")
+        return _return_distribution(output, through, width_basis_points)
 
     def monthly_returns(
         self, csv: str, *, first_year: int, last_year: int, observed_through: str,

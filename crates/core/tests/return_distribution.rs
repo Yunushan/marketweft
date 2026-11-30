@@ -72,3 +72,57 @@ fn small_negative_and_wide_ratio_never_round_into_other_bins() {
         (99_999, 99_999, 99_999)
     );
 }
+
+#[test]
+fn native_protocol_keeps_exact_cutoff_evidence_and_the_executable_matches() {
+    use marketweft_core::research::return_distribution_request;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let request = |at: &str, width: u32| {
+        format!("marketweft-return-distribution\t1\t{at}\t{width}\n{SAMPLE}")
+    };
+    let early = request("2025-06-05T14:04:00Z", 100);
+    let expected = concat!(
+        "marketweft-return-distribution\t1\t3\nQ\t1749132240\t100\nH\t4\t0\t1\n",
+        "B\t-1000000\t0\t1\t1749132060\t1749132060\n",
+        "B\t0\t1000000\t1\t1749132120\t1749132120\n",
+        "B\t1000000\t2000000\t2\t1749132180\t1749132240\n",
+    );
+    assert_eq!(
+        return_distribution_request(early.as_bytes()).unwrap(),
+        expected
+    );
+    let empty = request("1970-01-01T00:00:00Z", 100);
+    assert_eq!(
+        return_distribution_request(empty.as_bytes()).unwrap(),
+        "marketweft-return-distribution\t1\t0\nQ\t0\t100\nH\t0\t0\t0\n"
+    );
+    let late = request("2025-06-05T14:12:00Z", 100);
+    assert!(return_distribution_request(late.as_bytes())
+        .unwrap()
+        .contains("\nH\t8\t2\t1\n"));
+    assert_eq!(
+        return_distribution_request(early.as_bytes()).unwrap(),
+        expected
+    );
+    assert!(return_distribution_request(early.replace("\t1\t", "\t2\t").as_bytes()).is_err());
+    assert!(return_distribution_request(request("2025-02-29T14:04:00Z", 100).as_bytes()).is_err());
+    assert!(return_distribution_request(request("2025-06-05T14:04:00Z", 0).as_bytes()).is_err());
+
+    let mut process = Command::new(env!("CARGO_BIN_EXE_marketweft-research"))
+        .arg("return-distribution")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    process
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(early.as_bytes())
+        .unwrap();
+    let result = process.wait_with_output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(result.stdout, expected.as_bytes());
+}

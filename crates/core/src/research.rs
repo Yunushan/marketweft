@@ -23,10 +23,10 @@ use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES}
 use crate::tick_bars::write_price_profile;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::{
-    parse_csv, parse_dividends, parse_universe, AggressorSide, AmericanValuation,
-    AmericanValuationRequest, FinancialBook, Formula, Instrument, ListingRiskQuery, OptionBook,
-    PriceBook, ScreenComparisonRow, ScreenCutoff, TradeClassificationConfig, TradeTape,
-    FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_INPUT_BYTES,
+    observed_return_distribution, parse_csv, parse_dividends, parse_universe, AggressorSide,
+    AmericanValuation, AmericanValuationRequest, FinancialBook, Formula, Instrument,
+    ListingRiskQuery, OptionBook, PriceBook, ScreenComparisonRow, ScreenCutoff,
+    TradeClassificationConfig, TradeTape, FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_INPUT_BYTES,
 };
 use std::fmt::Write;
 
@@ -43,6 +43,7 @@ pub const MAX_SCALAR_PLUGIN_REQUEST_BYTES: usize = crate::MAX_SCALAR_PLUGIN_BYTE
 pub const MAX_SCALAR_PLUGIN_SERIES_REQUEST_BYTES: usize =
     MAX_SCALAR_PLUGIN_REQUEST_BYTES + MAX_INPUT_BYTES;
 pub const MAX_MONTHLY_RETURNS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
+pub const MAX_RETURN_DISTRIBUTION_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
 pub const MAX_MACRO_CALENDAR_REQUEST_BYTES: usize = MAX_MACRO_CSV_BYTES + 128;
 pub const MAX_NOTIONAL_BARS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 160;
 pub const MAX_TRADE_PRINTS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
@@ -653,6 +654,46 @@ pub fn macro_calendar_request(bytes: &[u8]) -> Result<String, String> {
     Ok(format!(
         "marketweft-macro-calendar\t{PROTOCOL_VERSION}\t{count}\n{rows}"
     ))
+}
+
+/// Group observed adjacent close returns through an inclusive UTC cutoff.
+pub fn return_distribution_request(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > MAX_RETURN_DISTRIBUTION_REQUEST_BYTES {
+        return Err("Return distribution request exceeds its byte limit.".into());
+    }
+    let request =
+        std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 return distribution request.")?;
+    let (header, csv) = request
+        .split_once('\n')
+        .ok_or("Missing return distribution request header.")?;
+    let fields: Vec<_> = header.splitn(5, '\t').collect();
+    let ["marketweft-return-distribution", "1", known, width] = fields.as_slice() else {
+        return Err("Invalid return distribution request or protocol version.".into());
+    };
+    let known = exact_utc(known).ok_or("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")?;
+    let width = width
+        .parse::<u32>()
+        .map_err(|_| "Use a whole bin width in basis points.")?;
+    let bars = parse_csv(csv)?;
+    let closes: Vec<_> = bars
+        .iter()
+        .take_while(|bar| bar.time <= known)
+        .map(|bar| (bar.time, Some(bar.close)))
+        .collect();
+    let report = observed_return_distribution(width, &closes)?;
+    let mut result = format!(
+        "marketweft-return-distribution\t{PROTOCOL_VERSION}\t{}\nQ\t{known}\t{width}\nH\t{}\t{}\t{}\n",
+        report.bins.len(), report.pairs, report.unavailable, report.unchanged,
+    );
+    for bin in report.bins {
+        writeln!(
+            result,
+            "B\t{}\t{}\t{}\t{}\t{}",
+            bin.lower, bin.upper, bin.count, bin.first_at, bin.last_at
+        )
+        .unwrap();
+    }
+    Ok(result)
 }
 
 /// Return every requested UTC month and its supporting closes from the supplied history.

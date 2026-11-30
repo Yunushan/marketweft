@@ -152,6 +152,32 @@ With the bundled example, both a 1% gain and a larger gain below 2% fall in the 
 
 **Download return distribution** writes every occupied bin, its exact bounds and count, the first and last contributing UTC times, the coverage counts and the applied settings. CSV export follows the source's redistribution permission. The separate **Export CSV** menu retains the bar export. Workspace backup version 108 retains each pane's chart selection. Bin width and knowledge cutoff belong to the current chart session. [Synthetic return fixture](../crates/core/tests/fixtures/synthetic-return-distribution.csv)
 
+### Native and Python Return distribution
+
+Build the process with `cargo build --locked --release -p marketweft-core --bin marketweft-research`. The `return-distribution` command reads the tab-separated request identifier `marketweft-return-distribution`, version `1`, inclusive UTC cutoff and width in basis points. Append a newline followed by the source OHLCV CSV.
+
+```sh
+{
+  printf '%s\t%s\t%s\t%s\n' marketweft-return-distribution 1 2025-06-05T14:04:00Z 100
+  cat crates/core/tests/fixtures/synthetic-return-distribution.csv
+} | target/release/marketweft-research return-distribution
+```
+
+The native response header reports the protocol version and number of occupied bins. The `Q` row gives the Unix cutoff second and width. The `H` row gives eligible, unavailable and unchanged counts. Each `B` row gives inclusive lower and exclusive upper bin bounds in millionths of a percentage point, the count and the first and last contributing return times in Unix seconds. Bounds remain signed decimal integers even when they exceed 64-bit range.
+
+With an initialized Python `ResearchEngine` and the same `history_csv` source, request the same cutoff.
+
+```python
+result = engine.return_distribution(
+    history_csv, known_through="2025-06-05T14:04:00Z", width_basis_points=100,
+)
+assert result.pairs == 4
+assert result.bins[-1].lower == 1_000_000
+assert result.bins[-1].count == 2
+```
+
+The Python result retains all exact fields as integers. The command and SDK use source observation times. To use complete rolled bars, supply their close timestamps as the observation times. A request before the first observation returns an empty distribution.
+
 ### Close distribution chart
 
 Choose **Close distribution** in either chart pane. MarketWeft divides the observed closes into groups of five from the beginning of the selected timeframe. The box spans the first and third quartiles, the center line marks the median, and the whiskers show the minimum and maximum. Each box appears at the last observation in its group. An incomplete aggregation bucket or an unobserved timestamp contributes no close. A trailing group appears once it has all five observations.
