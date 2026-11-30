@@ -63,6 +63,9 @@ Choose Normal Q–Q with the same file. The lowest of eight returns is
 -3.921569 percent at a standard normal quantile of -1.385198.
 Choose Cumulative return distribution to see 1 of 8 returns at or below
 -3.921569 percent and all eight at or below 2.040816 percent.
+Choose Return lag scatter with lag 1. The later cutoff contains six
+paired returns and three unavailable windows. The -3.921569 percent
+return ending at 14:09 UTC precedes 2.040816 percent at 14:10 UTC.
 Import ulcer-index.csv and enable Ulcer Index with a three-bar period.
 The first result is 13.2093 percent and the recovered close window returns zero.
 Import rolling-log-volatility.csv and enable Parkinson, Yang–Zhang, Realized

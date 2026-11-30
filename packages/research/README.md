@@ -135,6 +135,10 @@ Pass `"long-shadow"` to `replayCandlePatterns(calendar, interval, bars, knownAt,
 
 Call `engine.observedReturnEcdf(observations)` with ascending UTC close observations. The shared engine returns the eligible, unavailable and unchanged pair counts and the ordered steps. Each step carries the exact change and prior close as bigint ticks, the rounded return in millionths of a percentage point, the number of ties and cumulative count and the first and last ending UTC seconds. Slice the observations at the inclusive UTC cutoff to reproduce an earlier curve. [Chart and sample](../../docs/chart-workspace.md#cumulative-return-distribution-chart)
 
+## Return lag scatter
+
+Use `engine.observedReturnLag(lag, observations)` with a whole lag from 1 to 32 and ascending UTC close observations. The result counts unavailable windows and returns the paired earlier and later returns in ending UTC order. Each value has a signed bigint percentage in millionths of a percentage point and both exact source timestamps and close prices. Use an inclusive input prefix to reproduce the earlier chart. [Chart and sample](../../docs/chart-workspace.md#return-lag-scatter-chart)
+
 ## Normal Q–Q
 
 Pass ascending UTC close observations to `engine.observedNormalQq(observations)`. Use the inclusive historical prefix for the cutoff you want. The result contains `unavailable` and `unchanged` counts and the full set of points. Each point carries the signed quantile in millionths of a standard deviation, the return as a bigint in millionths of a percentage point, and both exact close prices and times. [Normal Q–Q chart](../../docs/chart-workspace.md#normal-qq-chart)

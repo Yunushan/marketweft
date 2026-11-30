@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.343.0 · Return lag scatter
+
+- Native Rust verifies exact earlier and later source pairs, alternate lags, unavailable windows, wide signed returns, the history bound and genuine zero.
+- Wasm, TypeScript and Chromium verify matching pairs and rewind. Chromium checks plot coordinates, fixed rollup gaps, the exact CSV, backup restore and export permissions.
+
 ## 0.342.0 · Cumulative return distribution
 
 - Native Rust verifies exact ratio ties across different prior prices, near-zero returns with equal displayed values, signed wide values, the 99,999-pair limit and cutoff rewind.

@@ -1428,6 +1428,24 @@ export interface NormalQq {
   points: NormalQqPoint[];
 }
 
+export interface LagReturn {
+  percent: bigint;
+  priorAt: number;
+  priorClose: bigint;
+  at: number;
+  close: bigint;
+}
+
+export interface ReturnLagPoint {
+  earlier: LagReturn;
+  later: LagReturn;
+}
+
+export interface ReturnLag {
+  unavailable: number;
+  points: ReturnLagPoint[];
+}
+
 export interface ReturnEcdfStep {
   change: bigint;
   priorClose: bigint;
@@ -1588,6 +1606,7 @@ export interface MarketCore {
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   observedDrawdown(bars: readonly Bar[]): (DrawdownPoint | null)[];
   observedTimeUnderwater(bars: readonly Bar[]): TimeUnderwaterPoint[];
+  observedReturnLag(lag: number, observations: readonly ReturnDistributionObservation[]): ReturnLag;
   observedReturnEcdf(observations: readonly ReturnDistributionObservation[]): ReturnEcdf;
   observedNormalQq(observations: readonly ReturnDistributionObservation[]): NormalQq;
   observedReturnDistribution(widthBasisPoints: number, observations: readonly ReturnDistributionObservation[]): ReturnDistribution;
@@ -1827,6 +1846,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_monthly_returns(firstYear: number, lastYear: number, knownThrough: bigint): number;
   mw_observed_normal_qq(): number;
   mw_observed_return_ecdf(): number;
+  mw_observed_return_lag(lag: number): number;
   mw_observed_return_distribution(widthBasisPoints: number): number;
   mw_observed_close_distributions(size: number): number;
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
@@ -3385,6 +3405,32 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
           prior: readClose(start + 4), current: readClose(start + 20),
           percent: percent === WIDE_MISSING ? null : percent };
       });
+    },
+    observedReturnLag(lag, observations) {
+      if (!Number.isInteger(lag) || lag < 1 || lag > 32) {
+        throw new Error('Choose a lag from 1 to 32 returns.');
+      }
+      if (observations.length > 100000) throw new Error('Use at most 100,000 closes.');
+      putReturnObservations(observations, 'Return lag plots');
+      const result = output(api.mw_observed_return_lag(lag));
+      const headerSize = 4;
+      const returnSize = 48;
+      const pointSize = 2 * returnSize;
+      if (result.byteLength < headerSize || (result.byteLength - headerSize) % pointSize !== 0) {
+        throw new Error('Invalid return lag result.');
+      }
+      const decode = (offset: number): LagReturn => ({
+        percent: signed128(result, offset),
+        priorAt: Number(result.getBigInt64(offset + 16, true)),
+        priorClose: result.getBigInt64(offset + 24, true),
+        at: Number(result.getBigInt64(offset + 32, true)),
+        close: result.getBigInt64(offset + 40, true),
+      });
+      const points = Array.from({ length: (result.byteLength - headerSize) / pointSize }, (_, index) => {
+        const offset = headerSize + index * pointSize;
+        return { earlier: decode(offset), later: decode(offset + returnSize) };
+      });
+      return { unavailable: result.getUint32(0, true), points };
     },
     observedReturnEcdf(observations) {
       if (observations.length > 100000) throw new Error('Use at most 100,000 closes.');

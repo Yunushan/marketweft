@@ -96,7 +96,7 @@ pub(crate) fn rank_observed_returns(
     Ok((pairs, coverage))
 }
 
-fn visit_observed_returns(
+pub(crate) fn visit_observed_returns(
     closes: &[(i64, Option<i64>)],
     mut visit: impl FnMut(ObservedReturn),
 ) -> Result<ReturnCoverage, String> {

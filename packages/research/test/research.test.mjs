@@ -65,6 +65,25 @@ test('the public SDK reproduces cumulative return steps and exact ties', async (
   assert.deepEqual(tied.steps.map(step => [step.count, step.cumulative, step.percent]), [[2, 2, 10000000n]])
 })
 
+test('the public SDK reproduces lag pairs and unavailable windows', async () => {
+  const engine = await createResearchEngine(wasm)
+
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8')
+  const bars = engine.parseBars(source)
+  const early = engine.observedReturnLag(1, bars.slice(0, 5))
+  const late = engine.observedReturnLag(1, bars)
+  assert.deepEqual([early.points.length, early.unavailable], [3, 0])
+  assert.deepEqual([late.points.length, late.unavailable], [6, 3])
+  assert.deepEqual(late.points[3], {
+    earlier: { percent: -3921569n, priorAt: bars[6].time, priorClose: 102000000n, at: bars[7].time, close: 98000000n },
+    later: { percent: 2040816n, priorAt: bars[7].time, priorClose: 98000000n, at: bars[8].time, close: 100000000n },
+  })
+  assert.deepEqual(engine.observedReturnLag(1, bars.slice(0, 5)), early)
+  const lagTwo = engine.observedReturnLag(2, bars)
+  assert.deepEqual([lagTwo.points.length, lagTwo.unavailable], [4, 4])
+  assert.throws(() => engine.observedReturnLag(0, bars), /lag from 1 to 32/)
+})
+
 test('return distribution uses exact signed ratios and reconciles availability before and after rewind', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

@@ -116,10 +116,12 @@ const ULCER_INDEX_BACKUP_VERSION = 107
 const RETURN_DISTRIBUTION_BACKUP_VERSION = 108
 const NORMAL_QQ_BACKUP_VERSION = 109
 const RETURN_ECDF_BACKUP_VERSION = 110
+const RETURN_LAG_BACKUP_VERSION = 111
 const SAMPLE_VERSION = 1
 
 function backupVersion({ preferences, series }: CatalogData) {
   const studies = Object.values(preferences.studies ?? {})
+  if (Object.values(preferences.chartTypes ?? {}).includes('return-lag')) return RETURN_LAG_BACKUP_VERSION
   if (Object.values(preferences.chartTypes ?? {}).includes('return-ecdf')) return RETURN_ECDF_BACKUP_VERSION
   if (Object.values(preferences.chartTypes ?? {}).includes('normal-qq')) return NORMAL_QQ_BACKUP_VERSION
   if (Object.values(preferences.chartTypes ?? {}).includes('return-distribution')) return RETURN_DISTRIBUTION_BACKUP_VERSION
@@ -399,6 +401,7 @@ export async function verifyWorkspaceBackup(
     RETURN_DISTRIBUTION_BACKUP_VERSION,
     NORMAL_QQ_BACKUP_VERSION,
     RETURN_ECDF_BACKUP_VERSION,
+    RETURN_LAG_BACKUP_VERSION,
     PRICE_VOLUME_SCATTER_BACKUP_VERSION,
     NORMALIZED_PRICE_AND_RANGE_BACKUP_VERSION,
     STOCHASTIC_RSI_AND_ULTIMATE_BACKUP_VERSION,

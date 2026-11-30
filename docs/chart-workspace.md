@@ -190,6 +190,16 @@ Import the bundled `return-distribution.csv`. At 14:04 UTC, the lowest return is
 
 With a redistribution grant, export the full curve as CSV with the exact price change and prior close in ticks, cumulative numerator and denominator, missing counts and both UTC evidence times. The plot uses the whole sample as you page through the evidence table. Backup version 110 saves the chart selection.
 
+### Return lag scatter chart
+
+Choose **Return lag scatter** to compare earlier returns on the horizontal axis with later returns on the vertical axis. Both axes share the same percentage scale. Select a lag of 1, 2, 5 or 10 observations in the chart. The plotted patterns can help you inspect serial dependence. [NIST lag plot](https://www.itl.nist.gov/div898/handbook/eda/section3/lagplot.htm)
+
+Each point pairs two signed returns within a continuous sequence of adjacent positive closes. Missing or nonpositive closes and incomplete rollup buckets invalidate every window they interrupt. With recorded raw closes the lag counts supplied observations. With fixed or session rollups the lag counts the returned buckets. The table shows the source closes and the CSV records all contributing UTC timestamps and exact prices. Selecting the later close highlights its point and updates a linked chart cursor.
+
+Import `return-distribution.csv` and use lag 1. At 14:04 UTC the sample has three paired returns and no unavailable windows. At 14:12 UTC it has six pairs and three unavailable windows. The return from 102 at 14:06 to 98 at 14:09 is −3.921569%. The next return from 98 to 100 at 14:10 is 2.040816%. Lag 2 at the late cutoff gives four pairs and four unavailable windows. Reuse the earlier cutoff and original lag to reproduce the earlier CSV.
+
+CSV export requires a redistribution grant. Backup version 111 saves the chart type. A newly opened chart starts with lag 1.
+
 ### Normal QQ chart
 
 Choose **Normal Q–Q** to plot ordered close-to-close returns against theoretical standard normal quantiles. The horizontal axis measures standard deviations and the vertical axis measures observed percentage returns. A near-linear pattern is consistent with normal-shaped returns. Curvature can reveal asymmetry or heavier or lighter tails. The theoretical quantiles use Filliben plotting positions. [NIST normal probability plot](https://www.itl.nist.gov/div898/handbook/eda/section3/normprpl.htm)
