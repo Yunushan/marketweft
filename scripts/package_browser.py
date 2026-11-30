@@ -67,6 +67,9 @@ Import bezier-drawings.csv to try the quadratic and cubic curves in Chart
 drawings. The chart workspace guide lists exact anchors and midpoint values.
 Import candle-range-breakdown.csv and choose Candle range breakdown for exact
 lower wick, signed body, upper wick and total range values at each cutoff.
+Import ichimoku-midpoints.csv to compare the two Ichimoku lines. Use two
+and three bars in one pane. The final conversion is -2.000001 and the base
+is zero. Export the exact values and save both pane settings in a backup.
 Import forecast-errors.csv and enable the three regression error studies with
 period three to compare separate warm-ups, signed errors and exact CSV.
 Import gap-and-body.csv and choose Gap and body contributions to compare the
@@ -394,6 +397,7 @@ def main():
     files["bezier-drawings.csv"] = (fixture / "synthetic-bezier-drawings.csv").read_bytes()
     files["candle-range-breakdown.csv"] = (fixture / "synthetic-candle-range-breakdown.csv").read_bytes()
     files["forecast-errors.csv"] = (fixture / "synthetic-forecast-errors.csv").read_bytes()
+    files["ichimoku-midpoints.csv"] = (fixture / "synthetic-ichimoku-midpoints.csv").read_bytes()
     files["gap-and-body.csv"] = (fixture / "synthetic-gap-and-body.csv").read_bytes()
     files["time-underwater.csv"] = (fixture / "synthetic-time-underwater.csv").read_bytes()
     files["candle-pattern-sessions.csv"] = (fixture / "synthetic-candle-pattern-sessions.csv").read_bytes()

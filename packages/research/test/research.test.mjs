@@ -9,6 +9,19 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the public SDK preserves independently warmed Ichimoku ranges and exact signed midpoints', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ichimoku-midpoints.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const rows = engine.ichimokuMidpoints(2, 3, bars)
+  assert.deepEqual(rows[0], { conversion: null, base: null })
+  assert.deepEqual(rows[1], { conversion: -4000000n, base: null })
+  assert.deepEqual(rows[3], { conversion: 500000n, base: -500001n })
+  assert.deepEqual(rows[4], { conversion: 1500001n, base: 500001n })
+  assert.deepEqual(rows.at(-1), { conversion: -2000001n, base: 0n })
+  assert.deepEqual(engine.ichimokuMidpoints(2, 3, bars.slice(0, 5)), rows.slice(0, 5))
+})
+
 test('the public SDK returns matched breadth history and preserves earlier evidence on rewind', async () => {
   const read = name => readFile(new URL('../../../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8')
   const [membership, prices] = await Promise.all([read('synthetic-universe'), read('synthetic-universe-prices')])

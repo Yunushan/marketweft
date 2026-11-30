@@ -34,6 +34,8 @@ export const STUDIES = {
   bb_percent_b: { name: 'Bollinger %B', label: 'Bollinger %B', minPeriod: 1, defaultPeriod: 20, color: '#e797c7' },
   bb_bandwidth: { name: 'BandWidth', label: 'Bollinger BandWidth', minPeriod: 1, defaultPeriod: 20, color: '#6acec6' },
   donchian: { name: 'Donchian Channels', label: 'Donchian Channels', minPeriod: 1, defaultPeriod: 20 },
+  ichimoku_midpoints: { name: 'Ichimoku Conversion and Base', label: 'Ichimoku Conversion and Base',
+    minPeriod: 1, defaultPeriod: 9, periodLabel: 'Ichimoku conversion' },
   acceleration_bands: { name: 'Acceleration Bands', label: 'Acceleration Bands', minPeriod: 2, defaultPeriod: 20 },
   keltner: { name: 'Keltner Channels', label: 'Keltner Channels', minPeriod: 1, defaultPeriod: 20, periodLabel: 'Keltner EMA' },
   stochastic: { name: 'Stochastic Oscillator', label: 'Stochastic Oscillator', minPeriod: 1, defaultPeriod: 14, periodLabel: 'Stochastic lookback', color: '#a6c9f8' },
@@ -123,6 +125,7 @@ export type StudyKind = keyof typeof STUDIES
 export const STUDY_KINDS = Object.keys(STUDIES) as StudyKind[]
 export const EXTRA_STUDY_PERIODS = {
   atrPeriod: { label: 'Keltner ATR', defaultPeriod: 10 },
+  ichimokuBasePeriod: { label: 'Ichimoku base', defaultPeriod: 26 },
   smoothPeriod: { label: 'Stochastic %K smoothing', defaultPeriod: 3 },
   signalPeriod: { label: 'Stochastic %D', defaultPeriod: 3 },
   stochRsiLookback: { label: 'Stochastic RSI lookback', defaultPeriod: 14 },
@@ -153,6 +156,7 @@ export const EXTRA_STUDY_PERIODS = {
 type ExtraStudyPeriod = keyof typeof EXTRA_STUDY_PERIODS
 const EXTRA_PERIODS_BY_STUDY: Partial<Record<StudyKind, readonly ExtraStudyPeriod[]>> = {
   keltner: ['atrPeriod'],
+  ichimoku_midpoints: ['ichimokuBasePeriod'],
   stochastic: ['smoothPeriod', 'signalPeriod'],
   stochastic_rsi: ['stochRsiLookback', 'stochRsiSmoothing', 'stochRsiSignal'],
   stochastic_momentum: ['smiFirstPeriod', 'smiSecondPeriod', 'smiSignalPeriod'],
@@ -205,7 +209,7 @@ const PRICE_AVERAGES = {
 } as const
 type PriceAverageKind = keyof typeof PRICE_AVERAGES
 type PriceStudyKind = BandKind | PriceAverageKind | 't3' | 'daily_pivots' | 'rolling_median' |
-  'time_series_forecast' | 'supertrend' | 'chandelier_exit' | 'frama' | 'super_smoother'
+  'time_series_forecast' | 'supertrend' | 'chandelier_exit' | 'frama' | 'super_smoother' | 'ichimoku_midpoints'
 function isPriceAverage(kind: StudyKind): kind is PriceAverageKind {
   return Object.hasOwn(PRICE_AVERAGES, kind)
 }
@@ -356,6 +360,14 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
       ] }]
     }
     if (kind === 'donchian') return [priceBands(kind, [period], core.donchianChannels(period, bars))]
+    if (kind === 'ichimoku_midpoints') {
+      const base = study.ichimokuBasePeriod ?? EXTRA_STUDY_PERIODS.ichimokuBasePeriod.defaultPeriod
+      const values = core.ichimokuMidpoints(period, base, bars)
+      return [{ kind, periods: [period, base], heading: STUDIES[kind].name, priceOverlay: true, lines: [
+        { key: 'conversion', label: 'Conversion', color: '#8eb9f0', series: values.map(row => row.conversion) },
+        { key: 'base', label: 'Base', color: '#e3ac72', series: values.map(row => row.base) },
+      ] }]
+    }
     if (kind === 'acceleration_bands') return [priceBands(kind, [period], core.accelerationBands(period, bars))]
     if (kind === 'keltner') {
       const atrPeriod = study.atrPeriod ?? EXTRA_STUDY_PERIODS.atrPeriod.defaultPeriod
@@ -656,6 +668,12 @@ const ORDERED_SLOW_PERIODS: Partial<Record<StudyKind, ExtraStudyPeriod>> = {
   volume_oscillator: 'volumeOscillatorSlowPeriod',
 }
 export function studyPeriodOrderError(kind: StudyKind, settings: StudySettings): string | undefined {
+  if (kind === 'ichimoku_midpoints') {
+    const { period: conversion, ichimokuBasePeriod: base } = settings
+    if (conversion === undefined || base === undefined || conversion >= base)
+      return 'The Ichimoku conversion period must be shorter than the base period.'
+    return
+  }
   if (kind === 'roofing_filter') {
     if (settings.period === undefined || settings.roofingHighPeriod === undefined || settings.period >= settings.roofingHighPeriod)
       return 'The Roofing Filter smoothing period must be shorter than its high-pass period.'

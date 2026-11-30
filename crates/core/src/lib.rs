@@ -154,7 +154,7 @@ pub use dividend::{
     parse_dividend_positions, parse_dividends, parse_replay_dividends, Dividend, DividendBook,
     DividendEvent, DividendKind, DividendMovement, DividendPositions, PositionObservation,
 };
-pub use donchian::donchian_channels;
+pub use donchian::{donchian_channels, ichimoku_midpoints, IchimokuMidpoints};
 pub use drawing::{
     fibonacci_channel_levels, fibonacci_circle_levels, gann_box_levels, gann_fan_levels,
     measure_drawing, measure_risk_reward, DrawingEndpoint, DrawingMeasurement,

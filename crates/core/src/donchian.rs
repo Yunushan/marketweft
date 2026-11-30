@@ -16,14 +16,46 @@ pub fn donchian_channels(period: usize, bars: &[Bar]) -> Result<Vec<Option<Price
     rolling_extrema(period, bars, |_, high, low| {
         let lower = bars[low].low;
         let upper = bars[high].high;
-        let sum = lower + upper;
-        let middle = sum / 2 + sum % 2;
         PriceBand {
             lower,
-            middle,
+            middle: range_midpoint(lower, upper),
             upper,
         }
     })
+}
+
+fn range_midpoint(lower: i64, upper: i64) -> i64 {
+    let sum = lower + upper;
+    sum / 2 + sum % 2
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IchimokuMidpoints {
+    pub conversion: Option<i64>,
+    pub base: Option<i64>,
+}
+
+/// Conversion and base lines from trailing observed ranges, with independent warm-up.
+pub fn ichimoku_midpoints(
+    conversion_period: usize,
+    base_period: usize,
+    bars: &[Bar],
+) -> Result<Vec<IchimokuMidpoints>, String> {
+    if conversion_period == 0
+        || conversion_period >= base_period
+        || base_period > MAX_BARS
+        || bars.len() > MAX_BARS
+    {
+        return Err("Use a positive Ichimoku conversion period shorter than the base period and at most 100,000 bars.".into());
+    }
+    let measure = |_, high: usize, low: usize| range_midpoint(bars[low].low, bars[high].high);
+    let conversion = rolling_extrema(conversion_period, bars, measure)?;
+    let base = rolling_extrema(base_period, bars, measure)?;
+    Ok(conversion
+        .into_iter()
+        .zip(base)
+        .map(|(conversion, base)| IchimokuMidpoints { conversion, base })
+        .collect())
 }
 
 pub(crate) fn rolling_extrema<T>(

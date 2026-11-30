@@ -10,6 +10,20 @@ const [wasm, csv] = await Promise.all([
 ]);
 const core = await instantiateMarketCore(Uint8Array.from(wasm).buffer);
 
+test('Ichimoku midpoint lines retain signed halves, genuine zero and each warm-up', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-ichimoku-midpoints.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const rows = core.ichimokuMidpoints(2, 3, bars);
+  assert.deepEqual(rows.map(({ conversion, base }) => [conversion, base]), [
+    [null, null], [-4000000n, null], [-2000000n, -2500000n], [500000n, -500001n],
+    [1500001n, 500001n], [1n, 1n], [-2000001n, 0n],
+  ]);
+  for (let cut = 0; cut <= bars.length; cut++) {
+    assert.deepEqual(core.ichimokuMidpoints(2, 3, bars.slice(0, cut)), rows.slice(0, cut));
+  }
+  assert.throws(() => core.ichimokuMidpoints(3, 3, bars), /conversion period must be shorter/);
+});
+
 test('cumulative market breadth skips uncovered intervals and follows observed revisions', async () => {
   const read = name => readFile(new URL('../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8');
   const [membership, prices] = await Promise.all([read('synthetic-universe'), read('synthetic-universe-prices')]);

@@ -4381,6 +4381,20 @@ pub extern "C" fn mw_donchian_channels(period: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_ichimoku_midpoints(conversion: usize, base: usize) -> u32 {
+    process(|input| {
+        let rows = crate::ichimoku_midpoints(conversion, base, &decode_bars(input)?)?;
+        let mut bytes = Vec::with_capacity(rows.len() * 16);
+        for row in rows {
+            for value in [row.conversion, row.base] {
+                bytes.extend_from_slice(&value.unwrap_or(i64::MIN).to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_acceleration_bands(period: usize) -> u32 {
     process(|input| crate::acceleration_bands(period, &decode_bars(input)?).map(encode_price_bands))
 }

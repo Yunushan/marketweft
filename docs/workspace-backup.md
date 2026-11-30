@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Saved Ichimoku Conversion and Base settings use version 102. Each configured pane stores `ichimoku_midpoints` with `enabled`, the conversion `period` and the longer `ichimokuBasePeriod`. Both periods count observed bars.
+
 A workspace with a Gap and body contributions pane uses version 101. The `chartTypes` entry stores `gap-and-body` for the selected pane.
 
 A workspace with saved forecast error studies uses version 100. Each configured pane can store `regression_residual`, `forecast_error` or `forecast_mae` with `enabled` and its own `period` from 2 to 100,000 observed closes.

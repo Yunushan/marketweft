@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.324.0 · Ichimoku Conversion and Base
+
+- Rust, Wasm and TypeScript verify signed half-tick rounding, separate warm-up periods, exact observed prefixes, genuine zero and the 100,000-bar limit.
+- Offline Chromium verifies independent pane settings, price legend values, exact analysis CSV, version 102 restoration and restoration of the preceding workspace.
+
 ## 0.323.0 · Cumulative market breadth
 
 - Rust reconciles every historical interval with the original screen across eight knowledge cutoffs. It verifies exact close pairs, membership additions and removals, missing observations, revisions, interval limits and genuine zero.

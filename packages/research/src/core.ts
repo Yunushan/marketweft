@@ -25,6 +25,10 @@ export interface BollingerBand {
 }
 
 export type PriceBand = BollingerBand;
+export interface IchimokuMidpoints {
+  conversion: bigint | null;
+  base: bigint | null;
+}
 
 function readOptionalTriples<T>(
   out: DataView, make: (first: bigint, second: bigint, third: bigint) => T,
@@ -1488,6 +1492,7 @@ export interface MarketCore {
   roofingFilter(lowPeriod: number, highPeriod: number, bars: readonly Bar[]): (bigint | null)[];
   fractalAdaptiveMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   donchianChannels(period: number, bars: readonly Bar[]): (PriceBand | null)[];
+  ichimokuMidpoints(conversion: number, base: number, bars: readonly Bar[]): IchimokuMidpoints[];
   accelerationBands(period: number, bars: readonly Bar[]): (PriceBand | null)[];
   keltnerChannels(emaPeriod: number, atrPeriod: number, bars: readonly Bar[]): (PriceBand | null)[];
   cumulativeVolume(bars: readonly Bar[]): CumulativeVolume[];
@@ -1723,6 +1728,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_roofing_filter(lowPeriod: number, highPeriod: number): number;
   mw_fractal_adaptive_moving_average(period: number): number;
   mw_donchian_channels(period: number): number;
+  mw_ichimoku_midpoints(conversion: number, base: number): number;
   mw_acceleration_bands(period: number): number;
   mw_keltner_channels(emaPeriod: number, atrPeriod: number): number;
   mw_cumulative_volume(): number;
@@ -3073,6 +3079,14 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       validateIndicatorHistory(period, bars.length);
       putIndicatorBars(bars, 'Donchian Channels');
       return readPriceBands(output(api.mw_donchian_channels(period)));
+    },
+    ichimokuMidpoints(conversion, base, bars) {
+      validateIndicatorHistory(conversion, bars.length);
+      validateIndicatorHistory(base, bars.length);
+      if (conversion >= base) throw new Error('The Ichimoku conversion period must be shorter than the base period.');
+      putIndicatorBars(bars, 'Ichimoku Conversion and Base');
+      return readIndicatorPairs(output(api.mw_ichimoku_midpoints(conversion, base)), bars.length,
+        (conversion, base) => ({ conversion, base }));
     },
     accelerationBands(period, bars) {
       validateIndicatorHistory(period, bars.length, 2);

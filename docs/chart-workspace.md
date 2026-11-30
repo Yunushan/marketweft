@@ -406,6 +406,14 @@ The window includes the current source bar and uses 20 bars by default. Enter a 
 
 The research CSV exports `donchian_lower_20`, `donchian_middle_20` and `donchian_upper_20` for a 20-bar period. The cells stay empty during warm-up. Values use the source OHLC bars for the selected timeframe, including on chart styles derived from close prices.
 
+### Ichimoku Conversion and Base
+
+Enable **Ichimoku Conversion and Base** in **Indicators** to add the unshifted Conversion and Base lines to the price pane. Each is the midpoint of the highest high and lowest low over its trailing observed window, including the current bar. The default windows are nine and 26 bars. The conversion period must be shorter than the base period. [Fidelity’s Ichimoku calculations](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/ichimoku-cloud).
+
+Each line appears when its own window is complete. Both lines use signed price ticks and round exact half ticks away from zero. The analysis CSV keeps separate conversion and base columns with both periods in each header. It leaves warm-up cells empty and exports a genuine zero as `0`. Each pane retains its two periods in workspace backup version 102.
+
+The bundled `ichimoku-midpoints.csv` example gives a final conversion value of −2.000001 and a base of 0 when the two windows are two and three observed bars. [Generated fixture](../crates/core/tests/fixtures/synthetic-ichimoku-midpoints.csv) · [Workspace backup](workspace-backup.md).
+
 ### Keltner Channels
 
 Enable **Keltner Channels** in either pane’s indicator settings. The middle line is the close EMA. The outer lines are the EMA plus or minus twice the Wilder ATR. Each pane saves separate EMA and ATR periods from 1 through 100,000 bars. The defaults are 20 bars for EMA and 10 for ATR. [StockCharts’ modern Keltner Channels calculation](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/keltner-channels).
