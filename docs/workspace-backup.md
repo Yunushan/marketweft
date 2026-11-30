@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+A workspace with saved forecast error studies uses version 100. Each configured pane can store `regression_residual`, `forecast_error` or `forecast_mae` with `enabled` and its own `period` from 2 to 100,000 observed closes.
+
 A workspace with a Candle range breakdown pane uses version 99. The `chartTypes` entry stores `candle-range-breakdown` for that pane.
 
 A workspace with a Bézier drawing uses version 98. A `quadratic-curve` stores three endpoints in `points` and a `cubic-curve` stores four. Each point retains a whole UTC second and a signed price tick. The endpoint times increase from start to end, and controls stay in time order between them.

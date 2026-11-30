@@ -1,5 +1,5 @@
 import { validIndicatorPeriod } from './market-core'
-import type { AroonValue, Bar, BollingerMeasures, CloseOrderStatistics, CloseRegressionValues, CumulativeVolume, DigitalCloseFilters, FloorPivotLevels, LogVolatility, MarketCore, OhlcVolatility, PriceBand } from './market-core'
+import type { AroonValue, Bar, BollingerMeasures, CloseForecastErrors, CloseOrderStatistics, CloseRegressionValues, CumulativeVolume, DigitalCloseFilters, FloorPivotLevels, LogVolatility, MarketCore, OhlcVolatility, PriceBand } from './market-core'
 import type { ExportOverlay } from './chart-export'
 
 export const STUDIES = {
@@ -93,6 +93,12 @@ export const STUDIES = {
     minPeriod: 2, defaultPeriod: 14, color: '#efab82' },
   time_series_forecast: { name: 'Time Series Forecast', label: 'Time Series Forecast',
     minPeriod: 2, defaultPeriod: 14, color: '#8bbacf' },
+  regression_residual: { name: 'Regression Residual', label: 'Regression Residual',
+    minPeriod: 2, defaultPeriod: 14, color: '#9dc7eb' },
+  forecast_error: { name: 'One-Step Forecast Error', label: 'One-Step Forecast Error',
+    minPeriod: 2, defaultPeriod: 14, color: '#edae94' },
+  forecast_mae: { name: 'Mean Absolute Forecast Error', label: 'Mean Absolute Forecast Error',
+    minPeriod: 2, defaultPeriod: 14, color: '#aac9a3' },
   lsma: { name: 'Least Squares Moving Average', label: 'Least Squares Moving Average',
     minPeriod: 2, defaultPeriod: 14, color: '#d4b6e8' },
   coppock: { name: 'Coppock Curve', label: 'Coppock Curve', minPeriod: 1, defaultPeriod: 10,
@@ -270,6 +276,7 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
   const measuresByPeriod = new Map<number, BollingerMeasures[]>()
   const aroonByPeriod = new Map<number, (AroonValue | null)[]>()
   const regressionByPeriod = new Map<number, CloseRegressionValues[]>()
+  const forecastErrorsByPeriod = new Map<number, CloseForecastErrors[]>()
   const orderStatsByPeriod = new Map<number, CloseOrderStatistics[]>()
   const volatilityByPeriod = new Map<number, OhlcVolatility[]>()
   const logVolatilityByPeriod = new Map<number, LogVolatility[]>()
@@ -552,6 +559,18 @@ export function computeStudies(core: MarketCore, settings: StudySet | undefined,
       return [{ kind, periods: [period], unit: 'price', zeroLine: true, lines: [
         { color: STUDIES[kind].color, series: values.map(point => point.slope) },
       ] }]
+    }
+    if (kind === 'regression_residual' || kind === 'forecast_error' || kind === 'forecast_mae') {
+      let values = forecastErrorsByPeriod.get(period)
+      if (!values) {
+        values = core.rollingCloseForecastErrors(period, bars)
+        forecastErrorsByPeriod.set(period, values)
+      }
+      const field = kind === 'regression_residual' ? 'fittedResidual' :
+        kind === 'forecast_error' ? 'forecastError' : 'meanAbsoluteError'
+      return [{ kind, periods: [period], unit: 'price', zeroLine: true,
+        lines: [{ color: STUDIES[kind].color, series: values.map(point => point[field]) }],
+      }]
     }
     if (kind === 'supertrend') {
       const values = core.supertrend(period, bars)

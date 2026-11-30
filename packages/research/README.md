@@ -46,6 +46,8 @@ Call `fractalAdaptiveMovingAverage(period, bars)`, `digitalCloseFilters(period, 
 
 Call `candleRanges(bars)` for `lowerWick`, `body`, `upperWick` and `total` on each observed candle. Each field is an exact `bigint` in price ticks and the body is close minus open. [Candle range breakdown](../../docs/chart-workspace.md#candle-range-breakdown)
 
+Call `rollingCloseForecastErrors(period, bars)` for the current fit residual, prior one-step forecast error and mean absolute forecast error. Fields return signed price ticks as `bigint`, or `null` until their own windows are complete. [Forecast error studies](../../docs/chart-workspace.md#regression-residual-and-forecast-errors)
+
 Call `rollingLogVolatility(period, bars)` for `parkinson`, `yangZhang`, `closeRealized` and `bipower` at each observed bar. Each field is a `bigint` millionth of a percentage point or `null` when its own inputs are unavailable. At period one, Yang–Zhang and Bipower stay unavailable. [Rolling log volatility](../../docs/chart-workspace.md#rolling-log-volatility)
 
 Call `recordedTradeMarkouts(instrument, tradesCsv, depthCsv, query)` with UTC `from`, `through`, and `known` strings plus `horizonSeconds` and `maxQuoteAgeSeconds`. Each row includes the classified trade, horizon UTC in Unix seconds, exact quote evidence and a status. The signed `markoutHalfTicks` is a `bigint` in units of 0.0000005 or `null` when unavailable. [Recorded trade markouts](../../docs/recorded-footprint.md#recorded-trade-markouts)

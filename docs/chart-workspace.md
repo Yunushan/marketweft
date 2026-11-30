@@ -617,6 +617,16 @@ Both studies fit a least-squares line to the latest complete window of observed 
 
 Research CSV includes `linear_regression_slope_14` and `time_series_forecast_14` at the default periods. Workspace backup version 80 preserves each pane’s settings.
 
+### Regression residual and forecast errors
+
+Enable **Regression Residual**, **One-Step Forecast Error**, or **Mean Absolute Forecast Error** in **Indicators**. Each pane stores its own period for each study. The default is 14 and the allowed range is 2–100,000 observed closes.
+
+- **Regression Residual** is the current close minus its fitted price on the trailing least-squares line. It first appears at observation `n` for period `n`.
+- **One-Step Forecast Error** is the current close minus the one-step forecast produced from the preceding `n` closes. It first appears at observation `n + 1`. The forecast never uses the close being evaluated.
+- **Mean Absolute Forecast Error** averages the absolute one-step errors over the latest `n` available errors. It first appears at observation `2n`.
+
+The regression uses observation order across calendar gaps. Each study reports price units and rounds once to six places. The mean uses the exact error fractions before rounding. A warm-up cell is blank and an observed zero is displayed as zero. In the bundled example, the period-three error is −5.333335 at the fourth observation. The last residual and error are both zero. The last mean absolute error is 1.111111 for period three and 1 for period four. Analysis CSV uses `regression_residual_n`, `forecast_error_n`, and `forecast_mae_n`. Workspace backup version 100 preserves independent study periods. [Synthetic forecast error fixture](../crates/core/tests/fixtures/synthetic-forecast-errors.csv)
+
 ### Least Squares Moving Average
 
 Enable **Least Squares Moving Average** to overlay the fitted price at the last observed index of each full trailing window. The line uses the same least-squares fit as the regression studies and evaluates it at position `N−1`. The default period is 14 closes, with a minimum of two. Each result rounds once to six decimal places. Each pane saves its own period in workspace backup version 90.

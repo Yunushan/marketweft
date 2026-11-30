@@ -2,7 +2,7 @@
 
 # MarketWeft
 
-**0.315.0 · 0BSD**
+**0.316.0 · 0BSD**
 
 **لغات الدليل**
 
@@ -23,7 +23,7 @@ MarketWeft محطة بحث بتشتغل محلي للمحللين والمطور
 
 MarketWeft 0.307.0 بيوفّر الحجم النسبي للجلسة عبر REST وWebSocket وgRPC وMCP للقراءة بس. MarketWeft 0.7.0 بيضيف ترتيب أعضاء المجموعة حسب عائد السعر بالمعلومات اللي كانت معروفة وقت الاستعلام. إعادة التشغيل حسب الجلسة فيها تجزئة الأسهم والتوزيعات النقدية وتغييرات العضوية والشطب. المستودع فيه كمان مراقب TypeScript للقراءة بس لخدمة trading-bot منفصلة وغلاف Tauri تجريبي. تغذية البيانات والأوامر والمثبّتات الموقّعة والاستضافة لأكتر من مستخدم لسه في خطة الشغل.
 
-</div> قائمة المؤشرات فيها دلوقتي تقلب جارمان–كلاس وروجرز–ساتشيل كنسبة مئوية لكل شمعة. لما تختار فترة من شمعتين، المثال المرفق بينتهي عند 13.207976% و13.417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) في شاشة الصفقات المتسجّلة، المثال بيعرض التسعير المعروف بعد ثانيتين من التنفيذ وبيحسب فرق السعر 1.0000005 لكل وحدة. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) الأمر المحلي وحزمة Python بيرجعوا نفس فروق أسعار الصفقات وأدلة التسعير الأصلية اللي بتعرضها المحطة. [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST وWebSocket وgRPC وMCP للقراءة بس بيرجعوا نفس صفحات فروق أسعار الصفقات. [Trade markout service](../local-rest-research.md#recorded-trade-markouts) قائمة المؤشرات زوّدت تقلب باركنسون ويانج–تشانج والتقلب المحقق وثنائي القوة بفترات مستقلة ونتايج CSV دقيقة. [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) قائمة المؤشرات زوّدت FRAMA وSuperSmoother وفلتر التمرير العالي ثنائي القطب وRoofing Filter بإعدادات مستقلة لكل لوحة ونتايج CSV دقيقة. [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters) أدوات الرسم زوّدت منحنيات بيزيه التربيعية والتكعيبية القابلة للتعديل، مع عرض دقيق لسعر نقطة النص ووقتها بتوقيت UTC. [Bézier curves](../chart-workspace.md#bézier-curves) تحليل نطاق الشمعة بيعرض الظلين والجسم بإشارته والنطاق الكلي، مع نتايج CSV دقيقة وأوقات قطع مستقلة. [Candle range breakdown](../chart-workspace.md#candle-range-breakdown)
+</div> قائمة المؤشرات فيها دلوقتي تقلب جارمان–كلاس وروجرز–ساتشيل كنسبة مئوية لكل شمعة. لما تختار فترة من شمعتين، المثال المرفق بينتهي عند 13.207976% و13.417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) في شاشة الصفقات المتسجّلة، المثال بيعرض التسعير المعروف بعد ثانيتين من التنفيذ وبيحسب فرق السعر 1.0000005 لكل وحدة. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) الأمر المحلي وحزمة Python بيرجعوا نفس فروق أسعار الصفقات وأدلة التسعير الأصلية اللي بتعرضها المحطة. [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST وWebSocket وgRPC وMCP للقراءة بس بيرجعوا نفس صفحات فروق أسعار الصفقات. [Trade markout service](../local-rest-research.md#recorded-trade-markouts) قائمة المؤشرات زوّدت تقلب باركنسون ويانج–تشانج والتقلب المحقق وثنائي القوة بفترات مستقلة ونتايج CSV دقيقة. [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) قائمة المؤشرات زوّدت FRAMA وSuperSmoother وفلتر التمرير العالي ثنائي القطب وRoofing Filter بإعدادات مستقلة لكل لوحة ونتايج CSV دقيقة. [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters) أدوات الرسم زوّدت منحنيات بيزيه التربيعية والتكعيبية القابلة للتعديل، مع عرض دقيق لسعر نقطة النص ووقتها بتوقيت UTC. [Bézier curves](../chart-workspace.md#bézier-curves) تحليل نطاق الشمعة بيعرض الظلين والجسم بإشارته والنطاق الكلي، مع نتايج CSV دقيقة وأوقات قطع مستقلة. [Candle range breakdown](../chart-workspace.md#candle-range-breakdown) مؤشرات باقي الانحدار وخطأ التوقع لخطوة واحدة ومتوسط الخطأ المطلق بتعرض الأخطاء بإشارتها، مع فترات بدء مستقلة ونتايج CSV دقيقة. [Forecast error studies](../chart-workspace.md#regression-residual-and-forecast-errors)
 
 [ROADMAP.md](../../ROADMAP.md) · [docs/coverage.md](../../docs/coverage.md) · [Session relative volume service](../local-rest-research.md#session-relative-volume) · [Equity target research SDKs](../portfolio-replay.md#equity-target-research-sdks)
 
@@ -32,7 +32,7 @@ MarketWeft 0.307.0 بيوفّر الحجم النسبي للجلسة عبر REST
 
 <div dir="rtl">
 
-نزّل browser-terminal-attempt-N من تشغيل GitHub ناجح. فك MarketWeft-browser-0.315.0.zip وسيب dist/ جنب serve-terminal.mjs وشغّل الأمر جوه نفس المجلد. افتح http://127.0.0.1:4173/ في متصفح حديث فيه WebAssembly وCanvas وBigInt وIndexedDB. استخدم Node.js 22.12 أو أحدث. مش محتاج تثبت npm. استنى Offline ready قبل ما تفصل النت.
+نزّل browser-terminal-attempt-N من تشغيل GitHub ناجح. فك MarketWeft-browser-0.316.0.zip وسيب dist/ جنب serve-terminal.mjs وشغّل الأمر جوه نفس المجلد. افتح http://127.0.0.1:4173/ في متصفح حديث فيه WebAssembly وCanvas وBigInt وIndexedDB. استخدم Node.js 22.12 أو أحدث. مش محتاج تثبت npm. استنى Offline ready قبل ما تفصل النت.
 
 </div>
 

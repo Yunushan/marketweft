@@ -4726,6 +4726,24 @@ pub extern "C" fn mw_least_squares_moving_average(period: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_rolling_close_forecast_errors(period: usize) -> u32 {
+    process(|input| {
+        let rows = crate::rolling_close_forecast_errors(period, &indicator_closes(input)?)?;
+        let mut bytes = Vec::with_capacity(rows.len() * 24);
+        for row in rows {
+            for value in [
+                row.fitted_residual_ticks,
+                row.forecast_error_ticks,
+                row.mean_absolute_error_ticks,
+            ] {
+                bytes.extend_from_slice(&value.unwrap_or(i64::MIN).to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_regression_channel(start_at: i64, end_at: i64) -> u32 {
     process(|input| {
         let fit = crate::regression_channel(start_at, end_at, &decode_bars(input)?)?;

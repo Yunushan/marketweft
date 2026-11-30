@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.316.0 · Forecast error studies
+
+- Rust checks all observed prefixes against an independent rational fit, verifies unrounded mean absolute errors and exercises the maximum 100,000-bar history with alternating price bounds.
+- Wasm and the TypeScript SDK preserve separate warm-ups and exact signed ticks. Chromium verifies independent pane periods, exact analysis CSV, genuine zero, and restoring both the preceding workspace and version 100 offline.
+
 ## 0.315.0 · Candle range breakdown
 
 - Rust and Wasm verify both wicks, the signed body and the total at each observed prefix, including flat bars and prices on either side of zero. Rust checks both supported price extremes without losing a tick.

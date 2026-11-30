@@ -9,6 +9,16 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the public SDK keeps timing and unrounded averaging for exact forecast errors', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-forecast-errors.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const rows = engine.rollingCloseForecastErrors(3, bars)
+  assert.deepEqual(rows[3], { fittedResidual: -1000000n, forecastError: -5333335n, meanAbsoluteError: null })
+  assert.deepEqual(rows.at(-1), { fittedResidual: 0n, forecastError: 0n, meanAbsoluteError: 1111111n })
+  assert.equal(engine.rollingCloseForecastErrors(4, bars).at(-1).meanAbsoluteError, 1000000n)
+})
+
 test('the public SDK returns exact candle wicks, signed body and total range', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-candle-range-breakdown.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

@@ -2,7 +2,7 @@ import { instantiateMarketCore } from './core.js'
 import type { Bar, EquityConcentration, EquityTargetDrift, FormulaFunction, FormulaResult, ListingDownsideRiskPoint, ListingRiskQuery, MarketCore, PortfolioAllocationQuery, PortfolioAllocationReport } from './core.js'
 
 export type {
-  AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, Bar, CandlePatternHit, CandleRange, CloseOrderStatistics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
+  AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, Bar, CandlePatternHit, CandleRange, CloseForecastErrors, CloseOrderStatistics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
   DigitalCloseFilters, DividendEvent, DividendMovement,
   CrossSectionActions, CrossSectionConfig, CrossSectionDividendPosting, CrossSectionReport,
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,
@@ -87,6 +87,7 @@ export interface MarketResearch {
   digitalCloseFilters: MarketCore['digitalCloseFilters']
   roofingFilter: MarketCore['roofingFilter']
   candleRanges: MarketCore['candleRanges']
+  rollingCloseForecastErrors: MarketCore['rollingCloseForecastErrors']
   fractalAdaptiveMovingAverage: MarketCore['fractalAdaptiveMovingAverage']
   easeOfMovement: MarketCore['easeOfMovement']
   negativeVolumeIndex: MarketCore['negativeVolumeIndex']
@@ -162,6 +163,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     digitalCloseFilters: core.digitalCloseFilters,
     roofingFilter: core.roofingFilter,
     candleRanges: core.candleRanges,
+    rollingCloseForecastErrors: core.rollingCloseForecastErrors,
     fractalAdaptiveMovingAverage: core.fractalAdaptiveMovingAverage,
     easeOfMovement: core.easeOfMovement,
     negativeVolumeIndex: core.negativeVolumeIndex,

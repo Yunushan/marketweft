@@ -3240,6 +3240,18 @@ test('harami and harami cross use both bodies and close-time observation without
   }
 });
 
+test('forecast errors compare the realized close with a forecast made at the previous observation', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-forecast-errors.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const res = core.rollingCloseForecastErrors(3, bars);
+  assert.deepEqual(res[2], { fittedResidual: 166667n, forecastError: null, meanAbsoluteError: null });
+  assert.deepEqual(res[3], { fittedResidual: -1000000n, forecastError: -5333335n, meanAbsoluteError: null });
+  assert.deepEqual(res[4], { fittedResidual: 666667n, forecastError: 0n, meanAbsoluteError: null });
+  assert.deepEqual(res[5], { fittedResidual: 0n, forecastError: 2666667n, meanAbsoluteError: 2666667n });
+  assert.deepEqual(res.at(-1), { fittedResidual: 0n, forecastError: 0n, meanAbsoluteError: 1111111n });
+  assert.deepEqual(core.rollingCloseForecastErrors(3, bars.slice(0, 8)), res.slice(0, 8));
+});
+
 test('digital filters round exact signed ticks after calculating the complete observed prefix', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-digital-filters.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

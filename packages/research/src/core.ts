@@ -1397,6 +1397,11 @@ export type RiskRewardMeasurement = { riskTicks: bigint; rewardTicks: bigint; re
 
 export type RegressionChannel = { observations: number; startTicks: bigint; endTicks: bigint; residualTicks: bigint };
 export type CloseRegressionValues = { slope: bigint | null; forecast: bigint | null };
+export type CloseForecastErrors = {
+  fittedResidual: bigint | null;
+  forecastError: bigint | null;
+  meanAbsoluteError: bigint | null;
+};
 export type CloseOrderStatistics = { median: bigint | null; percentileRank: bigint | null };
 export type OhlcVolatility = { garmanKlass: bigint | null; rogersSatchell: bigint | null };
 export type DigitalCloseFilters = { superSmoother: bigint | null; highPass: bigint | null };
@@ -1473,6 +1478,7 @@ export interface MarketCore {
   anchoredTwap(anchorAt: number, bars: readonly Bar[]): (AnchoredTwapPoint | null)[];
   regressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
   rollingCloseRegression(period: number, bars: readonly Bar[]): CloseRegressionValues[];
+  rollingCloseForecastErrors(period: number, bars: readonly Bar[]): CloseForecastErrors[];
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   observedDrawdown(bars: readonly Bar[]): (DrawdownPoint | null)[];
   observedTimeUnderwater(bars: readonly Bar[]): TimeUnderwaterPoint[];
@@ -1703,6 +1709,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_observed_close_distributions(size: number): number;
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_rolling_close_regression(period: number): number;
+  mw_rolling_close_forecast_errors(period: number): number;
   mw_least_squares_moving_average(period: number): number;
   mw_anchored_vwap(anchorAt: bigint): number;
   mw_anchored_twap(anchorAt: bigint): number;
@@ -3108,6 +3115,20 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       putIndicatorCloses(bars);
       return readIndicatorPairs(output(api.mw_rolling_close_regression(period)), bars.length,
         (slope, forecast) => ({ slope, forecast }));
+    },
+    rollingCloseForecastErrors(period, bars) {
+      validateIndicatorHistory(period, bars.length, 2);
+      putIndicatorCloses(bars);
+      const data = output(api.mw_rolling_close_forecast_errors(period));
+      if (data.byteLength !== bars.length * 24) throw new Error('Invalid forecast error response size.');
+      return Array.from({ length: bars.length }, (_, index) => {
+        const offset = index * 24;
+        return {
+          fittedResidual: indicatorValue(data, offset),
+          forecastError: indicatorValue(data, offset + 8),
+          meanAbsoluteError: indicatorValue(data, offset + 16),
+        };
+      });
     },
     leastSquaresMovingAverage(period, bars) {
       validateIndicatorHistory(period, bars.length, 2);
