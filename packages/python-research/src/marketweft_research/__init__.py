@@ -24,7 +24,8 @@ __all__ = [
     "OptionChainAnalytics", "OptionChainQuote", "OptionChainSnapshot", "OptionUnderlyingQuote",
     "PortfolioAllocationListing", "PortfolioAllocationSample", "PortfolioAllocationSnapshot",
     "PortfolioScenarioCoverage", "PortfolioScenarioPath", "PortfolioScenarioResult", "ScenarioAllocation",
-    "RecordedTradePrint", "RecordedTradePrintsSnapshot",
+    "RecordedMarkoutLevel", "RecordedMarkoutQuote", "RecordedTradeMarkout",
+    "RecordedTradeMarkoutsSnapshot", "RecordedTradePrint", "RecordedTradePrintsSnapshot",
     "ResearchEngine", "ResearchError", "ScalarPluginPoint",
     "ScreenPrice", "ScreenResult", "ScreenRow",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
@@ -47,6 +48,7 @@ _MONTHLY_PROTOCOL = "marketweft-monthly-returns"
 _MACRO_PROTOCOL = "marketweft-macro-calendar"
 _NOTIONAL_BARS_PROTOCOL = "marketweft-notional-bars"
 _TRADE_PRINTS_PROTOCOL = "marketweft-recorded-trade-prints"
+_TRADE_MARKOUTS_PROTOCOL = "marketweft-recorded-trade-markouts"
 _DIVIDEND_LEDGER_PROTOCOL = "marketweft-dividend-ledger"
 _SESSION_RELATIVE_VOLUME_PROTOCOL = "marketweft-session-relative-volume"
 _MAX_SESSION_CALENDAR_BYTES = 1024 * 1024
@@ -253,6 +255,53 @@ class RecordedTradePrintsSnapshot:
     instrument: str
     known_at: int | None
     prints: tuple[RecordedTradePrint, ...]
+
+
+@dataclass(frozen=True)
+class RecordedMarkoutLevel:
+    sequence: int
+    event_at: int
+    observed_at: int
+    price_ticks: int
+
+
+@dataclass(frozen=True)
+class RecordedMarkoutQuote:
+    sequence: int
+    event_at: int
+    observed_at: int
+    status: str
+    expected_sequence: int | None
+    failed_sequence: int | None
+    bid: RecordedMarkoutLevel | None
+    ask: RecordedMarkoutLevel | None
+
+
+@dataclass(frozen=True)
+class RecordedTradeMarkout:
+    executed_at: int
+    observed_at: int
+    sequence: int
+    price_ticks: int
+    size_ticks: int
+    side: str
+    side_basis: str
+    classification_quote: RecordedMarkoutQuote | None
+    horizon_at: int
+    status: str
+    markout_half_ticks: int | None
+    horizon_quote: RecordedMarkoutQuote | None
+
+
+@dataclass(frozen=True)
+class RecordedTradeMarkoutsSnapshot:
+    instrument: str
+    from_at: int
+    through_at: int
+    known_at: int
+    horizon_seconds: int
+    max_quote_age_seconds: int
+    rows: tuple[RecordedTradeMarkout, ...]
 
 
 @dataclass(frozen=True)
@@ -834,6 +883,154 @@ def _recorded_trade_prints(output: bytes, instrument: str, cutoff: int | None) -
         prints.append(RecordedTradePrint(executed, observed, sequence, price, size, side))
         last_observed, last_sequence = observed, sequence
     return RecordedTradePrintsSnapshot(instrument, cutoff, tuple(prints))
+
+
+def _markout_quote(
+    group: dict[str, list[str]], tags: str, cutoff: int,
+) -> RecordedMarkoutQuote | None:
+    header_tag, bid_tag, ask_tag = tags
+    header = group.get(header_tag)
+    if header is None:
+        if bid_tag in group or ask_tag in group:
+            raise ResearchError("Trade markout levels lack a parent quote.")
+        return None
+    if len(header) < 4:
+        raise ResearchError("Invalid trade markout quote.")
+
+    sequence, event, observed = _i128(header[0]), _whole(header[1]), _whole(header[2])
+    if not (0 < sequence < 1 << 64 and _MIN_UTC_SECOND <= event <= observed <= cutoff):
+        raise ResearchError("Trade markout quote is outside its observation cutoff.")
+    status, details = header[3], header[4:]
+    expected, failed = None, None
+    if status == "sequence-gap" and len(details) == 2:
+        expected, failed = map(_i128, details)
+        if not 0 < expected < 1 << 64:
+            raise ResearchError("Invalid expected trade markout quote sequence.")
+    elif status == "crossed" and len(details) == 1:
+        failed = _i128(details[0])
+    elif status not in ("no-observation", "awaiting-snapshot", "synchronized") or details:
+        raise ResearchError("Invalid trade markout quote status.")
+    if failed is not None and not 0 < failed <= sequence:
+        raise ResearchError("Invalid failed trade markout quote sequence.")
+
+    def level(tag: str) -> RecordedMarkoutLevel | None:
+        row = group.get(tag)
+        if row is None:
+            return None
+        if len(row) != 4:
+            raise ResearchError("Invalid trade markout quote level.")
+        level_sequence = _i128(row[0])
+        level_event, level_observed, price = map(_whole, row[1:])
+        if (not 0 < level_sequence <= sequence or not _MIN_UTC_SECOND <= level_event <= level_observed <= observed
+                or abs(price) > _MAX_PRICE_TICKS):
+            raise ResearchError("Trade markout quote level conflicts with the reported book.")
+        return RecordedMarkoutLevel(level_sequence, level_event, level_observed, price)
+
+    bid, ask = level(bid_tag), level(ask_tag)
+    if status == "synchronized" and bid is not None and ask is not None and bid.price_ticks > ask.price_ticks:
+        raise ResearchError("Synchronized trade markout quotes are crossed.")
+    return RecordedMarkoutQuote(sequence, event, observed, status, expected, failed, bid, ask)
+
+
+def _markout_midpoint(
+    quote: RecordedMarkoutQuote | None, at: int, max_age: int,
+) -> tuple[str, int | None]:
+    if quote is None:
+        return "no-depth", None
+    if quote.status != "synchronized":
+        return "unsynchronized-depth", None
+    if quote.bid is None or quote.ask is None:
+        return "incomplete-quote", None
+    if at - min(quote.bid.event_at, quote.ask.event_at) > max_age:
+        return "stale-quote", None
+    if quote.bid.price_ticks == quote.ask.price_ticks:
+        return "locked-quote", None
+    return "available", quote.bid.price_ticks + quote.ask.price_ticks
+
+
+def _trade_markout_row(
+    group: dict[str, list[str]], settings: tuple[int, int, int, int, int],
+) -> RecordedTradeMarkout:
+    start, end, known, horizon, max_age = settings
+    trade, metric = group.get("T", []), group.get("M", [])
+    if len(trade) != 7 or len(metric) != 3:
+        raise ResearchError("Invalid trade markout row.")
+    executed, observed = map(_whole, trade[:2])
+    sequence = _i128(trade[2])
+    price, size = map(_whole, trade[3:5])
+    side, basis = trade[5:]
+    due = _whole(metric[0])
+    amount = _whole(metric[2]) if metric[2] else None
+    if (not start <= executed <= end or not executed <= observed <= known
+            or not 0 < sequence < 1 << 64 or abs(price) > _MAX_PRICE_TICKS
+            or not 1 <= size <= _MAX_PRICE_TICKS or due != executed + horizon or due > _MAX_UTC_SECOND):
+        raise ResearchError("Trade markout evidence conflicts with the execution or horizon cutoffs.")
+
+    classified = _markout_quote(group, "QBA", executed - 1)
+    if basis == "reported":
+        if classified is not None or side not in ("buy", "sell"):
+            raise ResearchError("Invalid reported trade side evidence.")
+    else:
+        expected_basis, midpoint = _markout_midpoint(classified, executed, max_age)
+        expected_side = "unknown"
+        if midpoint is not None:
+            difference = 2 * price - midpoint
+            expected_side = "buy" if difference > 0 else "sell" if difference < 0 else "unknown"
+            expected_basis = "quote-midpoint" if difference else "at-midpoint"
+        if (side, basis) != (expected_side, expected_basis):
+            raise ResearchError("Trade classification does not reconcile with its quote.")
+
+    quoted = _markout_quote(group, "HIJ", min(due, known))
+    expected_amount = None
+    if due > known:
+        if quoted is not None:
+            raise ResearchError("A pending trade markout supplies a future quote.")
+        expected_status = "pending"
+    else:
+        expected_status, midpoint = _markout_midpoint(quoted, due, max_age)
+        if midpoint is not None:
+            if side == "unknown":
+                expected_status = "unknown-side"
+            else:
+                expected_amount = (midpoint - 2 * price) * (1 if side == "buy" else -1)
+    if (metric[1], amount) != (expected_status, expected_amount):
+        raise ResearchError("Trade markout does not reconcile with its horizon quote.")
+    return RecordedTradeMarkout(executed, observed, sequence, price, size, side, basis, classified,
+                                due, metric[1], amount, quoted)
+
+
+def _recorded_trade_markouts(
+    output: bytes, instrument: str, settings: tuple[int, int, int, int, int],
+) -> RecordedTradeMarkoutsSnapshot:
+    count, lines = _response(output, _TRADE_MARKOUTS_PROTOCOL)
+    total = _whole(count)
+    if not 0 <= total <= 100_000 or not total + 1 <= len(lines) <= 8 * total + 1:
+        raise ResearchError("Invalid recorded trade markout count.")
+    if lines[0].split("\t") != ["C", instrument, *map(str, settings)]:
+        raise ResearchError("Trade markout settings differ from the request.")
+    rows = []
+    group: dict[str, list[str]] = {}
+    tag_order = "TQBAMHIJ"
+    last_tag = -1
+    for line in lines[1:]:
+        tag, *fields = line.split("\t")
+        if tag == "T":
+            if group:
+                rows.append(_trade_markout_row(group, settings))
+            group = {}
+            last_tag = -1
+        index = tag_order.find(tag) if len(tag) == 1 else -1
+        if index <= last_tag or (index != 0 and not group):
+            raise ResearchError("Invalid trade markout row order.")
+        group[tag] = fields
+        last_tag = index
+    if group:
+        rows.append(_trade_markout_row(group, settings))
+    if len(rows) != total or any(
+        last.sequence >= row.sequence or last.observed_at > row.observed_at for last, row in zip(rows, rows[1:])
+    ):
+        raise ResearchError("Trade markout rows conflict with capture order or count.")
+    return RecordedTradeMarkoutsSnapshot(instrument, *settings, tuple(rows))
 
 
 def _dividend_ledger(output: bytes, instrument: str, cutoff: int | None, fixed: int | None) -> DividendLedgerSnapshot:
@@ -1698,6 +1895,38 @@ class ResearchEngine:
         header = "\n".join((_TRADE_PRINTS_PROTOCOL + "\t1", instrument, known_at or "", "")).encode("ascii")
         output = self._invoke(header + capture, "trade-prints")
         return _recorded_trade_prints(output, instrument, cutoff)
+
+    def recorded_trade_markouts(
+        self, instrument: str, trades_csv: str, depth_csv: str, *,
+        from_at: str, through_at: str, known_at: str, horizon_seconds: int, max_quote_age_seconds: int,
+    ) -> RecordedTradeMarkoutsSnapshot:
+        """Return signed execution-to-quote markouts with their original horizon evidence."""
+        if not isinstance(instrument, str) or not _INSTRUMENT.fullmatch(instrument):
+            raise ValueError("Use a canonical recorded instrument.")
+        timestamps = (from_at, through_at, known_at)
+        if any(not isinstance(value, str) or not _UTC.fullmatch(value) for value in timestamps):
+            raise ValueError("Use YYYY-MM-DDTHH:MM:SSZ trade markout cutoffs.")
+        try:
+            start, end, known = (_epoch_second(datetime.fromisoformat(value[:-1])) for value in timestamps)
+        except ValueError as error:
+            raise ValueError("Use valid UTC trade markout cutoffs.") from error
+        if (type(horizon_seconds) is not int or not 1 <= horizon_seconds <= 86_400
+                or end + horizon_seconds > _MAX_UTC_SECOND):
+            raise ValueError("Use a markout horizon of 1–86,400 whole seconds in the supported UTC range.")
+        if type(max_quote_age_seconds) is not int or not 1 <= max_quote_age_seconds <= 0xFFFFFFFF:
+            raise ValueError("Use a positive whole-second maximum quote age.")
+        if start > end:
+            raise ValueError("Use an ordered trade execution window.")
+        if not isinstance(trades_csv, str) or not isinstance(depth_csv, str):
+            raise TypeError("Supply trade and depth CSV contents as text.")
+        trades, depth = trades_csv.encode("utf-8"), depth_csv.encode("utf-8")
+        if len(trades) > _MAX_CSV or len(depth) > _MAX_CSV:
+            raise ValueError("Trade and depth CSVs may each use up to 8 MiB.")
+        header = "\t".join((_TRADE_MARKOUTS_PROTOCOL, "1", str(len(trades)),
+                            str(horizon_seconds), str(max_quote_age_seconds)))
+        prefix = "\n".join((header, instrument, *timestamps, "")).encode("ascii")
+        result = self._invoke(prefix + trades + depth, "trade-markouts")
+        return _recorded_trade_markouts(result, instrument, (start, end, known, horizon_seconds, max_quote_age_seconds))
 
     def dividend_ledger(
         self, instrument: str, dividends_csv: str, *, shares: int | None = None,

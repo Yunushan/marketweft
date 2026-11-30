@@ -1,5 +1,6 @@
 //! Single-threaded, synchronous ABI. The host copies input after mw_input and
 //! reads output before its next call. No Rust allocation is owned by JavaScript.
+use crate::depth::depth_status_text;
 use crate::formula::{decode_formula_library, MAX_FORMULA_LIBRARY_BYTES};
 use crate::option_wire::{option_cash_status, option_dividend_rows, option_snapshot_rows};
 use crate::{
@@ -3696,8 +3697,10 @@ fn recorded_trade_results(
     max_age: u32,
     horizon: Option<u32>,
 ) -> Result<Vec<u8>, String> {
-    use crate::{DepthTape, TradeClassificationConfig, TradeMarkoutStatus, TradeTape};
-    use std::fmt::Write;
+    use crate::recorded_trade_wire::{
+        parse_recorded_trade_sources, write_classified_trade, write_trade_markout,
+    };
+    use crate::TradeClassificationConfig;
     let (instrument, rest) = recorded_source(input)?;
     let mut fields = rest.splitn(4, '\n');
     let mut cutoff = || {
@@ -3713,34 +3716,11 @@ fn recorded_trade_results(
         quote_max_age_seconds: max_age,
     };
     let csvs = fields.next().ok_or("Supply the trade and depth CSVs.")?;
-    let (trades, depth) = csvs
-        .split_at_checked(trade_bytes)
-        .ok_or("Invalid trade CSV length.")?;
-    let depth = DepthTape::parse(depth, &instrument)?;
-    let trades = TradeTape::parse_execution(trades, &instrument)?;
+    let (trades, depth) = parse_recorded_trade_sources(csvs, trade_bytes, &instrument)?;
     let mut text = String::new();
     if let Some(horizon) = horizon {
         for row in trades.trade_markouts(&depth, config, horizon)? {
-            write_classified_trade(&mut text, row.trade);
-            let status = match row.status {
-                TradeMarkoutStatus::Pending => "pending",
-                TradeMarkoutStatus::UnknownSide => "unknown-side",
-                TradeMarkoutStatus::Available => "available",
-                TradeMarkoutStatus::QuoteUnavailable(reason) => trade_side_basis(reason),
-            };
-            writeln!(
-                &mut text,
-                "M\t{}\t{}\t{}",
-                row.horizon_at,
-                status,
-                row.markout_half_ticks
-                    .map(|value| value.to_string())
-                    .unwrap_or_default()
-            )
-            .unwrap();
-            if let Some(quote) = row.horizon_quote {
-                write_trade_quote(&mut text, quote, ["H", "I", "J"]);
-            }
+            write_trade_markout(&mut text, row);
         }
     } else {
         for row in trades.classify_trades(&depth, config)? {
@@ -3748,67 +3728,6 @@ fn recorded_trade_results(
         }
     }
     Ok(text.into_bytes())
-}
-
-fn trade_side_basis(basis: crate::TradeSideBasis) -> &'static str {
-    use crate::TradeSideBasis::*;
-    match basis {
-        Reported => "reported",
-        QuoteMidpoint => "quote-midpoint",
-        AtMidpoint => "at-midpoint",
-        NoDepth => "no-depth",
-        UnsynchronizedDepth => "unsynchronized-depth",
-        IncompleteQuote => "incomplete-quote",
-        StaleQuote => "stale-quote",
-        LockedQuote => "locked-quote",
-    }
-}
-
-fn write_classified_trade(text: &mut String, row: crate::TradeClassification) {
-    use crate::AggressorSide;
-    use std::fmt::Write;
-    let side = match row.side {
-        AggressorSide::Buy => "buy",
-        AggressorSide::Sell => "sell",
-        AggressorSide::Unknown => "unknown",
-    };
-    writeln!(
-        text,
-        "T\t{}\t{}\t{}\t{}\t{}\t{side}\t{}",
-        row.executed_at,
-        row.observed_at,
-        row.sequence,
-        row.price,
-        row.size,
-        trade_side_basis(row.basis)
-    )
-    .unwrap();
-    if let Some(quote) = row.quote {
-        write_trade_quote(text, quote, ["Q", "B", "A"]);
-    }
-}
-
-fn write_trade_quote(text: &mut String, quote: crate::BestQuote, [header, bid, ask]: [&str; 3]) {
-    use std::fmt::Write;
-    writeln!(
-        text,
-        "{header}\t{}\t{}\t{}\t{}",
-        quote.stamp.sequence,
-        quote.stamp.event_at,
-        quote.stamp.observed_at,
-        depth_status_text(quote.status)
-    )
-    .unwrap();
-    for (tag, level) in [(bid, quote.bid), (ask, quote.ask)] {
-        if let Some(level) = level {
-            writeln!(
-                text,
-                "{tag}\t{}\t{}\t{}\t{}",
-                level.stamp.sequence, level.stamp.event_at, level.stamp.observed_at, level.price
-            )
-            .unwrap();
-        }
-    }
 }
 
 #[no_mangle]
@@ -4035,19 +3954,6 @@ fn encode_depth_evidence(
         }
     }
     text
-}
-
-fn depth_status_text(status: crate::DepthStatus) -> String {
-    use crate::DepthStatus;
-    match status {
-        DepthStatus::NoObservation => String::from("no-observation"),
-        DepthStatus::AwaitingSnapshot => String::from("awaiting-snapshot"),
-        DepthStatus::Synchronized => String::from("synchronized"),
-        DepthStatus::SequenceGap { expected, received } => {
-            format!("sequence-gap\t{expected}\t{received}")
-        }
-        DepthStatus::Crossed { sequence } => format!("crossed\t{sequence}"),
-    }
 }
 
 #[no_mangle]

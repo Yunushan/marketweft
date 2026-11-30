@@ -17,14 +17,15 @@ use crate::portfolio::{
 };
 use crate::portfolio_allocation_wire::{portfolio_allocation_report, portfolio_allocation_rows};
 use crate::portfolio_scenario_wire::{portfolio_scenario_report, portfolio_scenario_rows};
+use crate::recorded_trade_wire::{parse_recorded_trade_sources, write_trade_markout};
 use crate::replay::MAX_CALENDAR_CSV_BYTES;
 use crate::screen::MAX_PRICE_BYTES;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::{
     parse_csv, parse_dividends, parse_universe, AggressorSide, AmericanValuation,
     AmericanValuationRequest, FinancialBook, Formula, Instrument, ListingRiskQuery, OptionBook,
-    PriceBook, ScreenComparisonRow, ScreenCutoff, TradeTape, FORMULA_VERSION, MAX_AMERICAN_STEPS,
-    MAX_INPUT_BYTES,
+    PriceBook, ScreenComparisonRow, ScreenCutoff, TradeClassificationConfig, TradeTape,
+    FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_INPUT_BYTES,
 };
 use std::fmt::Write;
 
@@ -44,6 +45,7 @@ pub const MAX_MONTHLY_RETURNS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
 pub const MAX_MACRO_CALENDAR_REQUEST_BYTES: usize = MAX_MACRO_CSV_BYTES + 128;
 pub const MAX_NOTIONAL_BARS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 160;
 pub const MAX_TRADE_PRINTS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
+pub const MAX_TRADE_MARKOUTS_REQUEST_BYTES: usize = 2 * MAX_INPUT_BYTES + 256;
 pub const MAX_DIVIDEND_LEDGER_REQUEST_BYTES: usize = 2 * MAX_CASH_DIVIDEND_CSV_BYTES + 256;
 pub const MAX_SESSION_VOLUME_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
 pub const MAX_LISTING_RISK_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + 256;
@@ -170,6 +172,56 @@ fn recorded_observation_cutoff(known: &str) -> Result<Option<i64>, String> {
             .map(Some)
             .ok_or_else(|| "Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.".into())
     }
+}
+
+/// Replay captured trade markouts with complete quote evidence on the native process.
+pub fn recorded_trade_markouts_request(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > MAX_TRADE_MARKOUTS_REQUEST_BYTES {
+        return Err("Trade markout request exceeds its byte limit.".into());
+    }
+    let request = std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 trade markout request.")?;
+    let mut lines = request.splitn(6, '\n');
+    let [Some(header), Some(instrument), Some(from), Some(through), Some(known), Some(payload)] =
+        std::array::from_fn(|_| lines.next())
+    else {
+        return Err("Invalid trade markout request.".into());
+    };
+    let mut fields = header.splitn(6, '\t');
+    let [Some("marketweft-recorded-trade-markouts"), Some("1"), Some(trade_bytes), Some(horizon), Some(max_age), None] =
+        std::array::from_fn(|_| fields.next())
+    else {
+        return Err("Invalid trade markout protocol or version.".into());
+    };
+    let trade_bytes = trade_bytes
+        .parse::<usize>()
+        .map_err(|_| "Supply the trade CSV byte length.")?;
+    let horizon = horizon
+        .parse::<u32>()
+        .map_err(|_| "Supply a whole-second markout horizon.")?;
+    let quote_max_age_seconds = max_age
+        .parse::<u32>()
+        .map_err(|_| "Supply a whole-second maximum quote age.")?;
+    let times = [from, through, known].map(exact_utc);
+    let [Some(from_at), Some(through_at), Some(known_at)] = times else {
+        return Err("Use YYYY-MM-DDTHH:MM:SSZ trade markout cutoffs.".into());
+    };
+    let config = TradeClassificationConfig {
+        from_at,
+        through_at,
+        known_at,
+        quote_max_age_seconds,
+    };
+    let id = canonical_recorded_instrument(instrument)?;
+    let (trades, depth) = parse_recorded_trade_sources(payload, trade_bytes, &id)?;
+    let rows = trades.trade_markouts(&depth, config, horizon)?;
+    let mut result = format!(
+        "marketweft-recorded-trade-markouts\t{PROTOCOL_VERSION}\t{}\nC\t{instrument}\t{from_at}\t{through_at}\t{known_at}\t{horizon}\t{quote_max_age_seconds}\n",
+        rows.len()
+    );
+    for row in rows {
+        write_trade_markout(&mut result, row);
+    }
+    Ok(result)
 }
 
 /// Replay the observed cash dividend ledger with fixed or dated entitlements.

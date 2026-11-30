@@ -422,3 +422,16 @@ impl DepthTape {
         Ok(book.view())
     }
 }
+
+pub(crate) fn depth_status_text(status: crate::DepthStatus) -> String {
+    use crate::DepthStatus;
+    match status {
+        DepthStatus::NoObservation => String::from("no-observation"),
+        DepthStatus::AwaitingSnapshot => String::from("awaiting-snapshot"),
+        DepthStatus::Synchronized => String::from("synchronized"),
+        DepthStatus::SequenceGap { expected, received } => {
+            format!("sequence-gap\t{expected}\t{received}")
+        }
+        DepthStatus::Crossed { sequence } => format!("crossed\t{sequence}"),
+    }
+}

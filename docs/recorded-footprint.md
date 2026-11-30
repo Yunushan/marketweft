@@ -47,3 +47,24 @@ The horizon is the execution time plus the requested delay. The benchmark uses t
 The report uses the trade's aggressor side. A buy's markout is the horizon bid–ask midpoint minus the execution price. A sell's markout is the execution price minus that midpoint. Values are per unit in the source price's currency. The engine preserves half ticks when the bid and ask sum to an odd tick. [Midpoint benchmark and markout formula](https://www.sec.gov/comments/s7-05-18/s70518-4406380-175663.pdf)
 
 In the demo on June 2, 2025, set the knowledge cutoff to 14:00:02 UTC. The 14:00:01 buy is pending. At 14:00:03 UTC it reports 1.0000005. At 14:00:04 UTC the next buy reports 0.0000005. Advance to 14:00:06 UTC to see the late-ingested sell at −1.5000005 and a different sell at exactly zero. **Download markout audit** exports the trade, the cutoff and horizon, the result status, and the book and quote stamps. It writes empty values for unavailable results and `0` for zero. Rewind to 14:00:04 UTC to recover the original CSV. [Synthetic trades](../crates/core/tests/fixtures/synthetic-trade-markouts.csv) · [Synthetic depth](../crates/core/tests/fixtures/synthetic-trade-markout-depth.csv)
+
+### Native and Python trade markouts
+
+Use the Python SDK with the native research executable to reproduce the same horizon and quote evidence.
+
+```python
+snapshot = engine.recorded_trade_markouts(
+    "NASDAQ:NVDA", trades_csv, depth_csv,
+    from_at="2025-06-02T13:59:57Z", through_at="2025-06-02T14:00:15Z",
+    known_at="2025-06-02T14:00:06Z",
+    horizon_seconds=2, max_quote_age_seconds=4,
+)
+assert snapshot.rows[5].markout_half_ticks == -3_000_001
+assert snapshot.rows[5].horizon_quote.sequence == 101
+```
+
+The snapshot includes both execution bounds, the inclusive knowledge cutoff, and the applied horizon and quote age. Markouts are signed integers in half ticks, each worth 0.0000005 price units. The SDK verifies the calculation from the original prices, side, and quote levels and preserves unavailable values as `None`. [Python SDK](../packages/python-research/README.md)
+
+The `marketweft-research trade-markouts` command reads a UTF-8 request from standard input. Its first line contains five tab-separated fields, in order `marketweft-recorded-trade-markouts`, `1`, the trades CSV byte length, horizon seconds, and maximum quote age in seconds. Four newline-terminated lines follow with the canonical instrument, execution start, execution end and knowledge cutoff. Use exact UTC timestamps. Append the trade and depth CSV bytes in that order. Each CSV may contain up to 8 MiB.
+
+The ASCII response starts with the protocol identifier, version, and trade count. The `C` row echoes the instrument, UTC seconds, horizon and age. Each `T` row carries execution and observation seconds, sequence, price, size, side and classification basis. A `Q` row gives the classification book with optional `B` and `A` bid and ask rows. The `M` row carries horizon UTC seconds, status and optional signed half ticks. A horizon quote uses `H`, `I` and `J` for the book, bid and ask. Quote rows retain sequence, event time and observation time. Book evidence includes its state and any sequence failure. Level evidence includes the exact price ticks.

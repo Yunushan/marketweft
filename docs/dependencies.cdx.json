@@ -6,7 +6,7 @@
     "component": {
       "type": "application",
       "name": "MarketWeft",
-      "version": "0.309.0"
+      "version": "0.310.0"
     }
   },
   "components": [

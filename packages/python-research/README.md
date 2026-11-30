@@ -225,6 +225,8 @@ The read-only MCP tool `listing_downside_risk_as_of` exposes the same calculatio
 
 Call `ResearchEngine.recorded_trade_prints("NASDAQ:NVDA", trades_csv, known_at="2025-06-02T14:00:00Z")` to get individual capture records. The snapshot includes the applied cutoff and prints with exact trade times, full capture sequences, signed prices and sizes in millionths, and reported side. [Recorded print SDKs](../../docs/recorded-tick-bars.md#recorded-print-sdks)
 
+Call `ResearchEngine.recorded_trade_markouts(instrument, trades_csv, depth_csv, from_at=..., through_at=..., known_at=..., horizon_seconds=2, max_quote_age_seconds=4)` for tracked execution-to-horizon price differences. Each row carries `markout_half_ticks`, the horizon status and the original classification and horizon quote evidence. A value of `1` is 0.0000005 price units. `None` preserves missing or pending amounts. [Native and Python trade markouts](../../docs/recorded-footprint.md#native-and-python-trade-markouts)
+
 Call `ResearchEngine.dividend_ledger(instrument, dividends_csv, shares=100, known_at=cutoff)` for the cash dividend events known by an inclusive UTC cutoff. Use `positions_csv` for dated holdings. Each currency movement carries signed deltas and exact resulting balances, including optional reported withholding. [Native and Python dividend replay](../../docs/cash-dividends.md#native-and-python-dividend-replay)
 
 The MCP server exposes `dividend_ledger` as read-only pages with decimal strings for money. [MCP dividend ledger](../../docs/local-mcp-research.md#dividend-ledger)

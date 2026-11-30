@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.310.0 · Native and Python trade markouts
+
+- The native command checks exact UTC cutoffs, framed UTF-8 inputs, original book and quote stamps, zero and signed half ticks. The output reproduces the earlier result after rewind.
+- The installed Python SDK verifies the same states and rejects a contradictory half-tick amount or a quote observed after its horizon.
+
 ## 0.309.0 · Recorded trade markouts
 
 - Rust and Wasm preserve exact half ticks, distinguish the trade observation from its horizon quote, and verify the quote boundary before and after a late report. The fixtures exercise pending, zero, unknown side, stale, locked, incomplete, absent and out-of-sequence quotes.

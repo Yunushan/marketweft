@@ -66,6 +66,7 @@ mod provider_history;
 mod range_bars;
 mod range_oscillators;
 mod range_position;
+mod recorded_trade_wire;
 mod regression_channel;
 mod renko;
 mod replay;

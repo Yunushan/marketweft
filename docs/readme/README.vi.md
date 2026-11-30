@@ -2,7 +2,7 @@
 
 # MarketWeft
 
-**0.309.0 · 0BSD**
+**0.310.0 · 0BSD**
 
 **Ngôn ngữ tài liệu**
 
@@ -15,14 +15,14 @@
 
 MarketWeft là terminal nghiên cứu ưu tiên chạy cục bộ cho nhà phân tích, lập trình viên và người vận hành. Terminal mở OHLCV được cấp quyền, vẽ nến và khối lượng, tính SMA và EMA bằng số dấu phẩy cố định, lưu danh sách theo dõi, tài sản và chỉ báo vào IndexedDB. Sau khi lưu tài nguyên vào bộ đệm, ứng dụng chạy ngoại tuyến. Giá và khối lượng đi kèm là dữ liệu tổng hợp và không cần tài khoản.
 
-MarketWeft 0.307.0 cung cấp khối lượng tương đối theo phiên qua REST, WebSocket, gRPC và MCP chỉ đọc. MarketWeft 0.7.0 bổ sung sàng lọc tập mã theo tỷ suất thay đổi giá dựa trên dữ liệu đã biết tại thời điểm truy vấn. Phát lại theo phiên bao gồm chia tách cổ phiếu, cổ tức tiền mặt, thay đổi thành viên và hủy niêm yết. Kho mã còn có trình quan sát TypeScript chỉ đọc cho dịch vụ trading-bot riêng biệt và lớp bọc Tauri thử nghiệm. Luồng dữ liệu từ nhà cung cấp, đặt lệnh, trình cài đặt có chữ ký và lưu trữ đa người dùng vẫn nằm trong lộ trình. Menu Indicators hiện hiển thị độ biến động Garman–Klass và Rogers–Satchell dưới dạng phần trăm trên mỗi thanh. Với cửa sổ hai thanh, ví dụ đi kèm kết thúc ở 13,207976% và 13,417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) Trong Recorded footprint, ví dụ markout hiển thị báo giá đã biết sau hai giây kể từ lúc khớp lệnh và markout 1,0000005 trên mỗi đơn vị. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts)
+MarketWeft 0.307.0 cung cấp khối lượng tương đối theo phiên qua REST, WebSocket, gRPC và MCP chỉ đọc. MarketWeft 0.7.0 bổ sung sàng lọc tập mã theo tỷ suất thay đổi giá dựa trên dữ liệu đã biết tại thời điểm truy vấn. Phát lại theo phiên bao gồm chia tách cổ phiếu, cổ tức tiền mặt, thay đổi thành viên và hủy niêm yết. Kho mã còn có trình quan sát TypeScript chỉ đọc cho dịch vụ trading-bot riêng biệt và lớp bọc Tauri thử nghiệm. Luồng dữ liệu từ nhà cung cấp, đặt lệnh, trình cài đặt có chữ ký và lưu trữ đa người dùng vẫn nằm trong lộ trình. Menu Indicators hiện hiển thị độ biến động Garman–Klass và Rogers–Satchell dưới dạng phần trăm trên mỗi thanh. Với cửa sổ hai thanh, ví dụ đi kèm kết thúc ở 13,207976% và 13,417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) Trong Recorded footprint, ví dụ markout hiển thị báo giá đã biết sau hai giây kể từ lúc khớp lệnh và markout 1,0000005 trên mỗi đơn vị. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) Lệnh gốc và SDK Python trả về cùng kết quả markout và bằng chứng báo giá gốc như thiết bị đầu cuối. [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts)
 
 [ROADMAP.md](../../ROADMAP.md) · [docs/coverage.md](../../docs/coverage.md) · [Session relative volume service](../local-rest-research.md#session-relative-volume) · [Equity target research SDKs](../portfolio-replay.md#equity-target-research-sdks)
 
 <!-- section:02 -->
 ## Khởi động terminal di động
 
-Tải browser-terminal-attempt-N từ lần kiểm chứng GitHub thành công. Giải nén MarketWeft-browser-0.309.0.zip, giữ dist/ cùng thư mục với serve-terminal.mjs và chạy lệnh tại đó. Mở http://127.0.0.1:4173/ trên trình duyệt hỗ trợ WebAssembly, Canvas, BigInt và IndexedDB. Dùng Node.js 22.12 trở lên. Không phải cài npm. Chờ Offline ready trước khi ngắt mạng.
+Tải browser-terminal-attempt-N từ lần kiểm chứng GitHub thành công. Giải nén MarketWeft-browser-0.310.0.zip, giữ dist/ cùng thư mục với serve-terminal.mjs và chạy lệnh tại đó. Mở http://127.0.0.1:4173/ trên trình duyệt hỗ trợ WebAssembly, Canvas, BigInt và IndexedDB. Dùng Node.js 22.12 trở lên. Không phải cài npm. Chờ Offline ready trước khi ngắt mạng.
 
 ```sh
 node serve-terminal.mjs
