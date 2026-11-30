@@ -16,7 +16,7 @@ version=$(node -p 'require("./package.json").version')
 identifier=$(node -p 'require("./apps/desktop/tauri.conf.json").identifier')
 test -z "$(node -p 'require("./apps/desktop/tauri.conf.json").build.devUrl ?? ""')"
 test -s apps/terminal/dist/index.html
-test "$(npm run --silent tauri -- --version)" = 'tauri-cli 2.12.6'
+test "$(npm run --silent tauri -- --version)" = 'tauri-cli 2.13.0'
 runtime=com.apple.CoreSimulator.SimRuntime.iOS-18-5
 xcrun simctl list runtimes --json |
     jq -e --arg runtime "$runtime" 'any(.runtimes[]; .identifier == $runtime and .isAvailable)' >/dev/null

@@ -11,4 +11,4 @@ description = "Android document-picker export for MarketWeft workspace backups"
 tauri = { version = "2", default-features = false }
 
 [build-dependencies]
-tauri-plugin = { version = "=2.7.4", features = ["build"] }
+tauri-plugin = { version = "=2.8.0", features = ["build"] }

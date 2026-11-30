@@ -1,4 +1,4 @@
-# Platform support · MarketWeft 0.316.0
+# Platform support · MarketWeft 0.317.0
 
 A successful web test validates a specific browser, build and host. Producing a native artifact and validating installation, launch, upgrades and normal operation on its target are separate release gates. Operating system signing and notarization are tracked per platform.
 
@@ -8,7 +8,7 @@ A successful web test validates a specific browser, build and host. Producing a 
 | Windows x64 | Per-user installer, native WebView2 CSV import and same-profile installer upgrade on hosted Windows Server 2022. | Windows client coverage and Authenticode verification. |
 | Windows ARM64 | Per-user installer, installed release startup, same-profile upgrade with an instrumented build and Python research SDK on hosted Windows 11 ARM64. | Authenticode verification. |
 | macOS Apple Silicon / Intel | Per-architecture app archives and read-only disk images. Hosted tests import CSV through the production app's native file picker and verify in-place upgrades with a saved WKWebView workspace in packaged test builds. | Developer ID signing and notarization. |
-| Linux x64 | Ubuntu 24.04 x64 package installation and native CSV import. Debian 12 native window and chart rendering observed through AT-SPI. See [verification](verification.md) and the [advisory review](native-advisories.md). | Broader upgrade coverage, continued backport maintenance and validation on other supported distributions. |
+| Linux x64 | Ubuntu 24.04 x64 package installation and native CSV import. Debian 12 native window and chart rendering observed through AT-SPI. See [verification](verification.md) and the [advisory review](native-advisories.md). | Broader upgrade coverage and validation on other supported distributions. |
 | Linux ARM64 | Browser route and Ubuntu 24.04 ARM64 package installation, native X11 launch and CSV import smoke test. | Broader upgrade coverage and validation on other supported distributions. |
 | Android | Experimental x86_64 and ARM64 debug APK build routes. The x86_64 emulator covers offline startup, native CSV selection, exact chart recovery, an in-place upgrade from 0.177.0, and backup restoration into a fresh installation. | ARM64 runtime and physical-device evidence, and distribution signing. |
 | iOS / iPadOS | Responsive browser route and experimental ARM64 Simulator bundle. Hosted iPhone 16 and iPad (A16) simulators cover Files import, exact chart recovery, backup restoration into a fresh installation, and in-place upgrade from 0.178.0. | Full network disconnection, physical devices and Apple distribution signing. |

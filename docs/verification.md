@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.317.0 · Upstream GLib for the desktop runtime
+
+- Locked Linux x64 and ARM64 dependency graphs each resolve one registry GLib 0.22.11 through Tauri 2.13. The supply-chain inventory contains 612 locked components. The advisory query checked 522 external Cargo and Python build versions and reported the optional Chrono maintenance notice.
+- On Debian 12 x64, the optimized native binary passes the GLib string-array iterator test in both directions and opens the chart, watchlist and import controls in GTK/WebKit through Xvfb. The Linux Tauri CLI reports 2.13.0.
+
 ## 0.316.0 · Forecast error studies
 
 - Rust checks all observed prefixes against an independent rational fit, verifies unrounded mean absolute errors and exercises the maximum 100,000-bar history with alternating price bounds.

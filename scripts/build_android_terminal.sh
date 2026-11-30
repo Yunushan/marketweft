@@ -10,7 +10,7 @@ esac
 
 repository=$(git rev-parse --show-toplevel)
 version=$(node -p 'require("./package.json").version')
-test "$(npm run --silent tauri -- --version)" = 'tauri-cli 2.12.6'
+test "$(npm run --silent tauri -- --version)" = 'tauri-cli 2.13.0'
 test -s apps/terminal/dist/index.html
 test -d "$NDK_HOME"
 rustup target add "$rust_target"

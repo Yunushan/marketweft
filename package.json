@@ -1,6 +1,6 @@
 {
   "name": "marketweft",
-  "version": "0.316.0",
+  "version": "0.317.0",
   "private": true,
   "license": "0BSD",
   "type": "module",
@@ -20,6 +20,6 @@
     "test:browser": "tsc -p apps/terminal && vite build apps/terminal && playwright test -c apps/terminal/playwright.config.mjs"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.12.6"
+    "@tauri-apps/cli": "2.13.0"
   }
 }

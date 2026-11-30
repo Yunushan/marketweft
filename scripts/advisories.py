@@ -5,7 +5,6 @@ import sys
 import tomllib
 from urllib.request import Request, urlopen
 from urllib.parse import quote
-from desktop_backport import FIXED_ADVISORIES, verified_glib
 from supply_chain import python_build_component
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,12 +23,11 @@ def is_maintenance_notice(name, advisory):
 
 
 def scan(locks):
-    backport = verified_glib()
     registry = {(p["name"], p["version"]) for lock in locks
                        for p in tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
                        if "source" in p}
     python = python_build_component()
-    packages = [("crates.io", name, version) for name, version in sorted(registry | {backport})]
+    packages = [("crates.io", name, version) for name, version in sorted(registry)]
     packages.append(("PyPI", python["name"], python["version"]))
     findings = []
     for start in range(0, len(packages), 100):
@@ -45,10 +43,7 @@ def scan(locks):
         for (ecosystem, name, version), result in zip(batch, results):
             for item in result.get("vulns", []):
                 advisory = item["id"]
-                if (ecosystem == "crates.io" and (name, version) == backport and backport not in registry
-                        and advisory in FIXED_ADVISORIES):
-                    status = "fixed in verified backport"
-                elif ecosystem == "crates.io" and is_maintenance_notice(name, advisory):
+                if ecosystem == "crates.io" and is_maintenance_notice(name, advisory):
                     status = "maintenance notice"
                 else:
                     status = "open vulnerability"

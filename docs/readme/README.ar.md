@@ -2,7 +2,7 @@
 
 # MarketWeft
 
-**0.316.0 · 0BSD**
+**0.317.0 · 0BSD**
 
 **لغات التوثيق**
 
@@ -23,7 +23,7 @@ MarketWeft محطة بحث محلية للمحللين والمطورين وال
 
 يتيح MarketWeft 0.307.0 الحجم النسبي للجلسة عبر REST وWebSocket وgRPC وMCP للقراءة فقط. MarketWeft 0.7.0 فرز أعضاء الكون حسب عائد السعر وفق البيانات المعروفة عند وقت الاستعلام. تشمل إعادة التشغيل وفق الجلسات تجزئات الأسهم والتوزيعات النقدية وتغير العضوية والشطب. يتضمن المستودع أيضًا مراقب TypeScript للقراءة فقط لخدمة trading-bot مستقلة وغلاف Tauri تجريبيًا. لا تزال تغذيات البيانات وإدخال الأوامر والمثبّتات الموقّعة والاستضافة متعددة المستخدمين على خارطة الطريق.
 
-</div> تتضمن قائمة المؤشرات الآن تقلب غارمان–كلاس وتقلب روجرز–ساتشيل كنسب مئوية لكل شمعة. عند استخدام نافذة من شمعتين، ينتهي المثال المرفق بقيمتي 13.207976% و13.417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) في شاشة تدفق الصفقات المسجّل، يعرض المثال السعر المعروف بعد ثانيتين من التنفيذ ويعيد حساب فرق السعر بدقة قدرها 1.0000005 لكل وحدة. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) يعيد الأمر المحلي وحزمة Python فروق أسعار الصفقات وأدلة التسعير الأصلية نفسها التي تعرضها المحطة. [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) تعيد REST وWebSocket وgRPC وMCP للقراءة فقط صفحات فروق أسعار الصفقات نفسها. [Trade markout service](../local-rest-research.md#recorded-trade-markouts) تضيف قائمة المؤشرات تقلب باركنسون ويانغ–تشانغ والتقلب المحقق وثنائي القوة بفترات مستقلة ونتائج CSV دقيقة. [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) تضيف قائمة المؤشرات FRAMA وSuperSmoother ومرشح التمرير العالي ثنائي القطب وRoofing Filter بإعدادات مستقلة لكل لوحة ونتائج CSV دقيقة. [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters) تضيف أدوات الرسم منحنيي بيزيه التربيعي والتكعيبي القابلين للتحرير، مع عرض دقيق لسعر نقطة المنتصف الموقّع ووقتها بالتوقيت العالمي. [Bézier curves](../chart-workspace.md#bézier-curves) يعرض تحليل نطاق الشمعة الظلين والجسم الموقّع والنطاق الكامل، مع نتائج CSV دقيقة وحدود زمنية مستقلة. [Candle range breakdown](../chart-workspace.md#candle-range-breakdown) تعرض مؤشرات بواقي الانحدار وخطأ التنبؤ لخطوة واحدة ومتوسط الخطأ المطلق أخطاءً بإشارتها وفترات بدء مستقلة ونتائج CSV دقيقة. [Forecast error studies](../chart-workspace.md#regression-residual-and-forecast-errors)
+</div> تتضمن قائمة المؤشرات الآن تقلب غارمان–كلاس وتقلب روجرز–ساتشيل كنسب مئوية لكل شمعة. عند استخدام نافذة من شمعتين، ينتهي المثال المرفق بقيمتي 13.207976% و13.417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) في شاشة تدفق الصفقات المسجّل، يعرض المثال السعر المعروف بعد ثانيتين من التنفيذ ويعيد حساب فرق السعر بدقة قدرها 1.0000005 لكل وحدة. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) يعيد الأمر المحلي وحزمة Python فروق أسعار الصفقات وأدلة التسعير الأصلية نفسها التي تعرضها المحطة. [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) تعيد REST وWebSocket وgRPC وMCP للقراءة فقط صفحات فروق أسعار الصفقات نفسها. [Trade markout service](../local-rest-research.md#recorded-trade-markouts) تضيف قائمة المؤشرات تقلب باركنسون ويانغ–تشانغ والتقلب المحقق وثنائي القوة بفترات مستقلة ونتائج CSV دقيقة. [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) تضيف قائمة المؤشرات FRAMA وSuperSmoother ومرشح التمرير العالي ثنائي القطب وRoofing Filter بإعدادات مستقلة لكل لوحة ونتائج CSV دقيقة. [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters) تضيف أدوات الرسم منحنيي بيزيه التربيعي والتكعيبي القابلين للتحرير، مع عرض دقيق لسعر نقطة المنتصف الموقّع ووقتها بالتوقيت العالمي. [Bézier curves](../chart-workspace.md#bézier-curves) يعرض تحليل نطاق الشمعة الظلين والجسم الموقّع والنطاق الكامل، مع نتائج CSV دقيقة وحدود زمنية مستقلة. [Candle range breakdown](../chart-workspace.md#candle-range-breakdown) تعرض مؤشرات بواقي الانحدار وخطأ التنبؤ لخطوة واحدة ومتوسط الخطأ المطلق أخطاءً بإشارتها وفترات بدء مستقلة ونتائج CSV دقيقة. [Forecast error studies](../chart-workspace.md#regression-residual-and-forecast-errors) يستخدم الغلاف الأصلي Tauri 2.13 وGLib 0.22.11 من المصدر الرسمي على Linux. [Native dependencies](../native-advisories.md#upstream-glib)
 
 [ROADMAP.md](../../ROADMAP.md) · [docs/coverage.md](../../docs/coverage.md) · [Session relative volume service](../local-rest-research.md#session-relative-volume) · [Equity target research SDKs](../portfolio-replay.md#equity-target-research-sdks)
 
@@ -32,7 +32,7 @@ MarketWeft محطة بحث محلية للمحللين والمطورين وال
 
 <div dir="rtl">
 
-نزّل browser-terminal-attempt-N من تحقق GitHub ناجح وفك MarketWeft-browser-0.316.0.zip. أبقِ dist/ بجوار serve-terminal.mjs ونفّذ الأمر في المجلد نفسه. افتح http://127.0.0.1:4173/ بمتصفح يدعم WebAssembly وCanvas وBigInt وIndexedDB. يتطلب المشغّل Node.js 22.12 أو أحدث ولا يحتاج تثبيت npm. انتظر Offline ready قبل قطع الاتصال.
+نزّل browser-terminal-attempt-N من تحقق GitHub ناجح وفك MarketWeft-browser-0.317.0.zip. أبقِ dist/ بجوار serve-terminal.mjs ونفّذ الأمر في المجلد نفسه. افتح http://127.0.0.1:4173/ بمتصفح يدعم WebAssembly وCanvas وBigInt وIndexedDB. يتطلب المشغّل Node.js 22.12 أو أحدث ولا يحتاج تثبيت npm. انتظر Offline ready قبل قطع الاتصال.
 
 </div>
 
