@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Close Interquartile Range uses version 119. Each pane stores its `close_iqr` setting with `enabled` and an observation `period`.
+
 Close Median Absolute Deviation uses version 118. Each pane stores its `close_mad` setting with `enabled` and an observation `period`.
 
 Parabolic SAR uses version 117. Each pane stores its `parabolic_sar` setting with `enabled`. The saved source bars reproduce the stop levels.

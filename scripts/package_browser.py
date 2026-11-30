@@ -105,6 +105,8 @@ Import parabolic-sar.csv and enable Parabolic SAR. Compare 14:15 UTC with
 14:16 UTC on June 3, 2025 to see the first exact stop reversal.
 Import close-mad.csv and enable Close Median Absolute Deviation with period
 four. It reports 1.5 at 14:10 UTC and 3 at 14:11 UTC on June 3, 2025.
+Try Close Interquartile Range with period four on the same closes. The
+first complete window reports 27.75, and the final window reports 6.25.
 Import gap-and-body.csv and choose Gap and body contributions to compare the
 opening gap, signed candle body and exact prior-close evidence at each cutoff.
 Import rolling-regression.csv and enable Least Squares Moving Average with a

@@ -54,13 +54,24 @@ pub fn observed_close_distributions(
 }
 
 pub(crate) fn quartile<T: Copy + Into<i128>>(sorted: &[T], numerator: usize) -> i128 {
-    let rank = numerator * (sorted.len() - 1);
+    rounded_div(
+        quartile_numerator(sorted.len(), numerator, |index| sorted[index].into()),
+        4,
+    )
+}
+
+/// Return the type 7 quartile multiplied by four, before any rounding.
+pub(crate) fn quartile_numerator(
+    length: usize,
+    numerator: usize,
+    value_at: impl Fn(usize) -> i128,
+) -> i128 {
+    let rank = numerator * (length - 1);
     let (index, remainder) = (rank / 4, (rank % 4) as i128);
-    let left = sorted[index].into();
-    let right = sorted
-        .get(index + 1)
-        .copied()
-        .unwrap_or(sorted[index])
-        .into();
-    rounded_div(left * (4 - remainder) + right * remainder, 4)
+    let left = value_at(index);
+    if remainder == 0 {
+        4 * left
+    } else {
+        left * (4 - remainder) + value_at(index + 1) * remainder
+    }
 }

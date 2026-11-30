@@ -4281,6 +4281,14 @@ pub extern "C" fn mw_rolling_close_order_statistics(period: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_rolling_close_interquartile_range(period: usize) -> u32 {
+    process(|input| {
+        crate::rolling_close_interquartile_range(period, &indicator_closes(input)?)
+            .map(encode_indicator_values)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_rolling_close_median_absolute_deviation(period: usize) -> u32 {
     process(|input| {
         crate::rolling_close_median_absolute_deviation(period, &indicator_closes(input)?)

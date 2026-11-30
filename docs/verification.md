@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.351.0 · Close Interquartile Range
+
+- Native Rust verifies signed type 7 quartiles against independently sorted windows, one-round subtraction, genuine zero, the 100,000-close lookback and the existing seasonal and close distribution quartiles.
+- Wasm, TypeScript and offline Chromium reproduce the exact cutoff fixture. Chromium verifies independent pane periods, byte-identical CSV rewind and workspace version 119 restoration.
+
 ## 0.350.0 · Close Median Absolute Deviation
 
 - Native Rust verifies the rolling rank algorithm against an independent sorted-distance calculation, the 100,000-close test, exact half ticks, signed extrema and existing close statistics.

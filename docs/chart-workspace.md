@@ -632,6 +632,14 @@ A close-to-close return connects adjacent observed closes, including across a mi
 
 With a two-observation window, the bundled example ends at 2.612214%, 2.651254%, 2.60951% and 3.269979% respectively. The analysis columns are `parkinson_2`, `yang_zhang_2`, `realized_volatility_2` and `bipower_volatility_2`. Workspace backups that contain these studies use version 96. [Synthetic fixture](../crates/core/tests/fixtures/synthetic-rolling-log-volatility.csv)
 
+### Close Interquartile Range
+
+Enable **Close Interquartile Range** in **Indicators** to measure the distance between the 25th and 75th percentiles of the latest observed closes. Each pane sets a period from 1 to 100,000 observations. The study uses type 7 interpolation between ranked closes, subtracts the exact quartiles, and rounds the spread to the nearest price millionth. [R’s interquartile range definition](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/IQR.html)
+
+The analysis CSV field `close_iqr_<period>` preserves blank warm-up, actual zero and exact cutoffs. The study reads only observed closes across missing intervals. It uses its own scale in price units.
+
+Import `close-mad.csv` and choose a four-bar period. The first full window reports 27.75 with the observed close of 100. Four tied closes produce zero. The study reports 3.75 at 14:10 UTC and 4.5 at 14:11 UTC on June 3, 2025. The final cutoff gives 6.25 at period four and 6 at period five. Workspace version 119 saves the two periods independently. [Generated fixture](../crates/core/tests/fixtures/synthetic-close-mad.csv) · [Workspace backup](workspace-backup.md)
+
 ### Close Median Absolute Deviation
 
 Enable **Close Median Absolute Deviation** in **Indicators**. Each pane sets its own period from 1 to 100,000 observed closes. The study takes the median of the absolute differences from the exact median close in each complete window. The unscaled result uses price units. It retains half ticks throughout the calculation and rounds the final value to the nearest price millionth. [NIST definition](https://www.itl.nist.gov/div898/software/dataplot/refman2/auxillar/mad.htm)

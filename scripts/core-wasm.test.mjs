@@ -214,6 +214,16 @@ test('Theil–Sen regression keeps exact signed endpoints and median close resid
   assert.throws(() => core.theilSenRegression(tooLong[0].time, tooLong[512].time, tooLong), /512 observed closes/);
 });
 
+test('rolling close IQR keeps exact type 7 interpolation, warm-up and zeros', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-close-mad.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const run = bars => core.rollingCloseInterquartileRange(4, bars);
+  const expected = [null, null, null, 27750000n, 25750000n, 25250000n, 0n, 750000n, 3750000n, 4500000n, 6250000n];
+  assert.deepEqual(run(bars), expected);
+  assert.deepEqual(run(bars.slice(0, 9)), expected.slice(0, 9));
+  assert.equal(core.rollingCloseInterquartileRange(5, bars).at(-1), 6000000n);
+});
+
 test('rolling close MAD keeps exact half-tick rounding, warm-up and genuine zero', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-close-mad.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

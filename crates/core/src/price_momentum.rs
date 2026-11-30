@@ -1,4 +1,5 @@
 use crate::{
+    close_distribution::quartile_numerator,
     donchian::RollingExtrema,
     history::{typical_sum, valid_second, validate_bar_time, validate_ohlcv},
     indicator::exponential_tail,
@@ -184,6 +185,25 @@ pub fn rolling_close_median_absolute_deviation(
                 merged_rank(left_count, right_count, upper_position, left, right)
             };
             rounded_div(lower + upper, 4) as i64
+        },
+    ))
+}
+
+/// Return the third quartile minus the first in each complete close window.
+/// Both interpolated quartiles retain their fractions until the final spread.
+pub fn rolling_close_interquartile_range(
+    period: usize,
+    closes: &[i64],
+) -> Result<Vec<Option<i64>>, String> {
+    validate_closes(period, closes)?;
+    Ok(rolling_price_windows(
+        period,
+        closes,
+        |window, ordered, _| {
+            let value_at = |index: usize| ordered[window.rank_at((index + 1) as i128)];
+            let lower = quartile_numerator(period, 1, value_at);
+            let upper = quartile_numerator(period, 3, value_at);
+            rounded_div(upper - lower, 4) as i64
         },
     ))
 }

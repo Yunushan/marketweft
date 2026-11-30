@@ -124,10 +124,12 @@ const ANNUAL_RETURN_PATHS_BACKUP_VERSION = 115
 const THEIL_SEN_REGRESSION_BACKUP_VERSION = 116
 const PARABOLIC_SAR_BACKUP_VERSION = 117
 const CLOSE_MAD_BACKUP_VERSION = 118
+const CLOSE_IQR_BACKUP_VERSION = 119
 const SAMPLE_VERSION = 1
 
 function backupVersion({ preferences, series }: CatalogData) {
   const studies = Object.values(preferences.studies ?? {})
+  if (studies.some(pane => pane?.close_iqr)) return CLOSE_IQR_BACKUP_VERSION
   if (studies.some(pane => pane?.close_mad)) return CLOSE_MAD_BACKUP_VERSION
   if (studies.some(pane => pane?.parabolic_sar)) return PARABOLIC_SAR_BACKUP_VERSION
   if (Object.values(preferences.annotations ?? {}).some(entries => entries.some(entry => entry.kind === 'theil-sen-regression')))
@@ -424,6 +426,7 @@ export async function verifyWorkspaceBackup(
     THEIL_SEN_REGRESSION_BACKUP_VERSION,
     PARABOLIC_SAR_BACKUP_VERSION,
     CLOSE_MAD_BACKUP_VERSION,
+    CLOSE_IQR_BACKUP_VERSION,
     PRICE_VOLUME_SCATTER_BACKUP_VERSION,
     NORMALIZED_PRICE_AND_RANGE_BACKUP_VERSION,
     STOCHASTIC_RSI_AND_ULTIMATE_BACKUP_VERSION,
