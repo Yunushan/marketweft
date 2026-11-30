@@ -1,4 +1,4 @@
-use marketweft_core::{parse_universe, PriceBook, ScreenCutoff};
+use marketweft_core::{parse_universe, MarketBreadth, PriceBook, ScreenCutoff};
 
 const MEMBERSHIP: &str = include_str!("fixtures/synthetic-universe.csv");
 const PRICES: &str = include_str!("fixtures/synthetic-universe-prices.csv");
@@ -26,6 +26,7 @@ fn heatmap_reconciles_with_screen_and_reports_covered_weight() {
         ranking.sort_by_key(|listing| &listing.listing.listing_id);
         expected.sort_by_key(|listing| &listing.listing.listing_id);
         assert_eq!(ranking, expected);
+        assert_eq!(map.breadth, MarketBreadth::from_screen(&expected));
         map
     };
     let before = query(300, 300);
@@ -188,4 +189,77 @@ fn comparison_reconciles_independent_classification_weight_and_price_revisions()
     assert!(book
         .compare_heatmaps(&metadata, baseline, before, cutoff(-1, 960))
         .is_err());
+}
+
+#[test]
+fn sector_breadth_counts_exact_prices_across_late_reports_and_zero_weights() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = format!(
+        "{}\nDEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:13:00Z,49.999999\nDEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:14:00Z,50\n",
+        PRICES.trim_end(),
+    );
+    let book = PriceBook::parse(&universe, &prices).unwrap();
+    let metadata = SECTORS.replace("Financials,0.4", "Financials,0");
+    assert_ne!(metadata, SECTORS);
+    let start = universe.checkpoints()[0];
+    let query = |known| {
+        book.heatmap(&metadata, start, start + 600, start + known)
+            .unwrap()
+    };
+    let financial = |map: &marketweft_core::Heatmap<'_>| {
+        let sector = map
+            .groups
+            .iter()
+            .find(|group| group.sector.as_deref() == Some("Financials"))
+            .unwrap();
+        assert_eq!(sector.known_weight, 0);
+        assert_eq!(sector.covered_weight, 0);
+        (sector.breadth, sector.listings[0].ranking.return_units)
+    };
+    let before = query(600);
+    assert_eq!(
+        financial(&before),
+        (
+            MarketBreadth {
+                missing: 1,
+                ..MarketBreadth::default()
+            },
+            None
+        )
+    );
+    assert_eq!(before.breadth.net_advances(), Some(1));
+    let negative_tick = query(780);
+    assert_eq!(
+        financial(&negative_tick),
+        (
+            MarketBreadth {
+                declining: 1,
+                ..MarketBreadth::default()
+            },
+            Some(0)
+        )
+    );
+    assert_eq!(negative_tick.breadth.net_advances(), Some(0));
+    let unchanged = query(840);
+    assert_eq!(
+        financial(&unchanged),
+        (
+            MarketBreadth {
+                unchanged: 1,
+                ..MarketBreadth::default()
+            },
+            Some(0)
+        )
+    );
+    assert_eq!(unchanged.breadth.net_advances(), Some(1));
+    let revised = query(960);
+    assert_eq!(revised.groups.len(), 1);
+    assert_eq!(
+        revised.groups[0].breadth,
+        MarketBreadth {
+            advancing: 2,
+            ..MarketBreadth::default()
+        }
+    );
+    assert_eq!(query(600), before);
 }

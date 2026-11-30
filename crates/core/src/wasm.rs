@@ -2283,18 +2283,20 @@ fn heatmap_sources(
 
 fn append_heatmap(text: &mut String, map: crate::Heatmap<'_>) {
     use std::fmt::Write;
-    writeln!(
+    write!(
         text,
-        "H\t{}\t{}\t{}",
+        "H\t{}\t{}\t{}\t",
         map.known_weight,
         map.covered_weight,
         optional_number(map.contribution)
     )
     .unwrap();
+    crate::screen::append_breadth_fields(text, map.breadth);
+    text.push('\n');
     for group in map.groups {
-        writeln!(
+        write!(
             text,
-            "S\t{}\t{}\t{}\t{}\t{}",
+            "S\t{}\t{}\t{}\t{}\t{}\t",
             group.sector.as_deref().unwrap_or_default(),
             group.known_weight,
             group.covered_weight,
@@ -2302,6 +2304,8 @@ fn append_heatmap(text: &mut String, map: crate::Heatmap<'_>) {
             optional_number(group.contribution)
         )
         .unwrap();
+        crate::screen::append_breadth_fields(text, group.breadth);
+        text.push('\n');
         for listing in group.listings {
             let rank = listing.ranking;
             let report = listing.classification.as_ref();

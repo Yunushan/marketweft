@@ -22,6 +22,14 @@ For each listing, select the latest effective report at or before the target tha
 - Sector weighted return is the sum of weight × return divided by that sector's covered weight. Contribution divides the same observed numerator by known weight across the universe. Missing inputs provide no contribution, and their known weights stay in the coverage denominator.
 - Both measures show a dash when their denominator is zero. Observed contribution is partial when coverage is incomplete. Contributions aggregate from the same unrounded numerators. Displayed rows can differ from a displayed total by rounding. The engine rounds each price ratio to 12 decimal places before weighting, then displays returns and contributions to four decimal percentage places with midpoint rounding away from zero.
 
+## Sector breadth
+
+The **Sector heatmap** counts advancing, declining, unchanged and missing members for each sector and for the entire snapshot. These counts compare the exact baseline and target close ticks. A listing belongs to the sector report visible at the target’s effective and known cutoffs. A listing with either close absent counts as missing. Listings with a blank weight or a reported zero weight still count when their closes are available.
+
+At an effective time of 14:10 UTC on June 2, 2025 and a known time of 14:10 UTC, Technology has one advancing member and Financials has one missing member. Advance the known time to 14:12 UTC for one advancing member in each sector. At 14:16 UTC both advancing members appear in Technology after the classification revision. Rewind to 14:10 UTC to recover the original sector counts and missing close.
+
+The two-cutoff comparison shows breadth in each sector and the universe total on both sides. In the TypeScript SDK, `sectorHeatmap` and `compareSectorHeatmaps` expose `breadth` for the totals and for every group. The SDK returns `null` for net advances when no member has both closes. An observed balance of advancing and declining members yields zero.
+
 ## Verified demo cutoffs
 
 | Effective UTC | Known UTC | Sector and weight evidence |

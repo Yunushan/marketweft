@@ -285,6 +285,8 @@ to see the USD reversal and EUR payment on separate rows.
 Below the rankings, choose Load demo sectors or upload universe-sectors.csv
 with the matching membership and price reports. The Sector heatmap shows
 each listing's sector, weight, price return and observed contribution.
+Compare sector breadth at effective 14:10 UTC on June 2, 2025 with two known
+cutoffs. At 14:10 one close is missing. At 14:16 both advances are in Technology.
 
 Open Financial statements under Historical replay. Start financial demo,
 or import financial-filings.csv and financial-market-caps.csv. Compare the

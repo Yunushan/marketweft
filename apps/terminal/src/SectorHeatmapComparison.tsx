@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Heatmap, HeatmapComparison, HeatmapListing, MarketCore, ScreenCutoff, SectorGroup } from './market-core'
 import { fixed } from './fixed-point'
+import { SectorBreadth } from './SectorBreadth'
 import { utc } from './workspace'
 
 type Cutoffs = { before: ScreenCutoff; after: ScreenCutoff }
@@ -40,6 +41,7 @@ function SectorEvidence({ group }: { group?: SectorGroup }) {
     {percentage(group.coveredWeight)} of {percentage(group.knownWeight)} covered
     <br />Weighted return {percentage(group.weightedReturn)}
     <br />Contribution {percentage(group.contribution)}
+    <br /><SectorBreadth {...group.breadth} />
   </>
 }
 
@@ -110,6 +112,7 @@ export function SectorHeatmapComparison({ core, membership, prices, metadata, ba
               {sides.map(side => <td key={side}>
                 {percentage(result[side].coveredWeight)} of {percentage(result[side].knownWeight)} covered
                 <br />Contribution {percentage(result[side].contribution)}
+                <br /><SectorBreadth {...result[side].breadth} />
               </td>)}
             </tr>
             {sectors.map(sector => <tr key={sector ?? ''}>

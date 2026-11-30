@@ -28,6 +28,31 @@ test('long-shadow patterns keep the observed signed trend and shortened close cu
   assert.ok(engine.replayCandlePatterns(calendar, 60, bars, utc(close)).every(hit => hit.kind !== 'shooting-star'))
 })
 
+test('point-in-time sector breadth uses exact closes even when percentage and weight are zero', async () => {
+  const [membership, prices, sectors] = await Promise.all(['universe', 'universe-prices', 'universe-sectors'].map(name =>
+    readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')))
+  const engine = await createResearchEngine(wasm)
+  const start = '2025-06-02T14:00:00Z'
+  const effective = '2025-06-02T14:10:00Z'
+  const revision = prices.trimEnd() + '\nDEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:13:00Z,49.999999\n'
+  const metadata = sectors.replace('Financials,0.4', 'Financials,0')
+  const query = known => engine.sectorHeatmap(membership, revision, metadata, start, effective, known)
+  const before = query(effective)
+  assert.deepEqual(before.breadth, { advancing: 1, declining: 0, unchanged: 0, missing: 1, netAdvances: 1 })
+  assert.deepEqual(before.groups.find(group => group.sector === 'Financials').breadth,
+    { advancing: 0, declining: 0, unchanged: 0, missing: 1, netAdvances: null })
+  const known = '2025-06-02T14:13:00Z'
+  const after = query(known)
+  const financials = after.groups.find(group => group.sector === 'Financials')
+  assert.equal(financials.listings[0].returnUnits, 0n)
+  assert.equal(financials.knownWeight, 0)
+  assert.deepEqual(financials.breadth, { advancing: 0, declining: 1, unchanged: 0, missing: 0, netAdvances: -1 })
+  assert.deepEqual(after.breadth, { advancing: 1, declining: 1, unchanged: 0, missing: 0, netAdvances: 0 })
+  assert.deepEqual(engine.compareSectorHeatmaps(membership, revision, metadata, start,
+    { effective, known: effective }, { effective, known }), { before, after })
+  assert.deepEqual(query(effective), before)
+})
+
 test('the installed SDK ranks Normal Q–Q evidence at two cutoffs', async () => {
   const engine = await createResearchEngine(wasm);
   const csv = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8');

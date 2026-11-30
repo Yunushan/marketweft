@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.353.0 · Point-in-time sector breadth
+
+- Native Rust reconciles every heatmap total with the point-in-time screen, checks a decline of one tick despite a rounded return of zero, and verifies zero-weight counts, missing closes, true unchanged and classification revisions.
+- Wasm and TypeScript preserve exact counts and distinguish zero net advances from unavailable net advances. Offline Chromium verifies the full two-cutoff comparison, membership changes, rewind and the 360-pixel viewport.
+
 ## 0.352.0 · Quadratic Regression Channel
 
 - Native Rust verifies exact five- and seven-close curves, signed half ticks, the enclosing residual, and the 100,000-observation signed price bound alongside other regression drawings.

@@ -4,6 +4,7 @@ import type { MarketCore, SectorGroup } from './market-core'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import { SectorHeatmapComparison } from './SectorHeatmapComparison'
+import { SectorBreadth } from './SectorBreadth'
 import demoSectors from '../../../crates/core/tests/fixtures/synthetic-universe-sectors.csv?raw'
 
 function percent(units: bigint | number | null, missing = 'Missing'): string {
@@ -29,6 +30,7 @@ function SectorTiles({ group }: { group: SectorGroup }) {
         <p>{percent(group.coveredWeight)} of {percent(group.knownWeight)} weight covered</p>
         <p>Weighted return <strong>{percent(group.weightedReturn, '—')}</strong></p>
         <p>Contribution <strong>{percent(group.contribution, '—')}</strong></p>
+        <p><SectorBreadth {...group.breadth} /></p>
       </header>
       <ul className="sector-tiles">
         {group.listings.map((listing) => (
@@ -144,6 +146,7 @@ export function SectorHeatmap({ core, membership, prices, baseline, effective, k
             <span>Covered weight <strong>{percent(map.coveredWeight)}</strong></span>
             <span>Listings missing weight <strong>{missingWeights}</strong></span>
             <span>Observed contribution <strong>{percent(map.contribution, '—')}</strong></span>
+            <SectorBreadth {...map.breadth} />
           </p>
           <p>{metadata?.source}</p>
           <p>Tile width follows known weight. Color shows return and stripes mark a missing return.</p>

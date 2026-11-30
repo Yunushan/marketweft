@@ -3,6 +3,7 @@ import { expect, test } from './fixtures.mjs'
 import { catalogContents } from './catalog-fixtures.mjs'
 
 const utc = (t) => '2025-06-02T' + t + 'Z'
+const breadth = region => region.getByRole('group', { name: 'Market breadth', exact: true })
 
 async function start(page) {
   await page.getByRole('button', { name: 'Historical replay' }).click()
@@ -36,15 +37,19 @@ test('offline heatmap reconciles ranked constituents, partial coverage and revis
   await expect(status).toContainText('Known weight 100%')
   await expect(status).toContainText('Covered weight 60%')
   await expect(status).toContainText('Observed contribution 1.2%')
+  await expect(breadth(status)).toHaveText('1 advancing · 0 declining · 0 unchanged · 1 missing')
+  await expect(breadth(financials)).toHaveText('0 advancing · 0 declining · 0 unchanged · 1 missing')
   await expect(technology).toContainText('Weighted return 2%')
   await expect(financials.getByRole('listitem')).toHaveAttribute('data-return', 'missing')
   await query('14:10:00', '14:12:00')
   await expect(status).toContainText('Covered weight 100%')
   await expect(status).toContainText('Observed contribution 6%')
   await expect(financials).toContainText('Weighted return 12%')
+  await expect(breadth(financials)).toHaveText('1 advancing · 0 declining · 0 unchanged · 0 missing')
   await query('14:10:00', '14:16:00')
   await expect(financials).toHaveCount(0)
   await expect(technology).toContainText('Weighted return 1.6%')
+  await expect(breadth(technology)).toHaveText('2 advancing · 0 declining · 0 unchanged · 0 missing')
   const beta = technology.getByRole('listitem').filter({ hasText: 'BETA-001' })
   await beta.locator('summary').click()
   await expect(beta).toContainText('Screen rank2')
@@ -53,9 +58,11 @@ test('offline heatmap reconciles ranked constituents, partial coverage and revis
   await expect(map.getByRole('listitem')).toHaveCount(1)
   await query('14:35:00', '14:35:00')
   await expect(map.getByText('No members at these cutoffs.')).toBeVisible()
+  await expect(breadth(status)).toHaveText('0 advancing · 0 declining · 0 unchanged · 0 missing')
   await query('14:45:00', '14:45:00')
   await expect(map.getByRole('region', { name: 'Unclassified' })).toContainText('BETA-002')
   await expect(status).toContainText('Listings missing weight 1')
+  await expect(breadth(map.getByRole('region', { name: 'Unclassified' }))).toHaveText('0 advancing · 0 declining · 0 unchanged · 1 missing')
   await query('14:50:00', '14:50:00')
   await expect(map.getByRole('region', { name: 'Industrials' })).toContainText('ALFA-001')
   await expect(financials).toContainText('BETA-002')
@@ -64,6 +71,7 @@ test('offline heatmap reconciles ranked constituents, partial coverage and revis
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
   await query('14:10:00', '14:10:00')
   await expect(status).toContainText('Covered weight 60%')
+  await expect(breadth(status)).toHaveText('1 advancing · 0 declining · 0 unchanged · 1 missing')
 })
 
 test('sector CSV rejects foreign membership and leaves the current heatmap and catalog intact', async ({ page }) => {
@@ -117,6 +125,8 @@ test('offline sector comparison retains exact weight and return revisions across
   const sectors = comparison.getByRole('table', { name: 'Sector heatmap comparison' })
   const total = sectors.getByRole('row', { name: /Universe total/ }).getByRole('cell')
   await expect(total.nth(0)).toContainText('60% of 100% covered')
+  await expect(breadth(total.nth(0))).toHaveText('1 advancing · 0 declining · 0 unchanged · 1 missing')
+  await expect(breadth(total.nth(1))).toHaveText('2 advancing · 0 declining · 0 unchanged · 0 missing')
   await expect(total.nth(1)).toContainText('85% of 85% covered')
   await expect(total.nth(1)).toContainText('Contribution 1.7059%')
   const financials = sectors.getByRole('row', { name: /Financials/ }).getByRole('cell')

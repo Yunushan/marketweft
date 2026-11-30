@@ -13,7 +13,7 @@ export type {
   PortfolioSnapshot,
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
-  MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
+  Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
   AnnualReturnPoint, MonthlySeasonality, SeasonalReturnBox, DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, QuadraticRegressionChannel, RegressionChannel, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint,
   TimeUnderwaterPoint,
@@ -68,6 +68,8 @@ export interface MarketResearch {
   universeScreen: MarketCore['universeScreen']
   universeScreenReport: MarketCore['universeScreenReport']
   marketBreadthSeries: MarketCore['marketBreadthSeries']
+  sectorHeatmap: MarketCore['sectorHeatmap']
+  compareSectorHeatmaps: MarketCore['compareSectorHeatmaps']
   compareUniverseRanks: MarketCore['compareUniverseRanks']
   listingDownsideRiskAsOf(membership: string, closes: string, leftListingId: string, rightListingId: string,
     query: ListingRiskQuery): ListingDownsideRiskSnapshot
@@ -150,6 +152,8 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     universeScreen: core.universeScreen,
     universeScreenReport: core.universeScreenReport,
     marketBreadthSeries: core.marketBreadthSeries,
+    sectorHeatmap: core.sectorHeatmap,
+    compareSectorHeatmaps: core.compareSectorHeatmaps,
     compareUniverseRanks: core.compareUniverseRanks,
     listingDownsideRiskAsOf(membership, closes, leftListingId, rightListingId, query) {
       const rows = core.listingDownsideRisk(membership, closes, leftListingId, rightListingId, query)

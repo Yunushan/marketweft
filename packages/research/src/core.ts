@@ -644,12 +644,14 @@ interface WeightTotals {
 }
 
 export interface SectorGroup extends WeightTotals {
+  breadth: MarketBreadth;
   sector: string | null;
   weightedReturn: bigint | null;
   listings: HeatmapListing[];
 }
 
 export interface Heatmap extends WeightTotals {
+  breadth: MarketBreadth;
   groups: SectorGroup[];
 }
 
@@ -2439,19 +2441,20 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     const optionalInt = (value: string) => value === '' ? null : Number(value);
     const optionalBigInt = (value: string) => value === '' ? null : BigInt(value);
     const [summary, ...lines] = text.replace(/\n$/, '').split('\n');
-    const [kind, knownWeight, coveredWeight, net] = summary.split('\t');
-    if (kind !== 'H') throw new Error('Invalid heatmap summary from the calculation engine.');
+    const [kind, knownWeight, coveredWeight, net, ...breadth] = summary.split('\t');
+    if (kind !== 'H' || breadth.length !== 5) throw new Error('Invalid heatmap summary from the calculation engine.');
     const map: Heatmap = {
       knownWeight: Number(knownWeight), coveredWeight: Number(coveredWeight),
-      contribution: optionalBigInt(net), groups: [],
+      contribution: optionalBigInt(net), breadth: decodeMarketBreadth(breadth), groups: [],
     };
     for (const line of lines) {
       const [type, ...fields] = line.split('\t');
       if (type === 'S') {
-        const [sector, known, covered, weightedReturn, contribution] = fields;
+        const [sector, known, covered, weightedReturn, contribution, ...breadth] = fields;
+        if (breadth.length !== 5) throw new Error('Invalid sector breadth from the calculation engine.');
         map.groups.push({ sector: sector || null, knownWeight: Number(known),
           coveredWeight: Number(covered), weightedReturn: optionalBigInt(weightedReturn),
-          contribution: optionalBigInt(contribution), listings: [] });
+          contribution: optionalBigInt(contribution), breadth: decodeMarketBreadth(breadth), listings: [] });
       } else {
         const group = map.groups.at(-1);
         if (type !== 'L' || !group) throw new Error('Invalid heatmap record from the calculation engine.');

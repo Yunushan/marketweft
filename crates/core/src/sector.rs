@@ -1,7 +1,7 @@
 use crate::{
     history::{decimal, exact_utc},
     screen::rounded_div,
-    PriceBook, ScreenCutoff, ScreenRow, UniverseBook, SCALE,
+    MarketBreadth, PriceBook, ScreenCutoff, ScreenRow, UniverseBook, SCALE,
 };
 use std::collections::BTreeMap;
 
@@ -29,6 +29,7 @@ pub struct HeatmapListing<'a> {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SectorGroup<'a> {
+    pub breadth: MarketBreadth,
     pub sector: Option<String>,
     pub listings: Vec<HeatmapListing<'a>>,
     pub known_weight: i64,
@@ -40,6 +41,7 @@ pub struct SectorGroup<'a> {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Heatmap<'a> {
+    pub breadth: MarketBreadth,
     pub groups: Vec<SectorGroup<'a>>,
     pub known_weight: i64,
     pub covered_weight: i64,
@@ -205,6 +207,7 @@ impl<'a> PriceBook<'a> {
             .sum::<i64>();
         let mut by_sector = BTreeMap::<Option<&str>, SectorGroup>::new();
         let mut sums = BTreeMap::<Option<&str>, i128>::new();
+        let mut breadth = MarketBreadth::default();
         for (ranking, classification) in listings {
             let sector = classification.and_then(|report| report.sector.as_deref());
             let weight = classification.and_then(|report| report.weight);
@@ -214,6 +217,7 @@ impl<'a> PriceBook<'a> {
                     i128::from(weight) * rounded_div((current - baseline) * RETURN_SCALE, baseline)
                 });
             let group = by_sector.entry(sector).or_insert_with(|| SectorGroup {
+                breadth: MarketBreadth::default(),
                 sector: sector.map(str::to_owned),
                 listings: Vec::new(),
                 known_weight: 0,
@@ -221,6 +225,8 @@ impl<'a> PriceBook<'a> {
                 weighted_return: None,
                 contribution: None,
             });
+            breadth.record_pair(ranking.baseline, ranking.current);
+            group.breadth.record_pair(ranking.baseline, ranking.current);
             group.known_weight += weight.unwrap_or_default();
             if let Some(value) = weighted {
                 group.covered_weight += weight.unwrap_or_default();
@@ -250,6 +256,7 @@ impl<'a> PriceBook<'a> {
                 .then_with(|| a.sector.cmp(&b.sector))
         });
         Ok(Heatmap {
+            breadth,
             known_weight,
             covered_weight: groups.iter().map(|group| group.covered_weight).sum(),
             groups,

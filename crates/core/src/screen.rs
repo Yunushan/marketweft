@@ -71,7 +71,7 @@ impl MarketBreadth {
         breadth
     }
 
-    fn record_pair(
+    pub(crate) fn record_pair(
         &mut self,
         baseline: Option<PriceObservation>,
         current: Option<PriceObservation>,
@@ -100,7 +100,7 @@ pub(crate) fn write_market_breadth(output: &mut String, rows: &[ScreenRow<'_>]) 
     output.push('\n');
 }
 
-fn append_breadth_fields(output: &mut String, breadth: MarketBreadth) {
+pub(crate) fn append_breadth_fields(output: &mut String, breadth: MarketBreadth) {
     use std::fmt::Write;
 
     let net = breadth
