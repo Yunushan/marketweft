@@ -1823,56 +1823,56 @@ pre {
   gap: .6rem;
   margin-top: .8rem;
 }
-.normal-qq {
+.return-plot-panel {
   padding: 0 1rem 1rem;
 }
-.normal-qq-figure {
+.return-figure {
   margin: 1rem 0;
 }
-.normal-qq-figure figcaption {
+.return-figure figcaption {
   margin-bottom: .4rem;
 }
-.normal-qq-plot {
+.return-plot {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   gap: .25rem .5rem;
 }
-.normal-qq-range {
+.return-plot-range {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.normal-qq-plot canvas {
+.return-plot canvas {
   width: 100%;
   background: #101922;
   border: 1px solid #354657;
 }
-.normal-qq-ticks, .normal-qq-plot p {
+.return-plot-ticks, .return-plot p {
   grid-column: 2;
 }
-.normal-qq-ticks {
+.return-plot-ticks {
   display: flex;
   justify-content: space-between;
   font-variant-numeric: tabular-nums;
 }
-.normal-qq-plot p {
+.return-plot p {
   margin: 0;
   text-align: center;
 }
-.normal-qq-evidence {
+.return-evidence {
   overflow-x: auto;
 }
-.normal-qq-evidence table {
+.return-evidence table {
   width: 100%;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
-.normal-qq-evidence th, .normal-qq-evidence td {
+.return-evidence th, .return-evidence td {
   text-align: left;
   padding: .35rem .5rem;
 }
-.normal-qq-evidence button {
+.return-evidence button {
   white-space: nowrap;
 }

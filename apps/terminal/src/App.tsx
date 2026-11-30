@@ -101,6 +101,7 @@ const chartTypeLabels: Record<ChartType, string> = {
   'gap-and-body': 'Gap and body contributions',
   'close-distribution': 'Close distribution',
   'return-distribution': 'Return distribution',
+  'return-ecdf': 'Cumulative return distribution',
   'normal-qq': 'Normal Q–Q',
   'high-low-band': 'High-low band',
   'rebased-percent': 'Rebased percent change',

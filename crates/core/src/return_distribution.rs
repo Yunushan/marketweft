@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{cmp::Ordering, collections::BTreeMap};
 
 use crate::{history::validate_bar_time, MAX_BARS, MAX_TICKS};
 
@@ -34,7 +34,7 @@ pub fn observed_return_distribution(
     let width = i128::from(width_basis_points) * 10_000;
     let mut bins = BTreeMap::new();
     let coverage = visit_observed_returns(closes, |pair| {
-        let change = i128::from(pair.close - pair.prior_close);
+        let change = i128::from(pair.change());
         let lower = (change * 100_000_000).div_euclid(i128::from(pair.prior_close) * width) * width;
         let bin = bins.entry(lower).or_insert(ReturnBin {
             lower,
@@ -62,6 +62,24 @@ pub(crate) struct ObservedReturn {
     pub prior_close: i64,
 }
 
+impl ObservedReturn {
+    pub fn change(self) -> i64 {
+        self.close - self.prior_close
+    }
+
+    pub fn percent_millionths(self) -> i128 {
+        let numerator = i128::from(self.change()) * 100_000_000;
+        let denominator = i128::from(self.prior_close);
+        ((numerator.abs() + denominator / 2) / denominator) * numerator.signum()
+    }
+
+    fn cmp_ratio(self, other: Self) -> Ordering {
+        // Both products fit in i128 for the supported fixed-point inputs.
+        (i128::from(self.close) * i128::from(other.prior_close))
+            .cmp(&(i128::from(other.close) * i128::from(self.prior_close)))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ReturnCoverage {
     pub pairs: u32,
@@ -69,7 +87,16 @@ pub(crate) struct ReturnCoverage {
     pub unchanged: u32,
 }
 
-pub(crate) fn visit_observed_returns(
+pub(crate) fn rank_observed_returns(
+    closes: &[(i64, Option<i64>)],
+) -> Result<(Vec<ObservedReturn>, ReturnCoverage), String> {
+    let mut pairs = Vec::new();
+    let coverage = visit_observed_returns(closes, |pair| pairs.push(pair))?;
+    pairs.sort_unstable_by(|a, b| a.cmp_ratio(*b).then_with(|| a.at.cmp(&b.at)));
+    Ok((pairs, coverage))
+}
+
+fn visit_observed_returns(
     closes: &[(i64, Option<i64>)],
     mut visit: impl FnMut(ObservedReturn),
 ) -> Result<ReturnCoverage, String> {

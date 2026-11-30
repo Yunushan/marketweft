@@ -4723,6 +4723,27 @@ pub extern "C" fn mw_observed_normal_qq() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_observed_return_ecdf() -> u32 {
+    process(|input| {
+        let report = crate::observed_return_ecdf(&return_observations(input)?)?;
+        let mut bytes = Vec::with_capacity(12 + report.steps.len() * 56);
+        for count in [report.pairs, report.unavailable, report.unchanged] {
+            bytes.extend_from_slice(&count.to_le_bytes());
+        }
+        for step in report.steps {
+            bytes.extend_from_slice(&step.change.to_le_bytes());
+            bytes.extend_from_slice(&step.prior_close.to_le_bytes());
+            bytes.extend_from_slice(&step.percent.to_le_bytes());
+            bytes.extend_from_slice(&step.first_at.to_le_bytes());
+            bytes.extend_from_slice(&step.last_at.to_le_bytes());
+            bytes.extend_from_slice(&step.count.to_le_bytes());
+            bytes.extend_from_slice(&step.cumulative.to_le_bytes());
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_observed_return_distribution(width_basis_points: u32) -> u32 {
     process(|input| {
         let closes = return_observations(input)?;

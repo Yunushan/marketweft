@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.342.0 · Cumulative return distribution
+
+- Native Rust verifies exact ratio ties across different prior prices, near-zero returns with equal displayed values, signed wide values, the 99,999-pair limit and cutoff rewind.
+- Wasm, TypeScript and Chromium verify cumulative shares on the historical fixture. Chromium also checks a tied jump, exact CSV and rewind, incomplete rollups, export permission and workspace backup restore.
+
 ## 0.341.0 · Native and Python Normal Q–Q
 
 - The native command agrees with the Rust protocol and verifies exact cutoff echo, ranked source timestamps, empty results, invalid versions and request bounds.

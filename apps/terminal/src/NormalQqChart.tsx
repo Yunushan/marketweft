@@ -7,11 +7,10 @@ import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import type { MarketCore, NormalQq } from './market-core'
 import { returnCloseObservations } from './return-close-observations'
+import { ReturnChartPlot, WIDTH, HEIGHT } from './ReturnChartPlot'
 import type { Asset } from './workspace'
 
 const PAGE_SIZE = 12
-const WIDTH = 640
-const HEIGHT = 216
 const INSET = 8
 const utc = (at: number) => formatAnnotationAnchor('time', at)
 const sigma = (value: number) => fixed(BigInt(value), 6)
@@ -88,7 +87,7 @@ export function NormalQqChart({ asset, core, timeframe, cutoff, exportOptions, l
       { type: 'text/csv;charset=utf-8' }))
   }
 
-  return <section className="normal-qq" aria-label="Normal Q–Q chart">
+  return <section className="return-plot-panel" aria-label="Normal Q–Q chart">
     {exportOptions && <button className="outline" type="button" onClick={download} disabled={!points?.length}>
       Download Normal Q–Q CSV
     </button>}
@@ -97,21 +96,11 @@ export function NormalQqChart({ asset, core, timeframe, cutoff, exportOptions, l
     {result.report && <p role="status">Eligible returns {points?.length} · Unavailable pairs {result.report.unavailable} · Unchanged {result.report.unchanged}</p>}
     {points && !points.length && <p>At least one adjacent pair of positive closes is needed.</p>}
     {firstPoint && lastPoint && <>
-      <figure className="normal-qq-figure">
-        <figcaption>Observed return (%)</figcaption>
-        <div className="normal-qq-plot">
-          <div className="normal-qq-range" aria-hidden="true">
-            <span>{fixed(lastPoint.percent, 6)}%</span><span>{fixed(firstPoint.percent, 6)}%</span>
-          </div>
-          <canvas ref={canvas} width={WIDTH} height={HEIGHT} role="img"
-            aria-label="Ordered returns against standard normal quantiles" />
-          <div className="normal-qq-ticks" aria-hidden="true">
-            <span>{sigma(firstPoint.quantile)}</span><span>{sigma(lastPoint.quantile)}</span>
-          </div>
-          <p>Standard normal quantile (σ)</p>
-        </div>
-      </figure>
-      <div className="normal-qq-evidence">
+      <ReturnChartPlot canvas={canvas} label="Ordered returns against standard normal quantiles"
+        xLabel="Standard normal quantile (σ)" yLabel="Observed return (%)"
+        xRange={[sigma(firstPoint.quantile), sigma(lastPoint.quantile)]}
+        yRange={[fixed(firstPoint.percent, 6) + '%', fixed(lastPoint.percent, 6) + '%']} />
+      <div className="return-evidence">
         <table aria-label="Ranked return evidence">
           <thead><tr><th scope="col">Rank</th><th scope="col">Quantile</th><th scope="col">Return</th>
             <th scope="col">Prior close</th><th scope="col">Observed close</th></tr></thead>

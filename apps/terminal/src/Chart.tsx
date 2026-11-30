@@ -106,6 +106,7 @@ const chartNames: Record<ChartType, string> = {
   'confirmed-swings': 'confirmed close swing',
   'close-distribution': 'close distribution',
   'return-distribution': 'return distribution',
+  'return-ecdf': 'cumulative return distribution',
   'normal-qq': 'Normal Q–Q',
   ohlc: 'OHLC bar',
   'heikin-ashi': 'Heikin-Ashi',

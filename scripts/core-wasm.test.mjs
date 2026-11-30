@@ -43,6 +43,25 @@ test('Normal Q–Q uses signed ranks and exact cutoff evidence', async () => {
   assert.deepEqual(core.observedNormalQq(bars.slice(0, 5)), early);
 });
 
+test('cumulative return steps retain exact ties and UTC rewind', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8')
+  const bars = core.parseCsv(source)
+  const early = core.observedReturnEcdf(bars.slice(0, 5))
+  const late = core.observedReturnEcdf(bars)
+  assert.deepEqual([early.pairs, early.unavailable, early.unchanged], [4, 0, 1])
+  assert.deepEqual([late.pairs, late.unavailable, late.unchanged], [8, 2, 1])
+  assert.deepEqual(late.steps[0], {
+    change: -4000000n, priorClose: 102000000n, percent: -3921569n,
+    count: 1, cumulative: 1, firstAt: bars[7].time, lastAt: bars[7].time,
+  })
+  assert.equal(late.steps.at(-1).cumulative, 8)
+  assert.deepEqual(core.observedReturnEcdf(bars.slice(0, 5)), early)
+  const tied = core.observedReturnEcdf([
+    { time: 1, close: 100 }, { time: 2, close: 110 }, { time: 3, close: 121 },
+  ])
+  assert.deepEqual(tied.steps.map(step => [step.count, step.cumulative, step.percent]), [[2, 2, 10000000n]])
+});
+
 test('return distribution uses exact signed ratios and reconciles availability before and after rewind', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

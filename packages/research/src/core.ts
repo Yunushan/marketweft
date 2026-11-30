@@ -1428,6 +1428,23 @@ export interface NormalQq {
   points: NormalQqPoint[];
 }
 
+export interface ReturnEcdfStep {
+  change: bigint;
+  priorClose: bigint;
+  percent: bigint;
+  firstAt: number;
+  lastAt: number;
+  count: number;
+  cumulative: number;
+}
+
+export interface ReturnEcdf {
+  pairs: number;
+  unavailable: number;
+  unchanged: number;
+  steps: ReturnEcdfStep[];
+}
+
 export interface ReturnDistributionBin {
   lower: bigint;
   upper: bigint;
@@ -1571,6 +1588,7 @@ export interface MarketCore {
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   observedDrawdown(bars: readonly Bar[]): (DrawdownPoint | null)[];
   observedTimeUnderwater(bars: readonly Bar[]): TimeUnderwaterPoint[];
+  observedReturnEcdf(observations: readonly ReturnDistributionObservation[]): ReturnEcdf;
   observedNormalQq(observations: readonly ReturnDistributionObservation[]): NormalQq;
   observedReturnDistribution(widthBasisPoints: number, observations: readonly ReturnDistributionObservation[]): ReturnDistribution;
   observedCloseDistributions(bars: readonly Bar[], size: number): CloseDistribution[];
@@ -1808,6 +1826,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_observed_time_underwater(): number;
   mw_monthly_returns(firstYear: number, lastYear: number, knownThrough: bigint): number;
   mw_observed_normal_qq(): number;
+  mw_observed_return_ecdf(): number;
   mw_observed_return_distribution(widthBasisPoints: number): number;
   mw_observed_close_distributions(size: number): number;
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
@@ -3366,6 +3385,29 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
           prior: readClose(start + 4), current: readClose(start + 20),
           percent: percent === WIDE_MISSING ? null : percent };
       });
+    },
+    observedReturnEcdf(observations) {
+      if (observations.length > 100000) throw new Error('Use at most 100,000 closes.');
+      putReturnObservations(observations, 'Cumulative return distributions');
+      const result = output(api.mw_observed_return_ecdf());
+      const headerSize = 12;
+      const stepSize = 56;
+      if (result.byteLength < headerSize || (result.byteLength - headerSize) % stepSize !== 0) {
+        throw new Error('Invalid cumulative return distribution result.');
+      }
+      const steps = Array.from({ length: (result.byteLength - headerSize) / stepSize }, (_, index) => {
+        const offset = headerSize + index * stepSize;
+        return {
+          change: result.getBigInt64(offset, true), priorClose: result.getBigInt64(offset + 8, true),
+          percent: signed128(result, offset + 16),
+          firstAt: Number(result.getBigInt64(offset + 32, true)), lastAt: Number(result.getBigInt64(offset + 40, true)),
+          count: result.getUint32(offset + 48, true), cumulative: result.getUint32(offset + 52, true),
+        };
+      });
+      return {
+        pairs: result.getUint32(0, true), unavailable: result.getUint32(4, true),
+        unchanged: result.getUint32(8, true), steps,
+      };
     },
     observedNormalQq(observations) {
       if (observations.length > 100000) throw new Error('Use at most 100,000 closes.');

@@ -180,6 +180,16 @@ The Python result retains all exact fields as integers. The command and SDK use 
 
 REST, WebSocket, gRPC and read-only MCP also expose the same bins. Continue with the last `next_offset` and original inputs to keep the full coverage counters on each page. [Return distribution service](local-rest-research.md#return-distribution) · [Read-only MCP](local-mcp-research.md#return-distribution)
 
+### Cumulative return distribution chart
+
+Choose **Cumulative return distribution** to see the share of observed returns at or below each return. The step rises at each observed return by the number of exact ties divided by the eligible pair count. A missing or nonpositive close breaks the adjacent pair. Completed fixed or session buckets contribute at their closing time, and a returned incomplete bucket leaves a gap. [Empirical cumulative distribution function](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/ecdf.html)
+
+The engine orders exact price-change ratios and combines equal ratios even when the prior prices differ. The displayed percentage is rounded to six decimal places. The evidence table gives the size of each jump, the cumulative fraction and the first and last contributing UTC closes. Select the first close to highlight the jump and share its UTC cursor with a linked pane.
+
+Import the bundled `return-distribution.csv`. At 14:04 UTC, the lowest return is −1% and accounts for 1 of 4 eligible pairs. At 14:12 UTC, the lowest return is −3.921569% and accounts for 1 of 8. The final step includes all eight returns at or below 2.040816%. Rewinding to 14:04 UTC restores the earlier steps.
+
+With a redistribution grant, export the full curve as CSV with the exact price change and prior close in ticks, cumulative numerator and denominator, missing counts and both UTC evidence times. The plot uses the whole sample as you page through the evidence table. Backup version 110 saves the chart selection.
+
 ### Normal QQ chart
 
 Choose **Normal Q–Q** to plot ordered close-to-close returns against theoretical standard normal quantiles. The horizontal axis measures standard deviations and the vertical axis measures observed percentage returns. A near-linear pattern is consistent with normal-shaped returns. Curvature can reveal asymmetry or heavier or lighter tails. The theoretical quantiles use Filliben plotting positions. [NIST normal probability plot](https://www.itl.nist.gov/div898/handbook/eda/section3/normprpl.htm)

@@ -1,4 +1,4 @@
-use crate::return_distribution::visit_observed_returns;
+use crate::return_distribution::rank_observed_returns;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NormalQqPoint {
@@ -20,16 +20,7 @@ pub struct NormalQq {
 /// Compare ordered adjacent positive-close returns against a standard normal distribution.
 /// Quantiles are in millionths of a standard deviation and returns in millionths of a percentage point.
 pub fn observed_normal_qq(closes: &[(i64, Option<i64>)]) -> Result<NormalQq, String> {
-    let mut pairs = Vec::new();
-    let coverage = visit_observed_returns(closes, |pair| pairs.push(pair))?;
-    // Ordering by close/prior close is equivalent to ordering by return. The
-    // products fit in i128 for the supported fixed-point inputs.
-    pairs.sort_unstable_by(|a, b| {
-        (i128::from(a.close) * i128::from(b.prior_close))
-            .cmp(&(i128::from(b.close) * i128::from(a.prior_close)))
-            .then_with(|| a.at.cmp(&b.at))
-    });
-
+    let (pairs, coverage) = rank_observed_returns(closes)?;
     let samples = pairs.len();
     let half = samples.div_ceil(2);
     let quantiles: Vec<_> = (0..half)
@@ -44,12 +35,9 @@ pub fn observed_normal_qq(closes: &[(i64, Option<i64>)]) -> Result<NormalQq, Str
             } else {
                 -quantiles[samples - index - 1]
             };
-            let numerator = i128::from(pair.close - pair.prior_close) * 100_000_000;
-            let denominator = i128::from(pair.prior_close);
-            let percent = ((numerator.abs() + denominator / 2) / denominator) * numerator.signum();
             NormalQqPoint {
                 quantile,
-                percent,
+                percent: pair.percent_millionths(),
                 prior_at: pair.prior_at,
                 prior_close: pair.prior_close,
                 at: pair.at,
