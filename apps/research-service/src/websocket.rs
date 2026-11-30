@@ -109,6 +109,21 @@ pub(crate) async fn recorded_trade_prints(
     .await
 }
 
+pub(crate) async fn recorded_trade_markouts(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::recorded_trade_markouts,
+    )
+    .await
+}
+
 pub(crate) async fn dividend_ledger(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,

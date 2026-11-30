@@ -2,7 +2,7 @@
 
 # MarketWeft
 
-**0.310.0 · 0BSD**
+**0.311.0 · 0BSD**
 
 **పత్రాల భాషలు**
 
@@ -15,14 +15,14 @@
 
 MarketWeft విశ్లేషకులు, డెవలపర్లు, నిర్వాహకుల కోసం స్థానిక పరిశోధన టెర్మినల్. అనుమతి ఉన్న OHLCV ఫైళ్లను తెరుస్తుంది, క్యాండిళ్లు మరియు పరిమాణం చూపిస్తుంది, స్థిర దశాంశంతో SMA, EMA లెక్కిస్తుంది. గమనిక జాబితా, ఎంచుకున్న సాధనం, సూచికలు IndexedDBలో ఉంటాయి. వనరులు కాష్ అయిన తర్వాత ఆఫ్‌లైన్‌లో పనిచేస్తుంది. అందించిన ధరలు, పరిమాణం కృత్రిమమైనవి. ఖాతా అవసరం లేదు.
 
-MarketWeft 0.307.0 REST, WebSocket, gRPC మరియు చదవడానికి మాత్రమే ఉపయోగించే MCP ద్వారా సెషన్ సాపేక్ష వాల్యూమ్‌ను అందిస్తుంది. MarketWeft 0.7.0లో ప్రశ్న సమయానికి తెలిసిన ధరల రాబడిని బట్టి సమూహ సభ్యులకు ర్యాంకు ఇవ్వవచ్చు. సెషన్ ఆధారిత రీప్లేలో షేరు విభజనలు, నగదు డివిడెండ్లు, సభ్యత్వం, డీలిస్టింగ్ ఉన్నాయి. వేరే trading-bot సేవ కోసం చదవడానికి మాత్రమే TypeScript అబ్జర్వర్, ప్రయోగాత్మక Tauri ర్యాపర్ కూడా ఉన్నాయి. డేటా ఫీడ్లు, ఆర్డర్లు, సంతకం చేసిన ఇన్‌స్టాలర్లు, బహుళ వినియోగదారుల హోస్టింగ్ రోడ్‌మ్యాప్‌లో ఉన్నాయి. Indicators మెనూలో ఇప్పుడు Garman–Klass, Rogers–Satchell అస్థిరతలు ఒక్కో బార్‌కు శాతాలుగా కనిపిస్తాయి. రెండు బార్ల వ్యవధిని ఎంచుకుంటే, ఇచ్చిన ఉదాహరణ చివరి విలువలు 13.207976%, 13.417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) Recorded footprintలో ట్రేడ్ మార్క్‌అవుట్ ఉదాహరణ అమలు తర్వాత రెండు సెకన్లకు తెలిసిన కోట్‌ను, యూనిట్‌కు 1.0000005 మార్క్‌అవుట్‌ను చూపిస్తుంది. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) నేటివ్ కమాండ్, Python SDK టెర్మినల్‌లో కనిపించే అదే ట్రేడ్ మార్క్‌అవుట్‌లను, అసలు కోట్ ఆధారాలను ఇస్తాయి. [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts)
+MarketWeft 0.307.0 REST, WebSocket, gRPC మరియు చదవడానికి మాత్రమే ఉపయోగించే MCP ద్వారా సెషన్ సాపేక్ష వాల్యూమ్‌ను అందిస్తుంది. MarketWeft 0.7.0లో ప్రశ్న సమయానికి తెలిసిన ధరల రాబడిని బట్టి సమూహ సభ్యులకు ర్యాంకు ఇవ్వవచ్చు. సెషన్ ఆధారిత రీప్లేలో షేరు విభజనలు, నగదు డివిడెండ్లు, సభ్యత్వం, డీలిస్టింగ్ ఉన్నాయి. వేరే trading-bot సేవ కోసం చదవడానికి మాత్రమే TypeScript అబ్జర్వర్, ప్రయోగాత్మక Tauri ర్యాపర్ కూడా ఉన్నాయి. డేటా ఫీడ్లు, ఆర్డర్లు, సంతకం చేసిన ఇన్‌స్టాలర్లు, బహుళ వినియోగదారుల హోస్టింగ్ రోడ్‌మ్యాప్‌లో ఉన్నాయి. Indicators మెనూలో ఇప్పుడు Garman–Klass, Rogers–Satchell అస్థిరతలు ఒక్కో బార్‌కు శాతాలుగా కనిపిస్తాయి. రెండు బార్ల వ్యవధిని ఎంచుకుంటే, ఇచ్చిన ఉదాహరణ చివరి విలువలు 13.207976%, 13.417559%. [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) Recorded footprintలో ట్రేడ్ మార్క్‌అవుట్ ఉదాహరణ అమలు తర్వాత రెండు సెకన్లకు తెలిసిన కోట్‌ను, యూనిట్‌కు 1.0000005 మార్క్‌అవుట్‌ను చూపిస్తుంది. [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) నేటివ్ కమాండ్, Python SDK టెర్మినల్‌లో కనిపించే అదే ట్రేడ్ మార్క్‌అవుట్‌లను, అసలు కోట్ ఆధారాలను ఇస్తాయి. [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST, WebSocket, gRPC, చదవడానికి మాత్రమే ఉండే MCP ఒకే ట్రేడ్ మార్క్‌అవుట్ పేజీలను ఇస్తాయి. [Trade markout service](../local-rest-research.md#recorded-trade-markouts)
 
 [ROADMAP.md](../../ROADMAP.md) · [docs/coverage.md](../../docs/coverage.md) · [Session relative volume service](../local-rest-research.md#session-relative-volume) · [Equity target research SDKs](../portfolio-replay.md#equity-target-research-sdks)
 
 <!-- section:02 -->
 ## పోర్టబుల్ టెర్మినల్ ప్రారంభించండి
 
-విజయవంతమైన GitHub పరీక్ష నుంచి browser-terminal-attempt-N దిగుమతి చేసుకోండి. MarketWeft-browser-0.310.0.zip విడదీసి dist/ ను serve-terminal.mjs పక్కన ఉంచండి. అక్కడే ఆదేశాన్ని నడపండి. WebAssembly, Canvas, BigInt, IndexedDB ఉన్న బ్రౌజర్‌లో http://127.0.0.1:4173/ తెరవండి. Node.js 22.12 లేదా కొత్తది కావాలి. npm స్థాపన అక్కరలేదు. కనెక్షన్ ఆపేముందు Offline ready కోసం వేచి ఉండండి.
+విజయవంతమైన GitHub పరీక్ష నుంచి browser-terminal-attempt-N దిగుమతి చేసుకోండి. MarketWeft-browser-0.311.0.zip విడదీసి dist/ ను serve-terminal.mjs పక్కన ఉంచండి. అక్కడే ఆదేశాన్ని నడపండి. WebAssembly, Canvas, BigInt, IndexedDB ఉన్న బ్రౌజర్‌లో http://127.0.0.1:4173/ తెరవండి. Node.js 22.12 లేదా కొత్తది కావాలి. npm స్థాపన అక్కరలేదు. కనెక్షన్ ఆపేముందు Offline ready కోసం వేచి ఉండండి.
 
 ```sh
 node serve-terminal.mjs

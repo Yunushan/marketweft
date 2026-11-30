@@ -33,6 +33,18 @@ pub enum DepthStatus {
     Crossed { sequence: u64 },
 }
 
+impl DepthStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NoObservation => "no-observation",
+            Self::AwaitingSnapshot => "awaiting-snapshot",
+            Self::Synchronized => "synchronized",
+            Self::SequenceGap { .. } => "sequence-gap",
+            Self::Crossed { .. } => "crossed",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DepthView {
     pub status: DepthStatus,
@@ -426,12 +438,10 @@ impl DepthTape {
 pub(crate) fn depth_status_text(status: crate::DepthStatus) -> String {
     use crate::DepthStatus;
     match status {
-        DepthStatus::NoObservation => String::from("no-observation"),
-        DepthStatus::AwaitingSnapshot => String::from("awaiting-snapshot"),
-        DepthStatus::Synchronized => String::from("synchronized"),
         DepthStatus::SequenceGap { expected, received } => {
-            format!("sequence-gap\t{expected}\t{received}")
+            format!("{}\t{expected}\t{received}", status.as_str())
         }
-        DepthStatus::Crossed { sequence } => format!("crossed\t{sequence}"),
+        DepthStatus::Crossed { sequence } => format!("{}\t{sequence}", status.as_str()),
+        _ => status.as_str().into(),
     }
 }

@@ -13,23 +13,25 @@ use crate::{
         PortfolioFxRow, PortfolioScenarioCoverage, PortfolioScenarioPath,
         PortfolioScenarioPercentiles, PortfolioScenariosPage, PortfolioScenariosQuery,
         RankComparisonLeg, RankComparisonPage, RankComparisonQuery, RankComparisonRow,
-        RecordedNotionalBar, RecordedNotionalBarsPage, RecordedNotionalBarsQuery,
-        RecordedTradePrint, RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenPage,
-        ScreenQuery, ScreenRow, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
-        SessionRelativeVolumeRow,
+        RecordedMarkoutLevel, RecordedMarkoutQuote, RecordedNotionalBar, RecordedNotionalBarsPage,
+        RecordedNotionalBarsQuery, RecordedTradeMarkoutRow, RecordedTradeMarkoutsPage,
+        RecordedTradeMarkoutsQuery, RecordedTradePrint, RecordedTradePrintsPage,
+        RecordedTradePrintsQuery, ScreenPage, ScreenQuery, ScreenRow, SessionRelativeVolumePage,
+        SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
     },
     ApiError,
 };
 use axum::http::StatusCode;
 use marketweft_core::{
     monthly_returns, parse_csv, parse_dividend_positions, parse_dividends, parse_exact_utc,
-    parse_replay_dividends, parse_sessions, parse_universe, session_relative_volume, AggressorSide,
-    AmericanValuationRequest, CashOptionError, DividendKind, EquityTargetBook, ExerciseStyle,
-    Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount, FxBook, Instrument,
-    ListingRiskQuery, MacroCalendar, MonthWindow, MonthlyClose, OptionAnalytics, OptionBook,
-    OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook,
-    PriceObservation, ReportKind, ScenarioAllocation, ScenarioConfig, ScreenComparisonLeg,
-    ScreenCutoff, ThreeQuantiles, TradeTape, UniverseAction, FORMULA_VERSION, MAX_AMERICAN_STEPS,
+    parse_replay_dividends, parse_sessions, parse_universe, session_relative_volume,
+    AmericanValuationRequest, BestQuote, CashOptionError, DepthStatus, DepthTape, DividendKind,
+    EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount,
+    FxBook, Instrument, ListingRiskQuery, MacroCalendar, MonthWindow, MonthlyClose,
+    OptionAnalytics, OptionBook, OptionSide, PortfolioBook, PortfolioScenarioConfig,
+    PortfolioVarianceQuery, PriceBook, PriceObservation, ReportKind, ScenarioAllocation,
+    ScenarioConfig, ScreenComparisonLeg, ScreenCutoff, StampedDepthLevel, ThreeQuantiles,
+    TradeClassificationConfig, TradeTape, UniverseAction, FORMULA_VERSION, MAX_AMERICAN_STEPS,
     MAX_BARS, MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
@@ -49,6 +51,7 @@ pub(crate) enum ResearchPage {
     RankComparison(RankComparisonPage),
     RecordedNotionalBars(RecordedNotionalBarsPage),
     RecordedTradePrints(RecordedTradePrintsPage),
+    RecordedTradeMarkouts(RecordedTradeMarkoutsPage),
     DividendLedger(DividendLedgerPage),
     SessionRelativeVolume(SessionRelativeVolumePage),
     ListingDownsideRisk(ListingDownsideRiskPage),
@@ -802,17 +805,108 @@ pub(crate) fn evaluate_recorded_trade_prints(
                     sequence: row.sequence.to_string(),
                     price_ticks: row.price_ticks.to_string(),
                     size_ticks: row.size_ticks.to_string(),
-                    reported_side: match row.reported_side {
-                        AggressorSide::Buy => "buy",
-                        AggressorSide::Sell => "sell",
-                        AggressorSide::Unknown => "unknown",
-                    }
-                    .into(),
+                    reported_side: row.reported_side.as_str().into(),
                 })
                 .collect(),
         },
     );
     Ok(())
+}
+
+pub(crate) fn recorded_trade_markouts(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_recorded_trade_markouts(request(bytes)?, &mut |page| {
+        emit(ResearchPage::RecordedTradeMarkouts(page))
+    })
+}
+
+pub(crate) fn evaluate_recorded_trade_markouts(
+    query: RecordedTradeMarkoutsQuery,
+    emit: &mut dyn FnMut(RecordedTradeMarkoutsPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, MAX_BARS as u64)?;
+    let (instrument, _) = recorded_history_settings(&query.instrument, None)?;
+    let [Some(from_at), Some(through_at), Some(known_at)] =
+        [&query.from_at, &query.through_at, &query.known_at].map(|time| parse_exact_utc(time))
+    else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use YYYY-MM-DDTHH:MM:SSZ trade markout cutoffs.",
+        ));
+    };
+    let config = TradeClassificationConfig {
+        from_at,
+        through_at,
+        known_at,
+        quote_max_age_seconds: query.max_quote_age_seconds,
+    };
+    let trades =
+        TradeTape::parse_execution(&query.trades_csv, &instrument).map_err(analytical_error)?;
+    let depth = DepthTape::parse(&query.depth_csv, &instrument).map_err(analytical_error)?;
+    let rows = trades
+        .trade_markouts(&depth, config, query.horizon_seconds)
+        .map_err(analytical_error)?;
+    pages(
+        offset,
+        limit,
+        rows.len(),
+        emit,
+        |offset, range, next_offset| RecordedTradeMarkoutsPage {
+            instrument: query.instrument.clone(),
+            from_at: query.from_at.clone(),
+            through_at: query.through_at.clone(),
+            known_at: query.known_at.clone(),
+            horizon_seconds: query.horizon_seconds,
+            max_quote_age_seconds: query.max_quote_age_seconds,
+            total_rows: rows.len() as u32,
+            offset,
+            next_offset,
+            rows: rows[range]
+                .iter()
+                .map(|row| RecordedTradeMarkoutRow {
+                    executed_at: row.trade.executed_at,
+                    observed_at: row.trade.observed_at,
+                    sequence: row.trade.sequence.to_string(),
+                    price_ticks: row.trade.price.to_string(),
+                    size_ticks: row.trade.size.to_string(),
+                    side: row.trade.side.as_str().into(),
+                    side_basis: row.trade.basis.as_str().into(),
+                    classification_quote: row.trade.quote.map(markout_quote),
+                    horizon_at: row.horizon_at,
+                    status: row.status.as_str().into(),
+                    markout_half_ticks: row.markout_half_ticks.map(|amount| amount.to_string()),
+                    horizon_quote: row.horizon_quote.map(markout_quote),
+                })
+                .collect(),
+        },
+    );
+    Ok(())
+}
+
+fn markout_quote(quote: BestQuote) -> RecordedMarkoutQuote {
+    let (expected_sequence, failed_sequence) = match quote.status {
+        DepthStatus::SequenceGap { expected, received } => (Some(expected), Some(received)),
+        DepthStatus::Crossed { sequence } => (None, Some(sequence)),
+        _ => (None, None),
+    };
+    let level = |value: StampedDepthLevel| RecordedMarkoutLevel {
+        sequence: value.stamp.sequence.to_string(),
+        event_at: value.stamp.event_at,
+        observed_at: value.stamp.observed_at,
+        price_ticks: value.price.to_string(),
+    };
+    RecordedMarkoutQuote {
+        sequence: quote.stamp.sequence.to_string(),
+        event_at: quote.stamp.event_at,
+        observed_at: quote.stamp.observed_at,
+        status: quote.status.as_str().into(),
+        expected_sequence: expected_sequence.map(|value| value.to_string()),
+        failed_sequence: failed_sequence.map(|value| value.to_string()),
+        bid: quote.bid.map(level),
+        ask: quote.ask.map(level),
+    }
 }
 
 pub(crate) fn dividend_ledger(

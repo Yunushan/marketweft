@@ -101,6 +101,14 @@ The page reports `instrument`, `known_at`, `total_prints`, `offset`, `next_offse
 
 Connect to `/v1/trades/prints/stream` to stream the same page shape. On reconnect, submit the same input and cutoff with `next_offset` from the last accepted page. The unary gRPC method `marketweft.research.v1.Research/GetRecordedTradePrints` returns one matching typed page. The three transports share authorization, admission and audit rules. [Protobuf schema](../apps/research-service/proto/research.proto) · [Read-only MCP](local-mcp-research.md#recorded-trade-prints)
 
+## Recorded trade markouts
+
+Send `POST /v1/trades/markouts` with a screen bearer credential. Supply `instrument`, `trades_csv`, `depth_csv`, exact UTC `from_at`, `through_at` and `known_at`, plus positive whole-second `horizon_seconds` and `max_quote_age_seconds`. The horizon is at most 86,400 seconds. Each CSV is limited to 8 MiB within the service's 16 MiB encoded request limit. `offset` defaults to zero and `limit` to 200, with a maximum of 1,000 rows per page. [Trade, depth and cutoff examples](recorded-footprint.md#recorded-trade-markouts)
+
+The page echoes the settings and carries `total_rows`, `offset`, `next_offset` and `rows` in capture order. Each row includes the classified side and its basis, the whole-second horizon, an explicit status and the original classification and horizon quote evidence. Price, size, capture sequences and signed `markout_half_ticks` are exact decimal strings. One half tick is 0.0000005 price units. Unavailable amounts are `null` and an exact zero is `"0"`. A quote retains the book and level event and observation times, plus sequence-gap evidence when reported.
+
+Connect to `/v1/trades/markouts/stream` to stream the same pages. Resume with unchanged inputs and the last page's `next_offset`. The typed unary method `marketweft.research.v1.Research/GetRecordedTradeMarkouts` returns one matching page. All three use the same screen authorization, admission and audit rules. [Protobuf schema](../apps/research-service/proto/research.proto) · [Read-only MCP](local-mcp-research.md#recorded-trade-markouts)
+
 ## Dividend ledger
 
 Send `POST /v1/dividends/ledger` with a screen bearer credential and a canonical `instrument`. Send `dividends_csv` as text and supply exactly one of `shares` or `positions_csv`. Fixed shares can range from zero to 1,000,000. Each CSV accepts up to 1 MiB. An optional `known_at` includes events through that exact UTC second. Omit it to include all recorded events. [Dividend report and dated position formats](cash-dividends.md)

@@ -73,7 +73,8 @@ class McpTest(unittest.TestCase):
                           mcp.EQUITY_CONCENTRATION_TOOL_NAME, mcp.EQUITY_TARGET_TOOL_NAME,
                           mcp.PORTFOLIO_ALLOCATION_TOOL_NAME, mcp.NOTIONAL_BARS_TOOL_NAME,
                           mcp.LISTING_DOWNSIDE_RISK_TOOL_NAME, mcp.RECORDED_TRADE_PRINTS_TOOL_NAME,
-                          mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME])
+                          mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
+                          mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
         self.assertIn("outputSchema", tools[0])
         pages = [message["result"]["structuredContent"] for message in replies[3:6]]
@@ -676,6 +677,48 @@ class McpTest(unittest.TestCase):
         self.assertEqual(replies["ambiguous"]["error"]["code"], -32602)
         self.assertEqual(replies["invalid"]["error"]["code"], -32602)
         self.assertEqual(replies["rewind"]["result"]["structuredContent"], pay)
+
+    def test_recorded_trade_markout_pages_preserve_half_ticks_and_quote_provenance(self):
+        fixtures = ROOT / "crates/core/tests/fixtures"
+        arguments = {
+            "instrument": "NASDAQ:NVDA",
+            "trades_csv": (fixtures / "synthetic-trade-markouts.csv").read_text(encoding="utf-8"),
+            "depth_csv": (fixtures / "synthetic-trade-markout-depth.csv").read_text(encoding="utf-8"),
+            "from_at": "2025-06-02T13:59:57Z", "through_at": "2025-06-02T14:00:15Z",
+            "known_at": "2025-06-02T14:00:06Z", "horizon_seconds": 2,
+            "max_quote_age_seconds": 4, "offset": 2, "limit": 2,
+        }
+
+        def query(request_id, **changes):
+            return rpc("tools/call", request_id, {
+                "name": mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, "arguments": arguments | changes,
+            })
+
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", "init", INITIALIZE), rpc("notifications/initialized"),
+                       rpc("tools/list", "tools"), query("early", known_at="2025-06-02T14:00:02Z"),
+                       query("main"), query("last", offset=4), query("rewind"), query("invalid", horizon_seconds=True)),
+            capture_output=True, check=True, timeout=15,
+        )
+        replies = {item["id"]: item for item in map(json.loads, process.stdout.splitlines())}
+        tool = next(item for item in replies["tools"]["result"]["tools"]
+                    if item["name"] == mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        page = lambda label: replies[label]["result"]["structuredContent"]
+        early, main, last = page("early"), page("main"), page("last")
+        self.assertEqual(early["rows"][0]["status"], "pending")
+        self.assertIsNone(early["rows"][0]["horizon_quote"])
+        self.assertEqual(main["next_offset"], 4)
+        self.assertEqual([row["markout_half_ticks"] for row in main["rows"]], ["1", "0"])
+        self.assertEqual(main["rows"][1]["horizon_quote"]["event_at"], 1748872804)
+        self.assertEqual(main["rows"][1]["horizon_quote"]["observed_at"], 1748872806)
+        self.assertEqual(last["rows"][1]["sequence"], "9007199254740998")
+        self.assertEqual(last["rows"][1]["markout_half_ticks"], "-3000001")
+        self.assertEqual(last["rows"][1]["horizon_quote"]["ask"]["price_ticks"], "102000001")
+        self.assertEqual(json.loads(replies["main"]["result"]["content"][0]["text"]), main)
+        self.assertEqual(page("rewind"), main)
+        self.assertEqual(replies["invalid"]["error"]["code"], -32602)
 
     def test_session_relative_volume_pages_report_exact_cutoff_and_baseline(self):
         fixtures = ROOT / "crates/core/tests/fixtures"

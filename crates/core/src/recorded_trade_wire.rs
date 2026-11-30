@@ -1,6 +1,4 @@
-use crate::{
-    depth::depth_status_text, DepthTape, Instrument, TradeMarkout, TradeMarkoutStatus, TradeTape,
-};
+use crate::{depth::depth_status_text, DepthTape, Instrument, TradeMarkout, TradeTape};
 use std::fmt::Write;
 
 pub(crate) fn parse_recorded_trade_sources(
@@ -18,17 +16,11 @@ pub(crate) fn parse_recorded_trade_sources(
 
 pub(crate) fn write_trade_markout(text: &mut String, row: TradeMarkout) {
     write_classified_trade(text, row.trade);
-    let status = match row.status {
-        TradeMarkoutStatus::Pending => "pending",
-        TradeMarkoutStatus::UnknownSide => "unknown-side",
-        TradeMarkoutStatus::Available => "available",
-        TradeMarkoutStatus::QuoteUnavailable(reason) => trade_side_basis(reason),
-    };
     writeln!(
         text,
         "M\t{}\t{}\t{}",
         row.horizon_at,
-        status,
+        row.status.as_str(),
         row.markout_half_ticks
             .map(|value| value.to_string())
             .unwrap_or_default()
@@ -39,36 +31,17 @@ pub(crate) fn write_trade_markout(text: &mut String, row: TradeMarkout) {
     }
 }
 
-fn trade_side_basis(basis: crate::TradeSideBasis) -> &'static str {
-    use crate::TradeSideBasis::*;
-    match basis {
-        Reported => "reported",
-        QuoteMidpoint => "quote-midpoint",
-        AtMidpoint => "at-midpoint",
-        NoDepth => "no-depth",
-        UnsynchronizedDepth => "unsynchronized-depth",
-        IncompleteQuote => "incomplete-quote",
-        StaleQuote => "stale-quote",
-        LockedQuote => "locked-quote",
-    }
-}
-
 pub(crate) fn write_classified_trade(text: &mut String, row: crate::TradeClassification) {
-    use crate::AggressorSide;
-    let side = match row.side {
-        AggressorSide::Buy => "buy",
-        AggressorSide::Sell => "sell",
-        AggressorSide::Unknown => "unknown",
-    };
     writeln!(
         text,
-        "T\t{}\t{}\t{}\t{}\t{}\t{side}\t{}",
+        "T\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
         row.executed_at,
         row.observed_at,
         row.sequence,
         row.price,
         row.size,
-        trade_side_basis(row.basis)
+        row.side.as_str(),
+        row.basis.as_str()
     )
     .unwrap();
     if let Some(quote) = row.quote {

@@ -78,6 +78,12 @@ Call the read-only `recorded_trade_prints` tool with the canonical `instrument` 
 
 With the sample tape, the 13:59:57 UTC execution first appears at the 14:00:02 UTC observation cutoff. A query at 14:00:00 UTC returns the original two prints, including the signed first price and the unknown side of the second print. [Trade fixture](recorded-tick-bars.md#recorded-time-and-sales) · [Shared service fields](local-rest-research.md#recorded-trade-prints)
 
+## Recorded trade markouts
+
+Call the read-only `recorded_trade_markouts` tool with `instrument`, `trades_csv`, `depth_csv`, exact UTC `from_at`, `through_at` and `known_at`, `horizon_seconds`, and `max_quote_age_seconds`. Set `limit` from 1 to 1,000, with a default of 200. Use the returned `next_offset` with the same inputs to continue.
+
+The result uses the same fields as the service page. A trade with a pending horizon has a null amount and horizon quote. The sample's reported buy returns `"1"` half tick after the two-second horizon. A later-observed sell returns `"-3000001"` half ticks with the original horizon quote. Both the text and structured responses carry exact decimal strings and complete quote stamps. [Shared service fields](local-rest-research.md#recorded-trade-markouts) · [Markout examples](recorded-footprint.md#recorded-trade-markouts)
+
 ## Dividend ledger
 
 Call the read-only `dividend_ledger` tool with `instrument`, `dividends_csv` and exactly one of `shares` or `positions_csv`. Use an optional exact `known_at` UTC cutoff and request subsequent pages with the same inputs and the returned `next_offset`. Each page defaults to 200 events and accepts a limit up to 1,000.

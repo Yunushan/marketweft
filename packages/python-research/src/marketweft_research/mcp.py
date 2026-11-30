@@ -10,7 +10,7 @@ from typing import BinaryIO
 
 from . import (
     FinancialMultiples, FinancialSnapshot, FormulaFunction, FxAmount, ResearchEngine, ResearchError, ScenarioAllocation,
-    ScreenComparisonLeg, ScreenPrice,
+    RecordedMarkoutQuote, ScreenComparisonLeg, ScreenPrice,
 )
 from . import (
     _MAX_CONCENTRATION_POSITIONS, _MAX_CSV, _MAX_EQUITY_TARGET_ROWS, _MAX_FINANCIAL_CSV, _MAX_FX_CURRENCIES, _MAX_MACRO_CSV, _MAX_MACRO_REPORTS,
@@ -20,7 +20,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.22.0"
+SERVER_VERSION = "0.23.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -38,6 +38,7 @@ PORTFOLIO_ALLOCATION_TOOL_NAME = "portfolio_allocation_as_of"
 NOTIONAL_BARS_TOOL_NAME = "recorded_notional_bars"
 LISTING_DOWNSIDE_RISK_TOOL_NAME = "listing_downside_risk_as_of"
 RECORDED_TRADE_PRINTS_TOOL_NAME = "recorded_trade_prints"
+RECORDED_TRADE_MARKOUTS_TOOL_NAME = "recorded_trade_markouts"
 DIVIDEND_LEDGER_TOOL_NAME = "dividend_ledger"
 SESSION_RELATIVE_VOLUME_TOOL_NAME = "session_relative_volume"
 PORTFOLIO_FX_TOOL_NAME = "portfolio_fx_as_of"
@@ -809,6 +810,54 @@ RECORDED_TRADE_PRINTS_TOOL = {
     "outputSchema": RECORDED_TRADE_PRINTS_OUTPUT,
 }
 
+_MARKOUT_TIMES = dict.fromkeys(("from_at", "through_at", "known_at"), _UTC_SCHEMA)
+_MARKOUT_PARAMETERS = {
+    "horizon_seconds": {"type": "integer", "minimum": 1, "maximum": 86_400},
+    "max_quote_age_seconds": {"type": "integer", "minimum": 1, "maximum": _U32_MAX},
+}
+_MARKOUT_QUOTE_UNAVAILABLE = ("no-depth", "unsynchronized-depth", "incomplete-quote", "stale-quote", "locked-quote")
+_MARKOUT_LEVEL = {**_object_schema({
+    "sequence": _CAPTURE_SEQUENCE, "event_at": _TIME_SCHEMA, "observed_at": _TIME_SCHEMA,
+    "price_ticks": _TICKS_SCHEMA,
+}), "type": ["object", "null"]}
+_MARKOUT_QUOTE = {**_object_schema({
+    "sequence": _CAPTURE_SEQUENCE, "event_at": _TIME_SCHEMA, "observed_at": _TIME_SCHEMA,
+    "status": {"type": "string", "enum": ["no-observation", "awaiting-snapshot", "synchronized", "sequence-gap", "crossed"]},
+    "expected_sequence": {**_CAPTURE_SEQUENCE, "type": ["string", "null"]},
+    "failed_sequence": {**_CAPTURE_SEQUENCE, "type": ["string", "null"]},
+    "bid": _MARKOUT_LEVEL, "ask": _MARKOUT_LEVEL,
+}), "type": ["object", "null"]}
+_MARKOUT_INPUT_TEXT = ("instrument", "trades_csv", "depth_csv", "from_at", "through_at", "known_at")
+RECORDED_TRADE_MARKOUTS_INPUT = _object_schema({
+    "instrument": _NOTIONAL_INSTRUMENT,
+    **dict.fromkeys(("trades_csv", "depth_csv"), NOTIONAL_BARS_INPUT["properties"]["trades_csv"]),
+    **_MARKOUT_TIMES, **_MARKOUT_PARAMETERS,
+    "offset": _NOTIONAL_BAR_COUNT, "limit": INPUT_SCHEMA["properties"]["limit"],
+}, optional=("offset", "limit"))
+RECORDED_TRADE_MARKOUTS_OUTPUT = _object_schema({
+    "instrument": _NOTIONAL_INSTRUMENT, **_MARKOUT_TIMES, **_MARKOUT_PARAMETERS,
+    "total_rows": _NOTIONAL_BAR_COUNT, "offset": _NOTIONAL_BAR_COUNT,
+    "next_offset": {**_NOTIONAL_BAR_COUNT, "type": ["integer", "null"]},
+    "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
+        "executed_at": _TIME_SCHEMA, "observed_at": _TIME_SCHEMA, "sequence": _CAPTURE_SEQUENCE,
+        "price_ticks": _TICKS_SCHEMA, "size_ticks": _TICKS_SCHEMA,
+        "side": {"type": "string", "enum": ["buy", "sell", "unknown"]},
+        "side_basis": {"type": "string", "enum": ["reported", "quote-midpoint", "at-midpoint", *_MARKOUT_QUOTE_UNAVAILABLE]},
+        "classification_quote": _MARKOUT_QUOTE,
+        "horizon_at": _TIME_SCHEMA,
+        "status": {"type": "string", "enum": ["pending", "available", "unknown-side", *_MARKOUT_QUOTE_UNAVAILABLE]},
+        "markout_half_ticks": _OPTIONAL_TICKS_SCHEMA,
+        "horizon_quote": _MARKOUT_QUOTE,
+    })},
+})
+RECORDED_TRADE_MARKOUTS_TOOL = {
+    "name": RECORDED_TRADE_MARKOUTS_TOOL_NAME,
+    "description": "Replay one page of signed trade markouts using the original quotes known at each horizon.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": RECORDED_TRADE_MARKOUTS_INPUT,
+    "outputSchema": RECORDED_TRADE_MARKOUTS_OUTPUT,
+}
+
 _DIVIDEND_CSV = {"type": "string", "minLength": 1, "maxLength": 1024 * 1024}
 _DIVIDEND_SHARES = {"type": "integer", "minimum": 0, "maximum": 1_000_000}
 _DIVIDEND_EVENT_COUNT = {"type": "integer", "minimum": 0, "maximum": 50_000}
@@ -929,6 +978,15 @@ def _fixed_fields(record, *amounts) -> dict | None:
     return payload
 
 
+def _markout_quote_payload(quote: RecordedMarkoutQuote | None) -> dict | None:
+    if quote is None:
+        return None
+    evidence = _fixed_fields(quote, "sequence", "expected_sequence", "failed_sequence")
+    evidence["bid"] = _fixed_fields(quote.bid, "sequence", "price_ticks")
+    evidence["ask"] = _fixed_fields(quote.ask, "sequence", "price_ticks")
+    return evidence
+
+
 def _financial_multiples(value: FinancialMultiples) -> dict:
     return {
         "price_earnings": _fixed_fields(value.price_earnings, "units"),
@@ -1025,7 +1083,7 @@ class ResearchServer:
                               AMERICAN_OPTION_TOOL, MONTHLY_RETURNS_TOOL, MACRO_CALENDAR_TOOL, PORTFOLIO_SCENARIOS_TOOL,
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
-                              DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL]}
+                              DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL]}
         if method == "tools/call":
             name = params.get("name")
             arguments = params.get("arguments")
@@ -1057,6 +1115,8 @@ class ResearchServer:
                 return self._dividend_ledger(arguments)
             if name == SESSION_RELATIVE_VOLUME_TOOL_NAME:
                 return self._session_relative_volume(arguments)
+            if name == RECORDED_TRADE_MARKOUTS_TOOL_NAME:
+                return self._recorded_trade_markouts(arguments)
             if name == PORTFOLIO_SCENARIOS_TOOL_NAME:
                 return self._portfolio_scenarios(arguments)
             if name == PORTFOLIO_FX_TOOL_NAME:
@@ -1211,6 +1271,40 @@ class ResearchServer:
             "instrument": report.instrument, "known_at": known, "total_prints": len(report.prints),
             "offset": offset, "next_offset": end if end < len(report.prints) else None,
             "prints": [_fixed_fields(row, "sequence", "price_ticks", "size_ticks") for row in page],
+        })
+
+    def _recorded_trade_markouts(self, arguments) -> dict:
+        schema = RECORDED_TRADE_MARKOUTS_INPUT
+        if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
+                or set(schema["required"]) - arguments.keys()):
+            raise RequestError(-32602, "Supply the documented recorded trade markout arguments.")
+        fields = {name: arguments[name] for name in _MARKOUT_INPUT_TEXT}
+        if not all(isinstance(value, str) and value for value in fields.values()):
+            raise RequestError(-32602, "Supply the instrument, trade and depth CSVs and UTC cutoffs as text.")
+        horizon = _integer(arguments, "horizon_seconds", 0, 1, 86_400)
+        age = _integer(arguments, "max_quote_age_seconds", 0, 1, _U32_MAX)
+        offset = _integer(arguments, "offset", 0, 0, 100_000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.recorded_trade_markouts(
+                **fields, horizon_seconds=horizon, max_quote_age_seconds=age,
+            )
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        page = report.rows[offset:offset + limit]
+        end = offset + len(page)
+        rows = []
+        for row in page:
+            evidence = _fixed_fields(row, "sequence", "price_ticks", "size_ticks", "markout_half_ticks")
+            evidence["classification_quote"] = _markout_quote_payload(row.classification_quote)
+            evidence["horizon_quote"] = _markout_quote_payload(row.horizon_quote)
+            rows.append(evidence)
+        return _structured({
+            "instrument": report.instrument, **{name: fields[name] for name in _MARKOUT_TIMES},
+            "horizon_seconds": horizon, "max_quote_age_seconds": age,
+            "total_rows": len(report.rows), "offset": offset,
+            "next_offset": end if end < len(report.rows) else None,
+            "rows": rows,
         })
 
     def _dividend_ledger(self, arguments) -> dict:

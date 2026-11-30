@@ -9,6 +9,16 @@ pub enum AggressorSide {
     Unknown,
 }
 
+impl AggressorSide {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Buy => "buy",
+            Self::Sell => "sell",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FlowVolume {
     /// Sizes are millionths. Sums use i128 to preserve the full bounded capture.

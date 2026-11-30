@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.311.0 · Recorded trade markout transports
+
+- Screen-scoped REST, resumed WebSocket and typed gRPC return matching pages with exact half ticks, original quote evidence, unavailable values and cutoff rewind.
+- The installed Python wheel and official MCP client verify the read-only tool, structured page schema, exact decimal strings, continuation and rewind.
+
 ## 0.310.0 · Native and Python trade markouts
 
 - The native command checks exact UTC cutoffs, framed UTF-8 inputs, original book and quote stamps, zero and signed half ticks. The output reproduces the earlier result after rewind.

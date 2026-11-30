@@ -10,8 +10,9 @@ use crate::{
         MonthlyReturnsQuery, OptionPage, OptionQuery, PortfolioAllocationQuery,
         PortfolioAllocationResponse, PortfolioFxPage, PortfolioFxQuery, PortfolioScenariosPage,
         PortfolioScenariosQuery, RankComparisonPage, RankComparisonQuery, RecordedNotionalBarsPage,
-        RecordedNotionalBarsQuery, RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenPage,
-        ScreenQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
+        RecordedNotionalBarsQuery, RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery,
+        RecordedTradePrintsPage, RecordedTradePrintsQuery, ScreenPage, ScreenQuery,
+        SessionRelativeVolumePage, SessionRelativeVolumeQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -67,6 +68,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                 )
                 .route_service(
                     "/marketweft.research.v1.Research/GetRecordedTradePrints",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/GetRecordedTradeMarkouts",
                     service.clone(),
                 )
                 .route_service(
@@ -249,6 +254,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<RecordedTradePrintsQuery>,
     ) -> Result<GrpcResponse<RecordedTradePrintsPage>, Status> {
         unary(request, analytics::evaluate_recorded_trade_prints).await
+    }
+
+    async fn get_recorded_trade_markouts(
+        &self,
+        request: GrpcRequest<RecordedTradeMarkoutsQuery>,
+    ) -> Result<GrpcResponse<RecordedTradeMarkoutsPage>, Status> {
+        unary(request, analytics::evaluate_recorded_trade_markouts).await
     }
 
     async fn get_dividend_ledger(

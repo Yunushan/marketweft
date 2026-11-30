@@ -532,6 +532,11 @@ fn route_authority(
             "/v1/trades/prints/stream",
             get(websocket::recorded_trade_prints),
         )
+        .route("/v1/trades/markouts", post(recorded_trade_markouts))
+        .route(
+            "/v1/trades/markouts/stream",
+            get(websocket::recorded_trade_markouts),
+        )
         .route("/v1/dividends/ledger", post(dividend_ledger))
         .route(
             "/v1/dividends/ledger/stream",
@@ -807,6 +812,19 @@ async fn recorded_trade_prints(
         request,
         Scope::Screen,
         analytics::recorded_trade_prints,
+    )
+    .await
+}
+
+async fn recorded_trade_markouts(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Screen,
+        analytics::recorded_trade_markouts,
     )
     .await
 }

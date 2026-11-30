@@ -22,6 +22,21 @@ pub enum TradeSideBasis {
     LockedQuote,
 }
 
+impl TradeSideBasis {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Reported => "reported",
+            Self::QuoteMidpoint => "quote-midpoint",
+            Self::AtMidpoint => "at-midpoint",
+            Self::NoDepth => "no-depth",
+            Self::UnsynchronizedDepth => "unsynchronized-depth",
+            Self::IncompleteQuote => "incomplete-quote",
+            Self::StaleQuote => "stale-quote",
+            Self::LockedQuote => "locked-quote",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TradeClassification {
     pub executed_at: i64,
@@ -40,6 +55,17 @@ pub enum TradeMarkoutStatus {
     QuoteUnavailable(TradeSideBasis),
     UnknownSide,
     Available,
+}
+
+impl TradeMarkoutStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::QuoteUnavailable(reason) => reason.as_str(),
+            Self::UnknownSide => "unknown-side",
+            Self::Available => "available",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
