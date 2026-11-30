@@ -12,7 +12,7 @@ pub struct RegressionChannel {
     pub observations: usize,
     pub start_ticks: i64,
     pub end_ticks: i64,
-    /// Symmetric envelope that covers every observed close after endpoint rounding.
+    /// Symmetric half-width measured from the rounded fitted endpoints.
     pub residual_ticks: i64,
 }
 
@@ -173,6 +173,24 @@ pub fn regression_channel(
     end_at: i64,
     bars: &[Bar],
 ) -> Result<Option<RegressionChannel>, String> {
+    fit_regression_channel(start_at, end_at, bars, |bar| (bar.close, bar.close))
+}
+
+/// Fit the closes over the selected range and enclose each observed high and low.
+pub fn raff_regression_channel(
+    start_at: i64,
+    end_at: i64,
+    bars: &[Bar],
+) -> Result<Option<RegressionChannel>, String> {
+    fit_regression_channel(start_at, end_at, bars, |bar| (bar.low, bar.high))
+}
+
+fn fit_regression_channel(
+    start_at: i64,
+    end_at: i64,
+    bars: &[Bar],
+    bounds: impl Fn(&Bar) -> (i64, i64),
+) -> Result<Option<RegressionChannel>, String> {
     if !valid_second(start_at)
         || !valid_second(end_at)
         || end_at <= start_at
@@ -220,7 +238,10 @@ pub fn regression_channel(
         .map(|(index, bar)| {
             let index = index as i128;
             let predicted = (span - index) * start + index * end;
-            (i128::from(bar.close) * span - predicted).abs()
+            let (low, high) = bounds(bar);
+            let below = predicted - i128::from(low) * span;
+            let above = i128::from(high) * span - predicted;
+            below.max(above)
         })
         .max()
         .unwrap_or(0);

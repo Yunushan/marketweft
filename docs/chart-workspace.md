@@ -356,6 +356,12 @@ Choose **New risk/reward** in **Chart drawings**, then set **Direction**, **Entr
 
 The drawing shades the reward and risk zones on opposite sides of the entry line. Values in the drawings panel show each price distance and reward divided by risk. The calculation supports signed prices and rounds the ratio to millionths. Edits and restores keep the exact input ticks. Version 48 stores the direction, stop and both endpoints. Each pane projects the same saved drawing against its own viewport.
 
+## Raff Regression Channel
+
+Choose **New Raff Regression Channel** under **Chart drawings** and pick two observed source times. The centre line fits the closes in the inclusive window by observation index. The channel measures the furthest high or low from the displayed fit and rounds its symmetric half-width up to a whole price tick. Observation order keeps the calculation consistent across irregular UTC gaps. [StockCharts’ Raff Regression Channel definition](https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-annotation-tools/raff-regression-channel).
+
+In `raff-regression.csv`, choose June 3, 2025 at 14:00:00 and 14:04:00 UTC to fit endpoints 2 and 6 with a half-width of 8 from the high. Move the later anchor to 14:07:00 UTC to fit endpoints 2 and 10 with a half-width of 13 from the low. Under a replay cutoff, the drawing becomes available when both source bars are visible. The workspace stores its two anchors in backup version 106. [Generated fixture](../crates/core/tests/fixtures/synthetic-raff-regression.csv) · [Workspace backup](workspace-backup.md).
+
 ## Regression channel
 
 Choose **New regression channel** in **Chart drawings**. Enter or pick two exact UTC timestamps from source bars to fit the observed closes in that window. The first and last source bars are included. The fit uses observation order, so a missing interval contributes no invented price and does not add weight to the following close.

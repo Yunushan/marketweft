@@ -4841,14 +4841,26 @@ pub extern "C" fn mw_rolling_close_forecast_errors(period: usize) -> u32 {
 #[no_mangle]
 pub extern "C" fn mw_regression_channel(start_at: i64, end_at: i64) -> u32 {
     process(|input| {
-        let fit = crate::regression_channel(start_at, end_at, &decode_bars(input)?)?;
-        Ok(fit.map_or_else(Vec::new, |fit| {
-            format!(
-                "{}\t{}\t{}\t{}",
-                fit.observations, fit.start_ticks, fit.end_ticks, fit.residual_ticks
-            )
-            .into_bytes()
-        }))
+        crate::regression_channel(start_at, end_at, &decode_bars(input)?)
+            .map(encode_regression_channel)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_raff_regression_channel(start_at: i64, end_at: i64) -> u32 {
+    process(|input| {
+        crate::raff_regression_channel(start_at, end_at, &decode_bars(input)?)
+            .map(encode_regression_channel)
+    })
+}
+
+fn encode_regression_channel(fit: Option<crate::RegressionChannel>) -> Vec<u8> {
+    fit.map_or_else(Vec::new, |fit| {
+        format!(
+            "{}\t{}\t{}\t{}",
+            fit.observations, fit.start_ticks, fit.end_ticks, fit.residual_ticks
+        )
+        .into_bytes()
     })
 }
 

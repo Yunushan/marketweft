@@ -221,7 +221,8 @@ export function preferences(core: MarketCore, value: unknown, ids: Set<string>):
           'fibonacci-channel': ['points'], 'fibonacci-circles': ['start', 'end'], 'fibonacci-arcs': ['start', 'end'], 'sine-line': ['start', 'end'],
           'gann-box': ['start', 'end', 'divisions'],
           'risk-reward': ['side', 'start', 'end', 'stopTicks'],
-          'price-range': ['lower', 'upper'], 'time-range': ['lower', 'upper'], 'regression-channel': ['lower', 'upper'], 'fibonacci-time-zones': ['lower', 'upper'],
+          'price-range': ['lower', 'upper'], 'time-range': ['lower', 'upper'], 'regression-channel': ['lower', 'upper'], 'raff-regression-channel': ['lower', 'upper'],
+          'fibonacci-time-zones': ['lower', 'upper'],
           'cyclic-lines': ['lower', 'upper'],
         }
         if (typeof kind !== 'string' || !Object.hasOwn(coordinateFields, kind))

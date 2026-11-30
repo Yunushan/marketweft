@@ -9,6 +9,17 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('Raff regression fits exact closes and uses the furthest high or low inside the anchors', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-raff-regression.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const fit = engine.raffRegressionChannel(bars[0].time, bars[4].time, bars)
+  assert.deepEqual(fit, { observations: 5, startTicks: 2000000n, endTicks: 10000000n, residualTicks: 13000000n })
+  assert.deepEqual(engine.raffRegressionChannel(bars[0].time, bars[4].time, bars.slice(0, 5)), fit)
+  assert.equal(engine.raffRegressionChannel(bars[0].time, bars[2].time, bars).residualTicks, 8000000n)
+  assert.equal(engine.raffRegressionChannel(bars[0].time, bars[4].time, bars.slice(0, 4)), null)
+})
+
 test('Ichimoku Lagging Span preserves exact source and displayed UTC evidence', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ichimoku-lagging.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

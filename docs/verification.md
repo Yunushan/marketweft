@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.330.0 · Raff Regression Channel
+
+- Rust, Wasm and TypeScript verify the exact close fit, the high-setting and low-setting widths, independent anchors, earlier received prefixes and the exclusion of prices beyond the range.
+- Offline Chromium verifies the shared close centre line, distinct channel widths, exact-anchor validation, cutoff availability and version 106 restoration.
+
 ## 0.329.0 · Fibonacci arcs
 
 - Offline Chromium verifies four exact signed baseline intersections through the shared Rust geometry, a zero-price intersection, both semicircle orientations, zoom, editable anchors and version 105 restoration.

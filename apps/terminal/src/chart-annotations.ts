@@ -37,6 +37,7 @@ export type ChartAnnotation = { id: string } & (
   { kind: 'price-range'; lower: number; upper: number } |
   { kind: 'time-range'; lower: number; upper: number } |
   { kind: 'regression-channel'; lower: number; upper: number } |
+  { kind: 'raff-regression-channel'; lower: number; upper: number } |
   { kind: 'fibonacci-time-zones'; lower: number; upper: number } |
   { kind: 'cyclic-lines'; lower: number; upper: number }
 )
@@ -81,6 +82,7 @@ export const ANNOTATION_NAMES = {
   'price-range': 'Price range',
   'time-range': 'Time range',
   'regression-channel': 'Regression channel',
+  'raff-regression-channel': 'Raff Regression Channel',
 } as const
 
 export function sameEndpoint(first: DrawingEndpoint, second: DrawingEndpoint): boolean {
@@ -98,6 +100,7 @@ export function sameAnnotation(first: ChartAnnotation, second: ChartAnnotation):
     case 'price-range':
     case 'time-range':
     case 'regression-channel':
+    case 'raff-regression-channel':
     case 'fibonacci-time-zones':
     case 'cyclic-lines':
       return second.kind === first.kind && first.lower === second.lower && first.upper === second.upper
@@ -199,7 +202,7 @@ type RangeKind = Extract<ChartAnnotation, { lower: number }>['kind']
 
 export function hasRange(kind: AnnotationKind): kind is RangeKind {
   return kind === 'price-range' || kind === 'time-range' || kind === 'regression-channel' ||
-    kind === 'fibonacci-time-zones' || kind === 'cyclic-lines'
+    kind === 'raff-regression-channel' || kind === 'fibonacci-time-zones' || kind === 'cyclic-lines'
 }
 
 export function rangeCoordinate(kind: RangeKind): AnnotationCoordinate {

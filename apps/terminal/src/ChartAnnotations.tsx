@@ -114,6 +114,7 @@ function describeAnnotation(entry: ChartAnnotation): string {
     case 'price-range':
     case 'time-range':
     case 'regression-channel':
+    case 'raff-regression-channel':
     case 'cyclic-lines':
     case 'fibonacci-time-zones': {
       const coordinate = rangeCoordinate(entry.kind)
@@ -203,7 +204,7 @@ export function ChartAnnotations({
     }
     if (kind === 'anchored-vwap' || kind === 'anchored-twap')
       points[0].time = formatAnnotationAnchor('time', kind === 'anchored-twap' ? sourceDefaults.start : sourceDefaults.end)
-    if (kind === 'regression-channel' || kind === 'fibonacci-time-zones' || kind === 'cyclic-lines') {
+    if (kind === 'regression-channel' || kind === 'raff-regression-channel' || kind === 'fibonacci-time-zones' || kind === 'cyclic-lines') {
       points[0].time = formatAnnotationAnchor('time', sourceDefaults.start)
       points[1].time = formatAnnotationAnchor('time', sourceDefaults.end)
     }
@@ -243,7 +244,7 @@ export function ChartAnnotations({
   function pick(point: number) {
     if (!draft || picking === point) { setPicker(null); return }
     setPicker({ point, sourceTime: draft.kind === 'anchored-vwap' || draft.kind === 'anchored-twap' || draft.kind === 'regression-channel' ||
-      draft.kind === 'fibonacci-extension' || draft.kind === 'fibonacci-time-zones' || draft.kind === 'cyclic-lines', accept(anchor) {
+      draft.kind === 'raff-regression-channel' || draft.kind === 'fibonacci-extension' || draft.kind === 'fibonacci-time-zones' || draft.kind === 'cyclic-lines', accept(anchor) {
       setError('')
       setDraft(current => current && {
         ...current, points: current.points.map((value, index) => index === point ? pointFields(anchor) : value),

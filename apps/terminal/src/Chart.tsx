@@ -26,6 +26,7 @@ import type { ChartType, OverlayPeriods, SeriesMetadata } from './catalog-schema
 
 export type RegressionDrawingView = {
   id: string
+  kind: 'regression-channel' | 'raff-regression-channel'
   fit: RegressionChannel | null
   values: (number | null)[]
 }
@@ -1000,7 +1001,8 @@ function draw(
         if (price < low || price > high) continue
         const level = y(price)
         line(left, level, right, level, '#e4b96a')
-      } else if (annotation.kind === 'anchored-vwap' || annotation.kind === 'anchored-twap' || annotation.kind === 'regression-channel') {
+      } else if (annotation.kind === 'anchored-vwap' || annotation.kind === 'anchored-twap' ||
+        annotation.kind === 'regression-channel' || annotation.kind === 'raff-regression-channel') {
         // These data-derived drawings share the price-line projection.
         continue
       } else if (annotation.kind === 'time') {
@@ -1513,13 +1515,15 @@ export function Chart({
     ...(anchoredTwaps ?? []).map(line => ({
       color: '#c9a9ed', series: projectStudyLine(line.values.map(point => point?.price ?? null), sourceIndices),
     })),
-    ...(regressionDrawings ?? []).flatMap(({ fit, values }) => {
+    ...(regressionDrawings ?? []).flatMap(({ kind, fit, values }) => {
       if (!fit) return []
-      const center = { color: '#decb86', series: projectStudyLine(values, sourceIndices) }
+      const raff = kind === 'raff-regression-channel'
+      const center = { color: raff ? '#86b8e8' : '#decb86', series: projectStudyLine(values, sourceIndices) }
       if (fit.residualTicks === 0n) return [center]
       const residual = tickPrice(fit.residualTicks)
       return [center, ...[-residual, residual].map(offset => ({
-        color: '#a18e60', series: projectStudyLine(values.map(value => value === null ? null : value + offset), sourceIndices),
+        color: raff ? '#698daf' : '#a18e60',
+        series: projectStudyLine(values.map(value => value === null ? null : value + offset), sourceIndices),
       }))]
     }),
   ], [sourceIndices, priceStudies, canPlotDisplacedStudies, anchoredVwaps, anchoredTwaps, regressionDrawings])
@@ -1565,7 +1569,8 @@ export function Chart({
     }
     return { fans, boxes, fibonacciChannels, fibonacciRadial }
   }, [annotations, drawingCore])
-  const needsTimeline = annotations.some(annotation => annotation.kind !== 'price' && annotation.kind !== 'price-range' && annotation.kind !== 'anchored-vwap' && annotation.kind !== 'anchored-twap' && annotation.kind !== 'regression-channel')
+  const needsTimeline = annotations.some(annotation => annotation.kind !== 'price' && annotation.kind !== 'price-range' && annotation.kind !== 'anchored-vwap' && annotation.kind !== 'anchored-twap' &&
+    annotation.kind !== 'regression-channel' && annotation.kind !== 'raff-regression-channel')
   const markerTimeline = useMemo(() => {
     if (!needsTimeline) return []
     const columns = new Map<number, number>()
@@ -1974,12 +1979,13 @@ export function Chart({
           {point && point.observedAt !== time && <span><small>Observed through</small> {timeLabel(point.observedAt)} UTC</span>}
         </div>
       })}
-      {!scatterChart && regressionDrawings?.map(({ id, fit }) =>
-        <div key={id} className="ohlc chart-overlay-values" role="group" aria-label="Regression channel values">
+      {!scatterChart && regressionDrawings?.map(({ id, kind, fit }) =>
+        <div key={id} className="ohlc chart-overlay-values" role="group"
+          aria-label={kind === 'raff-regression-channel' ? 'Raff Regression Channel values' : 'Regression channel values'}>
           {fit ? <>
             <span><small>Fitted start</small> {fixed(fit.startTicks, 6)}</span>
             <span><small>Fitted end</small> {fixed(fit.endTicks, 6)}</span>
-            <span><small>Maximum residual</small> {fixed(fit.residualTicks, 6)}</span>
+            <span><small>{kind === 'raff-regression-channel' ? 'Maximum high or low distance' : 'Maximum residual'}</small> {fixed(fit.residualTicks, 6)}</span>
             <span><small>Observations</small> {fit.observations}</span>
           </> : <span>Waiting for both source anchors</span>}
         </div>)}

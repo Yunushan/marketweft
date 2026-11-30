@@ -439,16 +439,18 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       values: projectAnchoredAverage(values, sourceBars, sourceWindows) }]
   }) ?? [], [core, annotations, sourceBars, sourceWindows])
   const regressionDrawings = useMemo<RegressionDrawingView[]>(() => annotations?.flatMap<RegressionDrawingView>(annotation => {
-    if (annotation.kind !== 'regression-channel') return []
-    const fit = core.regressionChannel(annotation.lower, annotation.upper, sourceBars)
-    if (!fit) return [{ id: annotation.id, fit, values: [] }]
+    const { kind } = annotation
+    if (kind !== 'regression-channel' && kind !== 'raff-regression-channel') return []
+    const measure = kind === 'regression-channel' ? core.regressionChannel : core.raffRegressionChannel
+    const fit = measure(annotation.lower, annotation.upper, sourceBars)
+    if (!fit) return [{ id: annotation.id, kind, fit, values: [] }]
     const first = sourceBars.findIndex(bar => bar.time === annotation.lower)
     const last = sourceBars.findIndex(bar => bar.time === annotation.upper)
     const startValue = tickPrice(fit.startTicks)
     const change = tickPrice(fit.endTicks - fit.startTicks)
     const valueAt = (start: number, end: number) => start > last || end < first ? null :
       startValue + change * (Math.min(end, last) - first) / (last - first)
-    return [{ id: annotation.id, fit, values: sourceWindows ?
+    return [{ id: annotation.id, kind, fit, values: sourceWindows ?
       sourceWindows.map(({ first, last }) => valueAt(first, last)) : sourceBars.map((_, index) => valueAt(index, index)) }]
   }) ?? [], [core, annotations, sourceBars, sourceWindows])
   const sizeTicks = type === 'renko' ? renkoTicks : type === 'kagi' ? kagiTicks : pointFigureTicks
@@ -658,7 +660,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
           if ((after?.kind === 'anchored-vwap' || after?.kind === 'anchored-twap') &&
               !sourceBars.some(bar => bar.time === after.time))
             throw Error('Choose the exact UTC time of an observed source bar.')
-          if (after?.kind === 'regression-channel' &&
+          if ((after?.kind === 'regression-channel' || after?.kind === 'raff-regression-channel') &&
               ![after.lower, after.upper].every(time => sourceBars.some(bar => bar.time === time)))
             throw Error('Choose two exact UTC times from observed source bars.')
           await drawingTools.saveAnnotation(before, after)

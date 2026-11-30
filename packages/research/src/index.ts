@@ -15,7 +15,7 @@ export type {
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
-  SessionRelativeVolumePoint,
+  RegressionChannel, SessionRelativeVolumePoint,
   TimeUnderwaterPoint,
 } from './core.js'
 
@@ -91,6 +91,7 @@ export interface MarketResearch {
   candleRanges: MarketCore['candleRanges']
   gapAndBody: MarketCore['gapAndBody']
   rollingCloseForecastErrors: MarketCore['rollingCloseForecastErrors']
+  raffRegressionChannel: MarketCore['raffRegressionChannel']
   ichimokuLaggingSpan: MarketCore['ichimokuLaggingSpan']
   ichimokuMidpoints: MarketCore['ichimokuMidpoints']
   ichimokuLeadingSpans: MarketCore['ichimokuLeadingSpans']
@@ -173,6 +174,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     candleRanges: core.candleRanges,
     gapAndBody: core.gapAndBody,
     rollingCloseForecastErrors: core.rollingCloseForecastErrors,
+    raffRegressionChannel: core.raffRegressionChannel,
     ichimokuLaggingSpan: core.ichimokuLaggingSpan,
     ichimokuMidpoints: core.ichimokuMidpoints,
     ichimokuLeadingSpans: core.ichimokuLeadingSpans,

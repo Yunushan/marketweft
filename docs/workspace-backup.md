@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Raff Regression Channel drawings use version 106. Each `raff-regression-channel` entry stores the earlier and later source UTC seconds as `lower` and `upper`.
+
 Fibonacci arcs use version 105. Each `fibonacci-arcs` entry stores the two signed price ticks and exact UTC seconds in `start` and `end`. The later and earlier extremes must differ in price.
 
 Ichimoku Lagging Span uses version 104. The configured pane stores `ichimoku_lagging` with `enabled`. The span displays closes 26 observed bars earlier.

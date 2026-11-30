@@ -1526,6 +1526,7 @@ export interface MarketCore {
   anchoredVwap(anchorAt: number, bars: readonly Bar[]): (AnchoredVwapPoint | null)[];
   anchoredTwap(anchorAt: number, bars: readonly Bar[]): (AnchoredTwapPoint | null)[];
   regressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
+  raffRegressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
   rollingCloseRegression(period: number, bars: readonly Bar[]): CloseRegressionValues[];
   rollingCloseForecastErrors(period: number, bars: readonly Bar[]): CloseForecastErrors[];
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
@@ -1766,6 +1767,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_monthly_returns(firstYear: number, lastYear: number, knownThrough: bigint): number;
   mw_observed_close_distributions(size: number): number;
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
+  mw_raff_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_rolling_close_regression(period: number): number;
   mw_rolling_close_forecast_errors(period: number): number;
   mw_least_squares_moving_average(period: number): number;
@@ -2460,6 +2462,18 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       }
     }
     return results;
+  }
+
+  function readRegressionChannel(
+    startAt: number, endAt: number, bars: readonly Bar[], evaluate: (start: bigint, end: bigint) => number,
+  ): RegressionChannel | null {
+    if (![startAt, endAt].every(Number.isSafeInteger) || bars.length > 100_000)
+      throw new Error('A regression channel needs whole UTC seconds and up to 100,000 bars.');
+    putIndicatorBars(bars, 'Regression channel');
+    const value = decoder.decode(output(evaluate(BigInt(startAt), BigInt(endAt))));
+    if (!value) return null;
+    const [count, start, end, residual] = value.split('\t');
+    return { observations: Number(count), startTicks: BigInt(start), endTicks: BigInt(end), residualTicks: BigInt(residual) };
   }
 
   function readIndicatorPairs<T>(out: DataView, length: number, pair: (first: bigint | null, second: bigint | null) => T): T[] {
@@ -3208,13 +3222,10 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       });
     },
     regressionChannel(startAt, endAt, bars) {
-      if (![startAt, endAt].every(Number.isSafeInteger) || bars.length > 100_000)
-        throw new Error('A regression channel needs whole UTC seconds and up to 100,000 bars.');
-      putIndicatorBars(bars, 'Regression channel');
-      const value = decoder.decode(output(api.mw_regression_channel(BigInt(startAt), BigInt(endAt))));
-      if (!value) return null;
-      const [count, start, end, residual] = value.split('\t');
-      return { observations: Number(count), startTicks: BigInt(start), endTicks: BigInt(end), residualTicks: BigInt(residual) };
+      return readRegressionChannel(startAt, endAt, bars, api.mw_regression_channel);
+    },
+    raffRegressionChannel(startAt, endAt, bars) {
+      return readRegressionChannel(startAt, endAt, bars, api.mw_raff_regression_channel);
     },
     rollingCloseRegression(period, bars) {
       if (period < 2) throw new Error('Regression studies need at least two bars per window.');

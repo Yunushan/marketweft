@@ -76,6 +76,8 @@ Import ichimoku-lagging.csv and enable Ichimoku Lagging Span to compare
 26 observed bars of displacement across gaps with exact source and display times.
 Import forecast-errors.csv and enable the three regression error studies with
 period three to compare separate warm-ups, signed errors and exact CSV.
+Import raff-regression.csv and use the Raff Regression Channel from June 3
+14:00 to 14:07 UTC to reproduce a 13-price-unit half-width from the observed low.
 Import gap-and-body.csv and choose Gap and body contributions to compare the
 opening gap, signed candle body and exact prior-close evidence at each cutoff.
 Import rolling-regression.csv and enable Least Squares Moving Average with a
@@ -393,6 +395,7 @@ def main():
     files["close-order-statistics.csv"] = (fixture / "synthetic-close-order-statistics.csv").read_bytes()
     files["volume-movement.csv"] = (fixture / "synthetic-volume-movement.csv").read_bytes()
     files["rolling-regression.csv"] = (fixture / "synthetic-rolling-regression.csv").read_bytes()
+    files["raff-regression.csv"] = (fixture / "synthetic-raff-regression.csv").read_bytes()
     files["true-range.csv"] = (fixture / "synthetic-true-range.csv").read_bytes()
     files["close-waterfall.csv"] = (fixture / "synthetic-close-waterfall.csv").read_bytes()
     files["ohlc-volatility.csv"] = (fixture / "synthetic-ohlc-volatility.csv").read_bytes()

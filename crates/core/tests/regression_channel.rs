@@ -1,6 +1,7 @@
 use marketweft_core::{
-    least_squares_moving_average, parse_csv, regression_channel, rolling_close_regression, Bar,
-    CloseRegressionValues, RegressionChannel, MAX_BARS, MAX_TICKS, SCALE,
+    least_squares_moving_average, parse_csv, raff_regression_channel, regression_channel,
+    rolling_close_regression, Bar, CloseRegressionValues, RegressionChannel, MAX_BARS, MAX_TICKS,
+    SCALE,
 };
 
 fn bar(time: i64, price: i64) -> Bar {
@@ -180,4 +181,49 @@ fn flat_half_tick_and_largest_windows_keep_a_containing_residual_envelope() {
                 <= i128::from(fit.residual_ticks) * span
         );
     }
+}
+
+#[test]
+fn raff_fits_closes_and_sets_width_from_the_furthest_observed_high_or_low() {
+    let bars = parse_csv(include_str!("fixtures/synthetic-raff-regression.csv")).unwrap();
+    let start = bars[0].time;
+    let early = bars[2].time;
+    let end = bars[4].time;
+    let full = RegressionChannel {
+        observations: 5,
+        start_ticks: 2 * SCALE,
+        end_ticks: 10 * SCALE,
+        residual_ticks: 13 * SCALE,
+    };
+    assert_eq!(
+        raff_regression_channel(start, end, &bars).unwrap(),
+        Some(full)
+    );
+    assert_eq!(
+        raff_regression_channel(start, end, &bars[..5]).unwrap(),
+        Some(full)
+    );
+    assert_eq!(
+        regression_channel(start, end, &bars).unwrap(),
+        Some(RegressionChannel {
+            residual_ticks: 0,
+            ..full
+        })
+    );
+    assert_eq!(
+        raff_regression_channel(start, early, &bars).unwrap(),
+        Some(RegressionChannel {
+            observations: 3,
+            start_ticks: 2 * SCALE,
+            end_ticks: 6 * SCALE,
+            residual_ticks: 8 * SCALE,
+        })
+    );
+    assert!(raff_regression_channel(start, end, &bars[..4])
+        .unwrap()
+        .is_none());
+    assert!(raff_regression_channel(start, early + 1, &bars)
+        .unwrap()
+        .is_none());
+    assert!(raff_regression_channel(end, start, &bars).is_err());
 }
