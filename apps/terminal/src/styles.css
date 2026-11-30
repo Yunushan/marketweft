@@ -1779,3 +1779,47 @@ pre {
     display: none;
   }
 }
+
+.return-distribution {
+  padding: 0 1rem 1rem;
+}
+.return-distribution table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.return-distribution th,
+.return-distribution td {
+  padding: .35rem .5rem;
+  text-align: left;
+}
+.return-distribution th {
+  overflow-wrap: anywhere;
+}
+.return-distribution-count {
+  display: grid;
+  align-items: center;
+  min-height: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.return-distribution-count > * {
+  grid-area: 1 / 1;
+}
+.return-distribution-count > span {
+  min-height: 1.35rem;
+  border-radius: .15rem;
+  background: #286653;
+}
+.return-distribution-count > span.is-loss {
+  background: #804539;
+}
+.return-distribution-count > strong {
+  padding-inline-start: .4rem;
+}
+.return-distribution-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+  margin-top: .8rem;
+}

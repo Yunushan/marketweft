@@ -57,6 +57,8 @@ Index. A three-move window ends at 5.333333 and the index ends at 1800.
 Import ohlc-volatility.csv and enable Garman–Klass Volatility and
 Rogers–Satchell Volatility. Two-bar windows end at 13.207976 and 13.417559
 percent. Windows containing zero or negative prices leave blank rows.
+Import return-distribution.csv and choose Return distribution. The 1 percent
+bins include eight returns and identify two unavailable pairs in the sample.
 Import ulcer-index.csv and enable Ulcer Index with a three-bar period.
 The first result is 13.2093 percent and the recovered close window returns zero.
 Import rolling-log-volatility.csv and enable Parkinson, Yang–Zhang, Realized
@@ -407,6 +409,7 @@ def main():
     files["candle-range-breakdown.csv"] = (fixture / "synthetic-candle-range-breakdown.csv").read_bytes()
     files["forecast-errors.csv"] = (fixture / "synthetic-forecast-errors.csv").read_bytes()
     files["ulcer-index.csv"] = (fixture / "synthetic-ulcer-index.csv").read_bytes()
+    files["return-distribution.csv"] = (fixture / "synthetic-return-distribution.csv").read_bytes()
     files["ichimoku-midpoints.csv"] = (fixture / "synthetic-ichimoku-midpoints.csv").read_bytes()
     files["ichimoku-lagging.csv"] = (fixture / "synthetic-ichimoku-lagging.csv").read_bytes()
     files["gap-and-body.csv"] = (fixture / "synthetic-gap-and-body.csv").read_bytes()

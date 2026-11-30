@@ -105,6 +105,7 @@ const chartNames: Record<ChartType, string> = {
   'time-underwater': 'Time Underwater',
   'confirmed-swings': 'confirmed close swing',
   'close-distribution': 'close distribution',
+  'return-distribution': 'return distribution',
   ohlc: 'OHLC bar',
   'heikin-ashi': 'Heikin-Ashi',
   renko: 'Renko',

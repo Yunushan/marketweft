@@ -142,6 +142,16 @@ The pane's **Known through (UTC)** cutoff restricts both the displayed bars and 
 
 The pointer readout separates pivot time, confirmation time and exact pivot close. Analysis CSV includes those fields, direction, both window sizes, the interval and the effective cutoff. Version 45 backups preserve pane settings and chart types. The cutoff is session state. The watchlist continues to show the current workspace snapshot.
 
+### Return distribution chart
+
+Choose **Return distribution** in either pane. The chart counts the signed percentage change from one observed close to the next. Choose a bin width of 0.25%, 1% or 5%. Each occupied bin includes its lower bound and excludes its upper bound. MarketWeft uses the exact ratio to place returns on either side of a boundary and reports genuinely unchanged pairs separately. The horizontal bars share the same count scale across all pages.
+
+Use **Return distribution history cutoff** to include source observations through the selected UTC second. A rolled bar enters at its close and contributes a price when its source coverage is complete. A zero, negative or incomplete close leaves both adjacent pairs unavailable. A timestamp gap between observed rows keeps those rows adjacent. The chart reports the number of eligible, unavailable and unchanged pairs.
+
+With the bundled example, both a 1% gain and a larger gain below 2% fall in the [1%, 2%) bin. At 14:04 UTC on June 5, 2025 the source chart contains four returns, including one unchanged close. The full sample contains eight returns and two unavailable pairs. The same cutoff with a two-minute rollup contains one eligible return.
+
+**Download return distribution** writes every occupied bin, its exact bounds and count, the first and last contributing UTC times, the coverage counts and the applied settings. CSV export follows the source's redistribution permission. The separate **Export CSV** menu retains the bar export. Workspace backup version 108 retains each pane's chart selection. Bin width and knowledge cutoff belong to the current chart session. [Synthetic return fixture](../crates/core/tests/fixtures/synthetic-return-distribution.csv)
+
 ### Close distribution chart
 
 Choose **Close distribution** in either chart pane. MarketWeft divides the observed closes into groups of five from the beginning of the selected timeframe. The box spans the first and third quartiles, the center line marks the median, and the whiskers show the minimum and maximum. Each box appears at the last observation in its group. An incomplete aggregation bucket or an unobserved timestamp contributes no close. A trailing group appears once it has all five observations.

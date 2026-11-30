@@ -4,6 +4,7 @@ import { formatAnnotationAnchor, parseAnnotationAnchor } from './chart-annotatio
 import { Chart } from './Chart'
 import type { RegressionDrawingView } from './Chart'
 import { ChartExport } from './ChartExport'
+import { ReturnDistributionChart } from './ReturnDistributionChart'
 import { DEFAULT_KAGI_TICKS, DEFAULT_POINT_FIGURE_TICKS, DEFAULT_RENKO_TICKS, DEFAULT_SWING_SETTINGS, MAX_CHART_PRICE_TICKS, validChartIntervalSeconds, validSwingSide } from './catalog-schema'
 import type { SwingSettings } from './catalog-schema'
 import { fixed, parsePriceSize, tickPrice } from './fixed-point'
@@ -234,11 +235,13 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
   const [candleRangeCutoff, setCandleRangeCutoff] = useState<number>()
   const [underwaterCutoff, setUnderwaterCutoff] = useState<number>()
   const [waterfallCutoff, setWaterfallCutoff] = useState<number>()
+  const [returnCutoff, setReturnCutoff] = useState<number>()
   const waterfall = type === 'close-waterfall'
   const closeChangeChart = type === 'close-change' || waterfall
   const cutoff = type === 'confirmed-swings' ? swingCutoff : type === 'opening-gap' ? gapCutoff :
     type === 'gap-and-body' ? gapBodyCutoff : type === 'true-range' ? rangeCutoff : type === 'candle-range-breakdown' ? candleRangeCutoff :
-      type === 'time-underwater' ? underwaterCutoff : waterfall ? waterfallCutoff : undefined
+      type === 'time-underwater' ? underwaterCutoff : type === 'return-distribution' ? returnCutoff :
+        waterfall ? waterfallCutoff : undefined
   const timeframe = useMemo(() => {
     if (!rolled || rolled.sourceBars !== asset.bars) return undefined
     if (cutoff === undefined) return rolled
@@ -630,7 +633,18 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
         {underwater.error ? <p role="alert">{underwater.error}</p> : !display.bars.length &&
           <p role="status">No observations are known at this cutoff.</p>}
       </>}
-      {!display.bars.length ? null : transformed && !count ? <>
+      {type === 'return-distribution' ? <>
+        <ChartCutoff key={'returns:' + (cutoff ?? 'latest')} label="Return distribution history cutoff"
+          cutoff={cutoff} apply={value => {
+            onTimestamp?.(null)
+            setReturnCutoff(value)
+          }} />
+        <ReturnDistributionChart asset={display} core={core} timeframe={timeframe} cutoff={cutoff}
+          exportOptions={chart.exportOptions} />
+        {chart.exportOptions && display.bars.length > 0 &&
+          <ChartExport asset={display} visible={{ start: 0, end: display.bars.length }}
+            metadata={chart.exportOptions.metadata} timeframe={timeframe} overlays={studyOverlays(studies)} />}
+      </> : !display.bars.length ? null : transformed && !count ? <>
         {transformed.error ? <p role="alert">{transformed.error}</p> :
           <p role="status">{type === 'renko' ? 'No source close has moved far enough to form a brick at this size.' :
             type === 'kagi' ? 'No source close has reached the reversal size to start a line.' :

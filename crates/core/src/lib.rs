@@ -73,6 +73,7 @@ mod regression_channel;
 mod renko;
 mod replay;
 pub mod research;
+mod return_distribution;
 mod rsi;
 mod scalar_plugin;
 mod scenarios;
@@ -253,6 +254,7 @@ pub use regression_channel::{
     CloseRegressionValues, RegressionChannel,
 };
 pub use renko::renko;
+pub use return_distribution::{observed_return_distribution, ReturnBin, ReturnDistribution};
 pub use scalar_plugin::{
     evaluate_scalar_plugin, evaluate_scalar_plugin_series, ScalarPluginPoint,
     MAX_SCALAR_PLUGIN_BYTES, MAX_SCALAR_PLUGIN_SERIES_BARS,

@@ -1405,6 +1405,26 @@ export interface MonthlyReturn {
   current: MonthlyClose | null;
   percent: bigint | null;
 }
+export interface ReturnDistributionObservation {
+  time: number;
+  close: number | null;
+}
+
+export interface ReturnDistributionBin {
+  lower: bigint;
+  upper: bigint;
+  firstAt: number;
+  lastAt: number;
+  count: number;
+}
+
+export interface ReturnDistribution {
+  pairs: number;
+  unavailable: number;
+  unchanged: number;
+  bins: ReturnDistributionBin[];
+}
+
 export interface CloseDistribution {
   firstAt: number;
   lastAt: number;
@@ -1533,6 +1553,7 @@ export interface MarketCore {
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
   observedDrawdown(bars: readonly Bar[]): (DrawdownPoint | null)[];
   observedTimeUnderwater(bars: readonly Bar[]): TimeUnderwaterPoint[];
+  observedReturnDistribution(widthBasisPoints: number, observations: readonly ReturnDistributionObservation[]): ReturnDistribution;
   observedCloseDistributions(bars: readonly Bar[], size: number): CloseDistribution[];
   monthlyReturns(bars: readonly Bar[], firstYear: number, lastYear: number, knownThrough: number): MonthlyReturn[];
   confirmedCloseSwings(left: number, right: number, intervalSeconds: number, bars: readonly Bar[]): (ConfirmedSwing | null)[];
@@ -1767,6 +1788,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_observed_drawdown(): number;
   mw_observed_time_underwater(): number;
   mw_monthly_returns(firstYear: number, lastYear: number, knownThrough: bigint): number;
+  mw_observed_return_distribution(widthBasisPoints: number): number;
   mw_observed_close_distributions(size: number): number;
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_raff_regression_channel(startAt: bigint, endAt: bigint): number;
@@ -2494,16 +2516,17 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     return readIndicatorTicks(output(calculate(period)), bars.length);
   }
 
+  function indicatorCloseTicks(close: number): bigint {
+    const ticks = Math.round(close * SCALE);
+    if (!Number.isSafeInteger(ticks) || Math.abs(close) > 2_000_000_000 || close !== ticks / SCALE) {
+      throw new Error('Close must be a finite six-place fixed-point price.');
+    }
+    return BigInt(ticks);
+  }
+
   function putIndicatorCloses(bars: readonly Bar[]) {
     const dest = input(bars.length * 8);
-    bars.forEach(({ close }, index) => {
-      const ticks = Math.round(close * SCALE);
-      if (!Number.isSafeInteger(ticks) || Math.abs(close) > 2_000_000_000 ||
-        close !== ticks / SCALE) {
-        throw new Error('Close must be a finite six-place fixed-point price.');
-      }
-      dest.setBigInt64(index * 8, BigInt(ticks), true);
-    });
+    bars.forEach(({ close }, index) => dest.setBigInt64(index * 8, indicatorCloseTicks(close), true));
   }
 
   function putBar(dest: DataView, start: number, bar: Bar, operation: string) {
@@ -3313,6 +3336,36 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
           prior: readClose(start + 4), current: readClose(start + 20),
           percent: percent === WIDE_MISSING ? null : percent };
       });
+    },
+    observedReturnDistribution(widthBasisPoints, observations) {
+      if (!Number.isInteger(widthBasisPoints) || widthBasisPoints < 1 || widthBasisPoints > 10000 ||
+          observations.length > 100000) {
+        throw new Error('Use a return bin width of 1–10,000 basis points and at most 100,000 closes.');
+      }
+      const dest = input(observations.length * 16);
+      for (const [index, { time, close }] of observations.entries()) {
+        if (!Number.isSafeInteger(time)) throw new Error('Return distributions require integer UTC seconds.');
+        dest.setBigInt64(index * 16, BigInt(time), true);
+        dest.setBigInt64(index * 16 + 8, close === null ? MISSING : indicatorCloseTicks(close), true);
+      }
+      const result = output(api.mw_observed_return_distribution(widthBasisPoints));
+      const headerSize = 12;
+      const binSize = 52;
+      if (result.byteLength < headerSize || (result.byteLength - headerSize) % binSize !== 0) {
+        throw new Error('Invalid return distribution result.');
+      }
+      const bins = Array.from({ length: (result.byteLength - headerSize) / binSize }, (_, index) => {
+        const offset = headerSize + index * binSize;
+        return {
+          lower: signed128(result, offset), upper: signed128(result, offset + 16),
+          firstAt: Number(result.getBigInt64(offset + 32, true)), lastAt: Number(result.getBigInt64(offset + 40, true)),
+          count: result.getUint32(offset + 48, true),
+        };
+      });
+      return {
+        pairs: result.getUint32(0, true), unavailable: result.getUint32(4, true),
+        unchanged: result.getUint32(8, true), bins,
+      };
     },
     observedCloseDistributions(bars, size) {
       if (!Number.isInteger(size) || size < 2 || size > 10_000) {

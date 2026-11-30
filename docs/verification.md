@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.334.0 · Return distribution chart
+
+- Rust, Wasm and TypeScript verify signed boundaries, a small loss below zero, an extreme return beyond signed 64-bit range, genuine unchanged closes and exact cutoff rewind.
+- Offline Chromium verifies source and two-minute results, missing pairs, fixed scale across pages, redistribution checks, byte-identical CSV rewind and version 108 restoration.
+
 ## 0.333.0 · Ulcer Index
 
 - Rust, Wasm and TypeScript verify both trailing windows against independent decimal reference values, with matching observed prefixes, an unavailable stretch after a zero close and an exact zero after recovery. Native Rust also verifies the full 100,000-bar history and extreme supported prices.

@@ -4685,6 +4685,42 @@ pub extern "C" fn mw_monthly_returns(first_year: u16, last_year: u16, known_thro
 }
 
 #[no_mangle]
+pub extern "C" fn mw_observed_return_distribution(width_basis_points: u32) -> u32 {
+    process(|input| {
+        let (rows, trailing) = input.as_chunks::<16>();
+        if !trailing.is_empty() || rows.len() > MAX_BARS {
+            return Err("Invalid return distribution input size.".into());
+        }
+        let closes: Vec<_> = rows
+            .iter()
+            .map(|row| {
+                let [at, close] = row.as_chunks::<8>().0 else {
+                    unreachable!()
+                };
+                let close = i64::from_le_bytes(*close);
+                (
+                    i64::from_le_bytes(*at),
+                    (close != i64::MIN).then_some(close),
+                )
+            })
+            .collect();
+        let result = crate::observed_return_distribution(width_basis_points, &closes)?;
+        let mut bytes = Vec::with_capacity(12 + result.bins.len() * 52);
+        for count in [result.pairs, result.unavailable, result.unchanged] {
+            bytes.extend_from_slice(&count.to_le_bytes());
+        }
+        for bin in result.bins {
+            bytes.extend_from_slice(&bin.lower.to_le_bytes());
+            bytes.extend_from_slice(&bin.upper.to_le_bytes());
+            bytes.extend_from_slice(&bin.first_at.to_le_bytes());
+            bytes.extend_from_slice(&bin.last_at.to_le_bytes());
+            bytes.extend_from_slice(&bin.count.to_le_bytes());
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_observed_close_distributions(size: usize) -> u32 {
     process(|input| {
         let results = crate::observed_close_distributions(&decode_bars(input)?, size)?;

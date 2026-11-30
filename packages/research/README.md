@@ -127,6 +127,10 @@ Call `rollingCloseOrderStatistics(20, bars)` for the median and the current clos
 
 Call `dividendLedger(instrument, csv, shares)` for fixed whole-share entitlements, or `dividendPositionLedger(instrument, csv, positions)` for dated positions. Each event gives its observation time and signed currency movements as `bigint` millionths. Reports with `withholding_per_share` include net cash and withheld amounts. [Reported dividend withholding](../../docs/cash-dividends.md#reported-withholding)
 
+## Return distribution
+
+Use `observedReturnDistribution(widthBasisPoints, observations)` with 1 to 10,000 basis points and ascending UTC seconds. Pass bars directly or supply `{ time, close }` rows with `null` for unavailable closes. Each bin returns its exact lower and exclusive upper bound as `bigint` millionths of a percentage point, its count and its first and last contributing times. The report also counts eligible, unavailable and unchanged pairs. Slice the inputs at the observation cutoff to reproduce an earlier report. [Chart and example](../../docs/chart-workspace.md#return-distribution-chart).
+
 ## Ulcer Index
 
 Use `ulcerIndex(period, bars)` to return the root-mean-square percentage drawdown from each close’s trailing high. Results are `bigint` in millionths of a percentage point, with `null` during warm-up or after a nonpositive close interrupts the windows. [Chart and fixture](../../docs/chart-workspace.md#ulcer-index).

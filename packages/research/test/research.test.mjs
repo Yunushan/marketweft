@@ -9,6 +9,32 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('return distribution uses exact signed ratios and reconciles availability before and after rewind', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-return-distribution.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const early = engine.observedReturnDistribution(100, bars.slice(0, 5))
+  assert.deepEqual([early.pairs, early.unavailable, early.unchanged], [4, 0, 1])
+  assert.deepEqual(early.bins.map(row => [row.lower, row.upper, row.count]), [
+    [-1000000n, 0n, 1], [0n, 1000000n, 1], [1000000n, 2000000n, 2],
+  ])
+  const late = engine.observedReturnDistribution(100, bars)
+  assert.deepEqual([late.pairs, late.unavailable, late.unchanged], [8, 2, 1])
+  assert.deepEqual(late.bins.map(row => [row.lower, row.count]), [
+    [-4000000n, 1], [-1000000n, 2], [0n, 2], [1000000n, 2], [2000000n, 1],
+  ])
+  assert.equal(late.bins[0].firstAt, bars[7].time)
+  assert.deepEqual(engine.observedReturnDistribution(100, bars.slice(0, 5)), early)
+  const wide = engine.observedReturnDistribution(1, [
+    { time: 1, close: 2000000000 }, { time: 2, close: 1999999999.999999 }, { time: 3, close: null },
+    { time: 4, close: 0.000001 }, { time: 5, close: 2000000000 },
+  ])
+  assert.equal(wide.bins[0].lower, -10000n)
+  assert.equal(wide.bins[1].lower, 199999999999999900000000n)
+  assert.equal(wide.unavailable, 2)
+  assert.throws(() => engine.observedReturnDistribution(100, [{ ...bars[0], time: 1.5 }]))
+})
+
 test('Ulcer Index preserves rolling peak evidence, the warm-up, and genuine zero', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-ulcer-index.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)
