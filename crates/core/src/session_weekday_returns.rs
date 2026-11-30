@@ -82,27 +82,7 @@ pub fn session_weekday_returns(
             Ok((date, (day + 3).rem_euclid(7) as usize))
         })
         .collect::<Result<_, _>>()?;
-    for (index, bar) in bars.iter().enumerate() {
-        let previous = index.checked_sub(1).map(|before| bars[before].time);
-        validate_bar_time(bar.time, previous, index)?;
-        validate_ohlcv(bar, index)?;
-    }
-
-    let times: Vec<_> = bars.iter().map(|bar| bar.time).collect();
-    let mut closes = vec![None; sessions.len()];
-    for event in replay(sessions, &times, interval_seconds)?
-        .into_iter()
-        .take_while(|event| event.observed_at <= known_through)
-    {
-        if event.kind == EventKind::Bar && event.observed_at == sessions[event.session_index].close
-        {
-            let bar = &bars[event.bar_index.expect("a bar event has an index")];
-            closes[event.session_index] = Some(SessionReturnClose {
-                at: event.observed_at,
-                ticks: bar.close,
-            });
-        }
-    }
+    let closes = session_final_bars(sessions, bars, interval_seconds, known_through)?;
     let mut result = SessionWeekdayReturns {
         weekdays: std::array::from_fn(|_| SessionWeekday::default()),
         sessions: Vec::new(),
@@ -115,6 +95,10 @@ pub fn session_weekday_returns(
             group.pending += 1;
             continue;
         }
+        let current = current.map(|bar| SessionReturnClose {
+            at: session.close,
+            ticks: bar.close,
+        });
         let percent = prior.zip(current).and_then(|(base, close)| {
             let percent = percent_change(close.ticks, base.ticks)?;
             group.observed += 1;
@@ -146,4 +130,32 @@ pub fn session_weekday_returns(
         weekday.distribution = seasonal_return_box(&mut values);
     }
     Ok(result)
+}
+
+/// Reveal only bars ending at an exact scheduled session close.
+pub(crate) fn session_final_bars(
+    sessions: &[Session],
+    bars: &[Bar],
+    interval_seconds: u32,
+    known_through: i64,
+) -> Result<Vec<Option<Bar>>, String> {
+    for (index, bar) in bars.iter().enumerate() {
+        let previous = index.checked_sub(1).map(|before| bars[before].time);
+        validate_bar_time(bar.time, previous, index)?;
+        validate_ohlcv(bar, index)?;
+    }
+
+    let times: Vec<_> = bars.iter().map(|bar| bar.time).collect();
+    let mut closes = vec![None; sessions.len()];
+    for event in replay(sessions, &times, interval_seconds)?
+        .into_iter()
+        .take_while(|event| event.observed_at <= known_through)
+    {
+        if event.kind == EventKind::Bar && event.observed_at == sessions[event.session_index].close
+        {
+            let bar = &bars[event.bar_index.expect("a bar event has an index")];
+            closes[event.session_index] = Some(*bar);
+        }
+    }
+    Ok(closes)
 }

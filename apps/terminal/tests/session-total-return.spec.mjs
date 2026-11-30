@@ -1,0 +1,102 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test } from './fixtures.mjs'
+import { openImport, submitImport } from './catalog-fixtures.mjs'
+
+async function startOffline(page, context) {
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+}
+
+async function openTotalReturns(page) {
+  const summary = page.locator('summary').filter({ hasText: /^Session total returns$/ })
+  await summary.click()
+  return page.locator('details').filter({ has: summary })
+}
+
+test('total-return replay links the known split and ex-date cash and rewinds exact evidence offline', async ({ page, context }) => {
+  await startOffline(page, context)
+  await page.getByRole('button', { name: 'Historical replay', exact: true }).click()
+  await page.getByRole('button', { name: 'Start total-return demo', exact: true }).click()
+  const panel = await openTotalReturns(page)
+  const table = panel.getByRole('table', { name: 'Total return across completed sessions', exact: true })
+  const row = date => table.getByRole('row', { name: new RegExp('^' + date) }).getByRole('cell')
+  const next = page.getByRole('button', { name: 'Next event', exact: true })
+  const previous = page.getByRole('button', { name: 'Previous event', exact: true })
+  const last = page.locator('.replay-state time').last()
+  const kind = page.locator('.replay-state strong')
+  const through = async (at, label = 'Bar observed') => {
+    for (let index = 0; index < 48; index++) {
+      if (await last.count() && await last.getAttribute('datetime') === at && await kind.textContent() === label) return
+      await next.click()
+    }
+    throw new Error('Could not reach ' + at)
+  }
+  const download = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      panel.getByRole('button', { name: 'Download session total returns CSV', exact: true }).click(),
+    ])
+    expect(file.suggestedFilename()).toBe('session-total-returns.csv')
+    return readFile(await file.path(), 'utf8')
+  }
+
+  await through('2025-06-03T14:01:00Z')
+  await expect(row('2025-06-03')).toHaveCount(0)
+  await expect(row('2025-06-02').nth(6)).toHaveText('100')
+  await through('2025-06-03T14:01:30Z')
+  await expect(row('2025-06-03')).toHaveText([
+    '100', '49', '2/1', '3', '2025-06-02T14:00:30Z', '1%', '101', 'Observed',
+  ])
+  const original = await download()
+  await through('2025-06-04T14:00:15Z', 'Dividend report observed')
+  await expect(row('2025-06-03')).toHaveText([
+    '100', '49', '2/1', '3.5', '2025-06-04T14:00:15Z', '1.5%', '101.5', 'Observed',
+  ])
+  await through('2025-06-04T14:02:00Z')
+  await expect(row('2025-06-04').nth(6)).toHaveText('113.928571')
+  await through('2025-06-09T14:02:00Z')
+  await expect(row('2025-06-05').last()).toHaveText('Missing final bar')
+  await expect(row('2025-06-06').last()).toHaveText('Missing prior final bar')
+  await expect(row('2025-06-09').nth(5)).toHaveText('5%')
+  await expect(row('2025-06-09').nth(6)).toHaveText('Unavailable')
+
+  const csv = (await download()).trimEnd().split('\r\n').map(line => line.split(','))
+  expect(csv).toHaveLength(7)
+  expect(csv.every(line => line.length === csv[0].length)).toBe(true)
+  expect(csv[2].slice(-8)).toEqual([
+    '1', '2025-06-02T14:01:00Z', '1', '2025-06-04T14:00:15Z', '3.5', '1.5', '101.5', 'complete',
+  ])
+  for (let index = 0; index < 40; index++) {
+    if (await last.getAttribute('datetime') === '2025-06-03T14:01:30Z' &&
+        await kind.textContent() === 'Bar observed') break
+    await previous.click()
+  }
+  expect(await download()).toBe(original)
+})
+
+test('total-return evidence requires redistribution permission to export', async ({ page, context }) => {
+  const fixture = kind => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-total-return-' + kind + '.csv', import.meta.url))
+  const [bars, calendar] = await Promise.all([fixture('bars'), fixture('sessions')])
+  await startOffline(page, context)
+  await openImport(page, 'TOTALRIGHTS', bars.toString())
+  const dialog = page.getByRole('dialog')
+  await dialog.getByText('Series details', { exact: true }).click()
+  await dialog.getByRole('combobox', { name: 'Automated use', exact: true }).selectOption('granted')
+  await dialog.getByRole('combobox', { name: 'Redistribution', exact: true }).selectOption('restricted')
+  await submitImport(page, 'TOTALRIGHTS')
+  await page.getByRole('button', { name: 'Historical replay', exact: true }).click()
+  await page.getByLabel('Session calendar CSV', { exact: true }).setInputFiles({
+    name: 'total-return-sessions.csv', mimeType: 'text/csv', buffer: calendar,
+  })
+  await page.getByLabel('Bar interval in seconds', { exact: true }).fill('60')
+  await page.getByRole('button', { name: 'Start replay', exact: true }).click()
+  const panel = await openTotalReturns(page)
+  await panel.getByLabel('Quote currency', { exact: true }).fill('USD')
+  await panel.getByRole('button', { name: 'Apply quote currency', exact: true }).click()
+  const next = page.getByRole('button', { name: 'Next event', exact: true })
+  for (let index = 0; index < 3; index++) await next.click()
+  await expect(panel.getByRole('table', { name: 'Total return across completed sessions', exact: true })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Download session total returns CSV', exact: true })).toBeDisabled()
+})

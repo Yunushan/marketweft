@@ -112,6 +112,11 @@ first complete window reports 27.75, and the final window reports 6.25.
 Import close-direction-runs.csv and enable Close Direction Runs Z-score with
 period six. Compare 14:06 UTC with 14:07 UTC on June 9, 2025. The score moves
 from -1 to +1, then reaches zero at 14:09 UTC.
+For gross total return replay, choose Start total-return demo, or import
+total-return-bars.csv as DEMO:TOTAL with total-return-sessions.csv and a 60-second
+interval. Supply total-return-splits.csv and total-return-dividends.csv and apply
+USD in Session total returns. The June 3 close gives an index of 101. The June 4
+dividend report revises that level to 101.5. Rewind for the original evidence.
 Import weekday-bars.csv with automated use and redistribution granted, then
 replay it with weekday-sessions.csv and a 60-second interval. Open Session
 returns by weekday. The March 10 shortened close adds 30 percent at 13:31:30
@@ -390,6 +395,8 @@ def main():
     fixture = ROOT / "crates/core/tests/fixtures"
     files["replay-sessions.csv"] = (fixture / "nyse-2025-replay-sessions.csv").read_bytes()
     files["replay-ohlcv.csv"] = (fixture / "nyse-2025-replay-ohlcv.csv").read_bytes()
+    for name in ("sessions", "bars", "splits", "dividends"):
+        files[f"total-return-{name}.csv"] = (fixture / f"synthetic-total-return-{name}.csv").read_bytes()
     files["weekday-bars.csv"] = (fixture / "synthetic-weekday-bars.csv").read_bytes()
     files["weekday-sessions.csv"] = (fixture / "synthetic-weekday-sessions.csv").read_bytes()
     files["session-volume-bars.csv"] = (fixture / "synthetic-session-volume-bars.csv").read_bytes()

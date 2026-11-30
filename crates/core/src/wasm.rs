@@ -5671,6 +5671,73 @@ fn decode_replay_observation_history(
 }
 
 #[no_mangle]
+pub extern "C" fn mw_session_total_returns(
+    calendar_bytes: usize,
+    interval: u32,
+    instrument_bytes: usize,
+    splits_bytes: usize,
+    dividends_bytes: usize,
+) -> u32 {
+    process(|input| {
+        let (currency, input) = input
+            .split_at_checked(3)
+            .ok_or("Missing total-return quote currency.")?;
+        let (instrument, input) = input
+            .split_at_checked(instrument_bytes)
+            .ok_or("Invalid total-return instrument length.")?;
+        let (splits, input) = input
+            .split_at_checked(splits_bytes)
+            .ok_or("Invalid total-return split report length.")?;
+        let (dividends, input) = input
+            .split_at_checked(dividends_bytes)
+            .ok_or("Invalid total-return dividend report length.")?;
+        let (venue, symbol) = utf8(instrument)?
+            .split_once(':')
+            .ok_or("Use the selected VENUE:SYMBOL for total returns.")?;
+        let instrument = Instrument::new(venue, symbol)?;
+        let (sessions, bars, known_through) =
+            decode_replay_observation_history(input, calendar_bytes)?;
+        let rows = crate::session_total_returns(
+            &sessions,
+            &bars,
+            crate::SessionTotalReturnQuery {
+                instrument: &instrument,
+                currency: utf8(currency)?,
+                interval_seconds: interval,
+                known_through,
+                splits_csv: (!splits.is_empty()).then(|| utf8(splits)).transpose()?,
+                dividends_csv: (!dividends.is_empty())
+                    .then(|| utf8(dividends))
+                    .transpose()?,
+            },
+        )?;
+        let mut bytes = Vec::with_capacity(rows.len() * 149);
+        for row in rows {
+            bytes.extend_from_slice(&row.trading_date.to_le_bytes());
+            bytes.extend_from_slice(&row.closed_at.to_le_bytes());
+            for close in [row.prior, row.current] {
+                let (at, ticks) =
+                    close.map_or((i64::MIN, i64::MIN), |value| (value.at, value.ticks));
+                bytes.extend_from_slice(&at.to_le_bytes());
+                bytes.extend_from_slice(&ticks.to_le_bytes());
+            }
+            bytes.extend_from_slice(&row.split_numerator.to_le_bytes());
+            bytes.extend_from_slice(&row.split_denominator.to_le_bytes());
+            for observed in [row.split_report_at, row.dividend_report_at] {
+                bytes.extend_from_slice(&observed.unwrap_or(i64::MIN).to_le_bytes());
+            }
+            for value in [row.cash_ticks, row.percent, row.index_ticks] {
+                bytes.extend_from_slice(&value.unwrap_or(i128::MIN).to_le_bytes());
+            }
+            bytes.extend_from_slice(&row.split_count.to_le_bytes());
+            bytes.extend_from_slice(&row.dividend_count.to_le_bytes());
+            bytes.push(row.status as u8);
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_session_weekday_returns(calendar_bytes: usize, interval: u32) -> u32 {
     process(|input| {
         let (sessions, bars, known) = decode_replay_observation_history(input, calendar_bytes)?;

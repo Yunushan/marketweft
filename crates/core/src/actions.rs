@@ -56,18 +56,20 @@ impl SplitBook {
     /// Adjust an already observed prefix. A split affects only bars starting
     /// strictly before its effective time, once the selected revision is known and effective.
     pub fn adjust(&self, bars: &[Bar], as_of: i64) -> Result<Vec<Bar>, String> {
-        let eligible = self
-            .records
+        adjust_prefix(bars, as_of, self.known_effective(as_of))
+    }
+
+    pub(crate) fn known_effective(&self, as_of: i64) -> impl Iterator<Item = &Split> {
+        self.records
             .chunk_by(|a, b| a.effective_at == b.effective_at)
             .rev()
-            .filter_map(|revisions| {
+            .filter_map(move |revisions| {
                 let latest = revisions.last()?;
                 if latest.effective_at > as_of {
                     return None;
                 }
                 revisions.iter().rev().find(|row| row.observed_at <= as_of)
-            });
-        adjust_prefix(bars, as_of, eligible)
+            })
     }
 }
 
@@ -134,6 +136,10 @@ impl SplitRevisionBook {
     }
 
     pub fn adjust(&self, bars: &[Bar], as_of: i64) -> Result<Vec<Bar>, String> {
+        adjust_prefix(bars, as_of, self.known_effective(as_of).iter())
+    }
+
+    pub(crate) fn known_effective(&self, as_of: i64) -> Vec<Split> {
         let mut eligible = Vec::new();
         for revisions in self.records.chunk_by(|a, b| a.action_id == b.action_id) {
             let known = revisions.partition_point(|row| row.observed_at <= as_of);
@@ -150,7 +156,7 @@ impl SplitRevisionBook {
             }
         }
         eligible.sort_by_key(|row| std::cmp::Reverse(row.effective_at));
-        adjust_prefix(bars, as_of, eligible.iter())
+        eligible
     }
 }
 
@@ -327,12 +333,12 @@ pub fn parse_splits(csv: &str, instrument: &Instrument) -> Result<SplitBook, Str
 }
 
 #[derive(Clone, Copy)]
-struct Ratio {
-    numerator: u128,
-    denominator: u128,
+pub(crate) struct Ratio {
+    pub(crate) numerator: u128,
+    pub(crate) denominator: u128,
 }
 
-fn gcd(mut a: u128, mut b: u128) -> u128 {
+pub(crate) fn gcd(mut a: u128, mut b: u128) -> u128 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
@@ -340,19 +346,21 @@ fn gcd(mut a: u128, mut b: u128) -> u128 {
 }
 
 impl Ratio {
+    pub(crate) fn multiply(self, numerator: u128, denominator: u128) -> Option<Self> {
+        let common = gcd(numerator, denominator);
+        let numerator = numerator / common;
+        let denominator = denominator / common;
+        let cross_new = gcd(self.denominator, numerator);
+        let cross_old = gcd(self.numerator, denominator);
+        Some(Self {
+            numerator: (self.numerator / cross_old).checked_mul(numerator / cross_new)?,
+            denominator: (self.denominator / cross_new).checked_mul(denominator / cross_old)?,
+        })
+    }
+
     fn include(&mut self, new: u32, old: u32) -> Result<(), String> {
-        let new = u128::from(new);
-        let old = u128::from(old);
-        let common = gcd(new, old);
-        let new = new / common;
-        let old = old / common;
-        let cross_new = gcd(self.denominator, new);
-        let cross_old = gcd(self.numerator, old);
-        self.numerator = (self.numerator / cross_old)
-            .checked_mul(new / cross_new)
-            .ok_or("The cumulative split factor exceeds the supported precision.")?;
-        self.denominator = (self.denominator / cross_new)
-            .checked_mul(old / cross_old)
+        *self = self
+            .multiply(new.into(), old.into())
             .ok_or("The cumulative split factor exceeds the supported precision.")?;
         Ok(())
     }

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.367.0 · Point-in-time session total returns
+
+- Rust, Wasm and TypeScript verify initial, original and revised cutoffs for a 2-for-1 split and ex-date dividend. Native tests also separate distributions on either side of a split, withdrawals, foreign cash and off-grid split times.
+- Offline Chromium reproduces the 101 and 101.5 index values, the 113.928571 following close, the missing-price chain break, redistribution controls and byte-identical CSV rewind.
+
 ## 0.366.0 · Forecast Oscillator
 
 - Rust compares each observed close with the preceding window's one-step forecast. Tests verify signed half ticks, a genuine zero, an unavailable zero close and a maximum-length window that needs wide fractional arithmetic.

@@ -15,6 +15,7 @@ import { OptionReplay } from './OptionReplay'
 import { AlertReplay } from './AlertReplay'
 import { CandlePatternReplay } from './CandlePatternReplay'
 import { SessionRelativeVolumeReplay } from './SessionRelativeVolumeReplay'
+import { SessionTotalReturnsReplay } from './SessionTotalReturnsReplay'
 import { SessionWeekdayReturnsReplay } from './SessionWeekdayReturnsReplay'
 import type { History } from './catalog-schema'
 import { PaperReplay } from './PaperReplay'
@@ -32,6 +33,10 @@ import splitBars from '../../../crates/core/tests/fixtures/synthetic-split-ohlcv
 import splitActions from '../../../crates/core/tests/fixtures/synthetic-split-actions.csv?raw'
 import splitRevisions from '../../../crates/core/tests/fixtures/synthetic-split-revisions.csv?raw'
 import dividendActions from '../../../crates/core/tests/fixtures/synthetic-cash-dividends.csv?raw'
+import totalReturnCalendar from '../../../crates/core/tests/fixtures/synthetic-total-return-sessions.csv?raw'
+import totalReturnBars from '../../../crates/core/tests/fixtures/synthetic-total-return-bars.csv?raw'
+import totalReturnSplits from '../../../crates/core/tests/fixtures/synthetic-total-return-splits.csv?raw'
+import totalReturnDividends from '../../../crates/core/tests/fixtures/synthetic-total-return-dividends.csv?raw'
 import demoDividendPositions from '../../../crates/core/tests/fixtures/synthetic-dividend-positions.csv?raw'
 
 const eventNames = {
@@ -72,6 +77,9 @@ type ReplayRun = {
   events: TimelineEvent[]
   counts: Uint32Array
   splits: Split[]
+  splitsCsv?: string
+  dividendsCsv?: string
+  initialQuoteCurrency?: string
   dividends?: { events: DividendEvent[]; shares: number | null }
 }
 
@@ -152,7 +160,7 @@ export function HistoricalReplay({
     calendar: string,
     seconds: number,
     calendarName: string,
-    inputs?: { splits?: string; dividends?: DividendInput },
+    inputs?: { splits?: string; dividends?: DividendInput; quoteCurrency?: string },
   ) {
     const splits =
       inputs?.splits === undefined
@@ -174,7 +182,8 @@ export function HistoricalReplay({
     setPlaying(false)
     setBasis('raw')
     const sourceHistory = histories.find(history => history.id === asset.id)
-    setActive({ asset, calendarName, calendar, seconds, sourceHistory, events, counts, splits, dividends })
+    setActive({ asset, calendarName, calendar, seconds, sourceHistory, events, counts, splits, dividends,
+      splitsCsv: inputs?.splits, dividendsCsv: cash?.csv, initialQuoteCurrency: inputs?.quoteCurrency })
   }
 
   function splitDemo(actions: string) {
@@ -200,6 +209,20 @@ export function HistoricalReplay({
           ? cause.message
           : 'Could not start the split demo.',
       )
+    }
+  }
+
+  function totalReturnDemo() {
+    setError('')
+    try {
+      start({
+        id: 'DEMO:TOTAL', venue: 'DEMO', symbol: 'TOTAL',
+        name: 'Synthetic total-return history', source: 'sample', bars: core.parseCsv(totalReturnBars),
+      }, totalReturnCalendar, 60, 'Synthetic market · Jun 2–9, 2025', {
+        splits: totalReturnSplits, dividends: { csv: totalReturnDividends, shares: 100 }, quoteCurrency: 'USD',
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not start the total-return demo.')
     }
   }
 
@@ -448,6 +471,11 @@ export function HistoricalReplay({
                     Start dividend entitlement demo
                   </button>
                 </div>
+              </section>
+              <section className="side-card replay-panel">
+                <h2>Session total returns</h2>
+                <p>Reconstruct a gross return index through a split, a dividend revision and a missing close.</p>
+                <button className="primary" onClick={totalReturnDemo} disabled={busy}>Start total-return demo</button>
               </section>
               <section className="side-card replay-panel">
                 <h2>Universe membership</h2>
@@ -872,6 +900,19 @@ export function HistoricalReplay({
               fixture={active.asset.source === 'sample'}
               sourceHistory={active.sourceHistory}
               sourceRights={histories.find(history => history.id === active.asset.id)?.descriptor.sourceRights}
+            />
+            <SessionTotalReturnsReplay
+              core={core}
+              series={active.asset.id}
+              calendar={active.calendar}
+              interval={active.seconds}
+              bars={rawBars}
+              cutoff={clock}
+              splitsCsv={active.splitsCsv}
+              dividendsCsv={active.dividendsCsv}
+              initialCurrency={active.initialQuoteCurrency}
+              sourceRights={histories.find(history => history.id === active.asset.id)?.descriptor.sourceRights ??
+                active.sourceHistory?.descriptor.sourceRights}
             />
             <SessionWeekdayReturnsReplay
               core={core}

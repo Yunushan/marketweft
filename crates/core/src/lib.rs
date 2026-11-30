@@ -91,6 +91,7 @@ mod screen;
 mod sector;
 mod sector_wire;
 mod session_relative_volume;
+mod session_total_return;
 mod session_weekday_returns;
 mod stochastic;
 mod strength_and_volume;
@@ -308,6 +309,9 @@ pub use screen::{
 };
 pub use sector::{Classification, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup};
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};
+pub use session_total_return::{
+    session_total_returns, SessionTotalReturn, SessionTotalReturnQuery, TotalReturnStatus,
+};
 pub use session_weekday_returns::{
     session_weekday_returns, SessionReturnClose, SessionReturnPoint, SessionWeekday,
     SessionWeekdayReturns,

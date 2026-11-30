@@ -390,6 +390,35 @@ export interface SessionWeekday {
   unchanged: number;
   distribution: SeasonalReturnBox | null;
 }
+const totalReturnStatuses = [
+  'baseline', 'complete', 'missing-close', 'missing-prior', 'nonpositive-close',
+  'nonpositive-prior', 'currency-mismatch',
+] as const;
+
+export type SessionTotalReturn = {
+  tradingDate: number;
+  closedAt: number;
+  prior: SessionReturnClose | null;
+  current: SessionReturnClose | null;
+  splitNumerator: bigint;
+  splitDenominator: bigint;
+  splitCount: number;
+  dividendCount: number;
+  splitReportAt: number | null;
+  dividendReportAt: number | null;
+  cashTicks: bigint | null;
+  percent: bigint | null;
+  indexTicks: bigint | null;
+  status: typeof totalReturnStatuses[number];
+};
+
+export type SessionTotalReturnSources = {
+  instrument: string;
+  currency: string;
+  splitsCsv?: string;
+  dividendsCsv?: string;
+};
+
 export interface SessionWeekdayReturns {
   weekdays: SessionWeekday[];
   sessions: SessionReturnPoint[];
@@ -1769,6 +1798,8 @@ export interface MarketCore {
   replay(calendar: string, intervalSeconds: number, bars: readonly Bar[]): ReplayEvent[];
   replayCandlePatterns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number,
     selection?: CandlePatternSet): CandlePatternHit[];
+  sessionTotalReturns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number,
+    sources: SessionTotalReturnSources): SessionTotalReturn[];
   sessionWeekdayReturns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number): SessionWeekdayReturns;
   sessionRelativeVolume(calendar: string, intervalSeconds: number, bars: readonly Bar[],
     lookbackSessions: number, knownAt: number): SessionRelativeVolumePoint[];
@@ -2026,6 +2057,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_replay_candle_patterns(calendarBytes: number, intervalSeconds: number): number;
   mw_replay_candle_range_patterns(calendarBytes: number, intervalSeconds: number): number;
   mw_replay_long_shadow_patterns(calendarBytes: number, intervalSeconds: number): number;
+  mw_session_total_returns(calendarBytes: number, intervalSeconds: number, instrumentBytes: number,
+    splitsBytes: number, dividendsBytes: number): number;
   mw_session_weekday_returns(calendarBytes: number, intervalSeconds: number): number;
   mw_session_relative_volume(calendarBytes: number, intervalSeconds: number, lookbackSessions: number): number;
   mw_split_book(): number;
@@ -2768,12 +2801,20 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     }
   }
 
-  function putReplayObservationHistory(encoded: Uint8Array, bars: readonly Bar[], knownAt: number, label: string) {
+  function putReplayObservationHistory(encoded: Uint8Array, bars: readonly Bar[], knownAt: number, label: string,
+    prefix: Uint8Array[] = []) {
     if (!Number.isSafeInteger(knownAt)) throw new Error('The observation cutoff must be integer UTC seconds.');
-    const start = 8 + encoded.length;
+    const header = prefix.reduce((size, part) => size + part.length, 0);
+    const start = header + 8 + encoded.length;
     const dest = input(start + bars.length * 48);
-    dest.setBigInt64(0, BigInt(knownAt), true);
-    new Uint8Array(dest.buffer, dest.byteOffset + 8, encoded.length).set(encoded);
+    const bytes = new Uint8Array(dest.buffer, dest.byteOffset, dest.byteLength);
+    let offset = 0;
+    for (const part of prefix) {
+      bytes.set(part, offset);
+      offset += part.length;
+    }
+    dest.setBigInt64(header, BigInt(knownAt), true);
+    bytes.set(encoded, header + 8);
     for (const [index, bar] of bars.entries()) putBar(dest, start + index * 48, bar, label);
   }
 
@@ -4236,6 +4277,53 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         return {
           kind, barIndex,
           observedAt: Number(out.getBigInt64(offset, true)),
+        };
+      });
+    },
+    sessionTotalReturns(calendar, intervalSeconds, bars, knownAt, sources) {
+      if (!/^[A-Z]{3}$/.test(sources.currency)) throw new Error('Use a three-letter uppercase quote currency.');
+      if (!/^[A-Z0-9._/-]{1,32}:[A-Z0-9._/-]{1,32}$/.test(sources.instrument)) {
+        throw new Error('Use a canonical VENUE:SYMBOL for total returns.');
+      }
+      const named = encoder.encode(sources.instrument);
+      const splits = encoder.encode(sources.splitsCsv ?? '');
+      const dividends = encoder.encode(sources.dividendsCsv ?? '');
+      if ([splits, dividends].some(csv => csv.length > 1024 * 1024)) {
+        throw new Error('Use up to 1 MiB each for split and dividend reports.');
+      }
+      const encoded = replayCalendar(calendar, intervalSeconds, bars.length);
+      putReplayObservationHistory(encoded, bars, knownAt, 'Session total returns',
+        [encoder.encode(sources.currency), named, splits, dividends]);
+      const out = output(api.mw_session_total_returns(encoded.length, intervalSeconds, named.length,
+        splits.length, dividends.length));
+      const rowSize = 149;
+      if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
+        throw new Error('Invalid session total-return response size.');
+      }
+      const time = (offset: number) => {
+        const value = out.getBigInt64(offset, true);
+        return value === MISSING ? null : Number(value);
+      };
+      const close = (offset: number): SessionReturnClose | null => {
+        const at = time(offset);
+        return at === null ? null : { at, ticks: out.getBigInt64(offset + 8, true) };
+      };
+      const fixed = (offset: number) => {
+        const value = signed128(out, offset);
+        return value === -(1n << 127n) ? null : value;
+      };
+      return Array.from({ length: out.byteLength / rowSize }, (_, index) => {
+        const offset = rowSize * index;
+        const status = totalReturnStatuses[out.getUint8(offset + 148)];
+        if (!status) throw new Error('Invalid session total-return row status.');
+        return {
+          tradingDate: Number(out.getBigInt64(offset, true)), closedAt: Number(out.getBigInt64(offset + 8, true)),
+          prior: close(offset + 16), current: close(offset + 32),
+          splitNumerator: BigInt.asUintN(128, signed128(out, offset + 48)),
+          splitDenominator: BigInt.asUintN(128, signed128(out, offset + 64)),
+          splitReportAt: time(offset + 80), dividendReportAt: time(offset + 88),
+          cashTicks: fixed(offset + 96), percent: fixed(offset + 112), indexTicks: fixed(offset + 128),
+          splitCount: out.getUint16(offset + 144, true), dividendCount: out.getUint16(offset + 146, true), status,
         };
       });
     },

@@ -1,0 +1,340 @@
+use crate::{
+    actions::{gcd, Ratio},
+    delisting::valid_currency,
+    history::valid_second,
+    session_weekday_returns::session_final_bars,
+    Bar, Dividend, Instrument, Session, SessionReturnClose, Split, SCALE,
+};
+
+const PERCENT_SCALE: u128 = 100 * SCALE as u128;
+const INDEX_SCALE: u128 = 1_000_000_000_000;
+const INDEX_BASE: u128 = 100 * INDEX_SCALE;
+const PRECISION_ERROR: &str = "Total return exceeds the supported fixed-point precision.";
+const ONE: Ratio = Ratio {
+    numerator: 1,
+    denominator: 1,
+};
+const ZERO: Ratio = Ratio {
+    numerator: 0,
+    denominator: 1,
+};
+
+pub struct SessionTotalReturnQuery<'a> {
+    pub instrument: &'a Instrument,
+    pub currency: &'a str,
+    pub interval_seconds: u32,
+    pub known_through: i64,
+    pub splits_csv: Option<&'a str>,
+    pub dividends_csv: Option<&'a str>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum TotalReturnStatus {
+    Baseline,
+    Complete,
+    MissingClose,
+    MissingPrior,
+    NonpositiveClose,
+    NonpositivePrior,
+    CurrencyMismatch,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SessionTotalReturn {
+    pub trading_date: i64,
+    pub closed_at: i64,
+    pub prior: Option<SessionReturnClose>,
+    pub current: Option<SessionReturnClose>,
+    pub split_numerator: u128,
+    pub split_denominator: u128,
+    pub split_count: u16,
+    pub dividend_count: u16,
+    pub split_report_at: Option<i64>,
+    pub dividend_report_at: Option<i64>,
+    /// Gross cash per share on the prior close's share basis, in millionths.
+    pub cash_ticks: Option<i128>,
+    /// Session total return in millionths of a percentage point.
+    pub percent: Option<i128>,
+    /// Value of the continuously linked index in millionths of an index point.
+    pub index_ticks: Option<i128>,
+    pub status: TotalReturnStatus,
+}
+
+enum Event<'a> {
+    Split(&'a Split),
+    Cash(&'a Dividend),
+}
+
+impl Event<'_> {
+    fn key(&self) -> (i64, u8) {
+        match self {
+            Event::Split(split) => (split.effective_at, 0),
+            Event::Cash(report) => (report.ex_at, 1),
+        }
+    }
+}
+
+/// Reconstruct gross close-to-close total returns from the reports visible at
+/// the cutoff. Distributions use the share basis in force at their ex time.
+pub fn session_total_returns(
+    sessions: &[Session],
+    bars: &[Bar],
+    query: SessionTotalReturnQuery<'_>,
+) -> Result<Vec<SessionTotalReturn>, String> {
+    let SessionTotalReturnQuery {
+        instrument,
+        currency,
+        interval_seconds,
+        known_through,
+        splits_csv,
+        dividends_csv,
+    } = query;
+    if !valid_currency(currency) || !valid_second(known_through) {
+        return Err("Use a three-letter uppercase quote currency and exact UTC cutoff.".into());
+    }
+    let splits = if let Some(csv) = splits_csv {
+        let header = csv
+            .trim_start_matches('\u{feff}')
+            .lines()
+            .find(|line| !line.trim().is_empty());
+        if header.is_some_and(|line| line.trim().starts_with("instrument,action_id,")) {
+            crate::parse_split_revisions(csv, instrument)?.known_effective(known_through)
+        } else {
+            crate::parse_splits(csv, instrument)?
+                .known_effective(known_through)
+                .copied()
+                .collect()
+        }
+    } else {
+        Vec::new()
+    };
+    let dividends = dividends_csv
+        .map(|csv| crate::parse_replay_dividends(csv, instrument))
+        .transpose()?;
+    let mut events: Vec<_> = splits.iter().map(Event::Split).collect();
+    if let Some(book) = &dividends {
+        events.extend(
+            book.known_reports(known_through)
+                .filter(|report| report.ex_at <= known_through && report.amount_per_share > 0)
+                .map(Event::Cash),
+        );
+    }
+    events.sort_by_key(Event::key);
+
+    let known_bars = session_final_bars(sessions, bars, interval_seconds, known_through)?;
+    let interval = i64::from(interval_seconds);
+    for split in &splits {
+        let t = split.effective_at;
+        let candidate = sessions.partition_point(|session| session.close <= t);
+        if sessions
+            .get(candidate)
+            .is_some_and(|session| t > session.open && (t - session.open) % interval != 0)
+        {
+            return Err(
+                "A known split falls inside a session bar. Use a boundary-aligned calendar.".into(),
+            );
+        }
+    }
+    let mut rows = Vec::new();
+    let mut prior: Option<SessionReturnClose> = None;
+    let mut base_seen = false;
+    let mut index = None;
+    let mut remaining = events.as_slice();
+    for (session, bar) in sessions
+        .iter()
+        .zip(known_bars)
+        .take_while(|(session, _)| session.close <= known_through)
+    {
+        if !valid_second(session.open)
+            || !valid_second(session.close)
+            || !(-720..=840).contains(&session.utc_offset_minutes)
+        {
+            return Err("Supply valid UTC session boundaries and opening offsets.".into());
+        }
+        let trading_date =
+            (session.open + i64::from(session.utc_offset_minutes) * 60).div_euclid(86_400) * 86_400;
+        if !valid_second(trading_date) {
+            return Err("Use a trading date within the supported calendar.".into());
+        }
+        let last_start = session.open + (session.close - session.open - 1) / interval * interval;
+        let (actions, rest) =
+            remaining.split_at(remaining.partition_point(|event| event.key().0 <= last_start));
+        remaining = rest;
+        let actions = if rows.is_empty() { &[] } else { actions };
+        let adjustment = SessionAdjustments::calculate(actions, currency)?;
+        let current = bar.map(|value| SessionReturnClose {
+            at: session.close,
+            ticks: value.close,
+        });
+
+        let status = match (prior, current) {
+            (_, None) => TotalReturnStatus::MissingClose,
+            (_, Some(close)) if close.ticks <= 0 => TotalReturnStatus::NonpositiveClose,
+            _ if !base_seen => TotalReturnStatus::Baseline,
+            (None, _) => TotalReturnStatus::MissingPrior,
+            (Some(close), _) if close.ticks <= 0 => TotalReturnStatus::NonpositivePrior,
+            _ if adjustment.currency_mismatch => TotalReturnStatus::CurrencyMismatch,
+            _ => TotalReturnStatus::Complete,
+        };
+        let mut percent = None;
+        match status {
+            TotalReturnStatus::Baseline => {
+                base_seen = true;
+                index = Some(INDEX_BASE);
+            }
+            TotalReturnStatus::Complete => {
+                let previous = prior.expect("a complete return has a prior close");
+                let latest = current.expect("a complete return has a current close");
+                let gross = adjustment.gross_ratio(previous.ticks as u128, latest.ticks as u128)?;
+                percent = Some(percentage(gross).ok_or(PRECISION_ERROR)?);
+                if let Some(level) = index {
+                    let linked = rounded_product(gross, level).ok_or(PRECISION_ERROR)?;
+                    index = Some(linked);
+                }
+            }
+            _ => index = None,
+        }
+        let display_index = index
+            .map(|value| {
+                rounded_product(
+                    Ratio {
+                        numerator: value,
+                        denominator: INDEX_SCALE,
+                    },
+                    SCALE as u128,
+                )
+                .and_then(|value| i128::try_from(value).ok())
+                .ok_or(PRECISION_ERROR)
+            })
+            .transpose()?;
+        rows.push(SessionTotalReturn {
+            trading_date,
+            closed_at: session.close,
+            prior,
+            current,
+            split_numerator: adjustment.split.numerator,
+            split_denominator: adjustment.split.denominator,
+            split_count: adjustment.split_count,
+            dividend_count: adjustment.dividend_count,
+            split_report_at: adjustment.split_report_at,
+            dividend_report_at: adjustment.dividend_report_at,
+            cash_ticks: if adjustment.currency_mismatch {
+                None
+            } else {
+                Some(i128::try_from(rounded(adjustment.cash)).map_err(|_| PRECISION_ERROR)?)
+            },
+            percent,
+            index_ticks: display_index,
+            status,
+        });
+        prior = current;
+    }
+    Ok(rows)
+}
+
+struct SessionAdjustments {
+    split: Ratio,
+    cash: Ratio,
+    split_count: u16,
+    dividend_count: u16,
+    split_report_at: Option<i64>,
+    dividend_report_at: Option<i64>,
+    currency_mismatch: bool,
+}
+
+impl SessionAdjustments {
+    fn calculate(actions: &[Event<'_>], currency: &str) -> Result<Self, String> {
+        let mut result = Self {
+            split: ONE,
+            cash: ZERO,
+            split_count: 0,
+            dividend_count: 0,
+            split_report_at: None,
+            dividend_report_at: None,
+            currency_mismatch: false,
+        };
+        // Work backwards into the prior close's share basis. Cash at a split
+        // timestamp is in post-split terms and enters before undoing the split.
+        for action in actions.iter().rev() {
+            match action {
+                Event::Split(split) => {
+                    result.split_count += 1;
+                    result.split_report_at = result.split_report_at.max(Some(split.observed_at));
+                    result.split = result
+                        .split
+                        .multiply(split.new_shares.into(), split.old_shares.into())
+                        .ok_or(PRECISION_ERROR)?;
+                    result.cash = result
+                        .cash
+                        .multiply(split.new_shares.into(), split.old_shares.into())
+                        .ok_or(PRECISION_ERROR)?;
+                }
+                Event::Cash(report) => {
+                    result.dividend_count += 1;
+                    result.dividend_report_at =
+                        result.dividend_report_at.max(Some(report.observed_at));
+                    if report.currency == currency {
+                        result.cash = add(
+                            result.cash,
+                            Ratio {
+                                numerator: report.amount_per_share as u128,
+                                denominator: 1,
+                            },
+                        )
+                        .ok_or(PRECISION_ERROR)?;
+                    } else {
+                        result.currency_mismatch = true;
+                    }
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    fn gross_ratio(&self, prior: u128, current: u128) -> Result<Ratio, String> {
+        self.split
+            .multiply(current, 1)
+            .and_then(|value| add(value, self.cash))
+            .and_then(|value| value.multiply(1, prior))
+            .ok_or_else(|| PRECISION_ERROR.into())
+    }
+}
+
+fn add(left: Ratio, right: Ratio) -> Option<Ratio> {
+    let common = gcd(left.denominator, right.denominator);
+    let left_scale = right.denominator / common;
+    let right_scale = left.denominator / common;
+    let numerator = left
+        .numerator
+        .checked_mul(left_scale)?
+        .checked_add(right.numerator.checked_mul(right_scale)?)?;
+    let denominator = left.denominator.checked_mul(left_scale)?;
+    let divisor = gcd(numerator, denominator);
+    Some(Ratio {
+        numerator: numerator / divisor,
+        denominator: denominator / divisor,
+    })
+}
+
+fn rounded(value: Ratio) -> u128 {
+    value.numerator / value.denominator
+        + u128::from(value.numerator % value.denominator >= value.denominator.div_ceil(2))
+}
+
+fn rounded_product(value: Ratio, scalar: u128) -> Option<u128> {
+    value.multiply(scalar, 1).map(rounded)
+}
+
+fn percentage(gross: Ratio) -> Option<i128> {
+    let delta = Ratio {
+        numerator: gross.numerator.abs_diff(gross.denominator),
+        denominator: gross.denominator,
+    };
+    let magnitude = i128::try_from(rounded_product(delta, PERCENT_SCALE)?).ok()?;
+    Some(if gross.numerator < gross.denominator {
+        -magnitude
+    } else {
+        magnitude
+    })
+}

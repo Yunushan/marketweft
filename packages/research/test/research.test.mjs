@@ -563,6 +563,31 @@ test('the public SDK returns both intrabar volatility estimates in percentage mi
   assert.deepEqual(engine.rollingOhlcVolatility(2, bars.slice(0, 7)), values.slice(0, 7))
 })
 
+test('point-in-time total returns keep exact split and dividend revisions and replay gaps', async () => {
+  const engine = await createResearchEngine(wasm);
+  const fixture = kind => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-total-return-' + kind + '.csv', import.meta.url), 'utf8');
+  const [calendar, history, splitsCsv, dividendsCsv] = await Promise.all(['sessions', 'bars', 'splits', 'dividends'].map(fixture));
+  const bars = engine.parseBars(history);
+  const source = { instrument: 'DEMO:TOTAL', currency: 'USD', splitsCsv, dividendsCsv };
+  const at = timestamp => Date.parse(timestamp) / 1000;
+  const report = (timestamp, inputs = source) => engine.sessionTotalReturns(calendar, 60, bars, at(timestamp), inputs);
+  assert.equal(report('2025-06-03T14:01:29Z').length, 1);
+  const before = report('2025-06-03T14:01:30Z');
+  assert.deepEqual([before[1].prior.ticks, before[1].current.ticks, before[1].splitNumerator,
+    before[1].splitDenominator, before[1].cashTicks, before[1].percent, before[1].indexTicks],
+  [100000000n, 49000000n, 2n, 1n, 3000000n, 1000000n, 101000000n]);
+  assert.deepEqual(report('2025-06-04T14:00:14Z'), before);
+  const after = report('2025-06-04T14:00:15Z')[1];
+  assert.deepEqual([after.dividendReportAt, after.cashTicks, after.percent, after.indexTicks],
+    [at('2025-06-04T14:00:15Z'), 3500000n, 1500000n, 101500000n]);
+  const final = report('2025-06-09T14:02:00Z');
+  assert.equal(final[2].indexTicks, 113928571n);
+  assert.deepEqual(final.slice(3).map(row => row.status), ['missing-close', 'missing-prior', 'complete']);
+  assert.deepEqual([final[5].percent, final[5].indexTicks], [5000000n, null]);
+  assert.equal(report('2025-06-04T14:02:00Z', { ...source, currency: 'EUR' })[1].status, 'currency-mismatch');
+  assert.deepEqual(report('2025-06-03T14:01:30Z'), before);
+});
+
 test('session weekday returns retain DST, missing final bars and venue trading dates', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-weekday-' + name + '.csv', import.meta.url), 'utf8')
   const [calendar, source] = await Promise.all([fixture('sessions'), fixture('bars')])
