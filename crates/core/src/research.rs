@@ -5,7 +5,7 @@ use crate::financial_wire::financial_rows;
 use crate::formula::{decode_formula_library, MAX_FORMULA_LIBRARY_BYTES, MAX_SOURCE_BYTES};
 use crate::fundamentals::MAX_FINANCIAL_CSV_BYTES;
 use crate::fx_wire::{fx_report, fx_rows};
-use crate::history::exact_utc;
+use crate::history::{decimal, exact_utc};
 use crate::macro_calendar::MAX_MACRO_CSV_BYTES;
 use crate::macro_wire::macro_snapshot_rows;
 use crate::option_chain::MAX_OPTION_CSV_BYTES;
@@ -20,6 +20,7 @@ use crate::portfolio_scenario_wire::{portfolio_scenario_report, portfolio_scenar
 use crate::recorded_trade_wire::{parse_recorded_trade_sources, write_trade_markout};
 use crate::replay::MAX_CALENDAR_CSV_BYTES;
 use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES};
+use crate::tick_bars::write_price_profile;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::{
     parse_csv, parse_dividends, parse_universe, AggressorSide, AmericanValuation,
@@ -45,6 +46,7 @@ pub const MAX_MONTHLY_RETURNS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
 pub const MAX_MACRO_CALENDAR_REQUEST_BYTES: usize = MAX_MACRO_CSV_BYTES + 128;
 pub const MAX_NOTIONAL_BARS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 160;
 pub const MAX_TRADE_PRINTS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
+pub const MAX_PRICE_PROFILE_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 256;
 pub const MAX_TRADE_MARKOUTS_REQUEST_BYTES: usize = 2 * MAX_INPUT_BYTES + 256;
 pub const MAX_DIVIDEND_LEDGER_REQUEST_BYTES: usize = 2 * MAX_CASH_DIVIDEND_CSV_BYTES + 256;
 pub const MAX_SESSION_VOLUME_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
@@ -331,6 +333,44 @@ pub fn session_relative_volume_request(bytes: &[u8]) -> Result<String, String> {
         )
         .unwrap();
     }
+    Ok(result)
+}
+
+/// Aggregate observed trade volume and occupied time-price pairs at a historical cutoff.
+pub fn recorded_price_profile_request(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > MAX_PRICE_PROFILE_REQUEST_BYTES {
+        return Err("Price profile request exceeds its byte limit.".into());
+    }
+    let request = std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 price profile request.")?;
+    let (header, csv) = request
+        .split_once('\n')
+        .ok_or("Missing price profile request header.")?;
+    let fields: Vec<_> = header.splitn(10, '\t').collect();
+    let ["marketweft-recorded-price-profile", "1", name, from, through, known, bracket, width, target] =
+        fields.as_slice()
+    else {
+        return Err("Invalid price profile request or protocol version.".into());
+    };
+    let instrument = canonical_recorded_instrument(name)?;
+    let (Some(from), Some(through), Some(known)) =
+        (exact_utc(from), exact_utc(through), exact_utc(known))
+    else {
+        return Err("Price profile times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.".into());
+    };
+    let bracket = bracket
+        .parse::<u32>()
+        .map_err(|_| "Use a whole bracket interval in seconds.")?;
+    let width = decimal(width).ok_or("Use a price increment with up to six fractional digits.")?;
+    let target = target
+        .parse::<u16>()
+        .map_err(|_| "Use a value-area target from 1 to 10,000 basis points.")?;
+    let tape = TradeTape::parse_aggressors(csv, &instrument)?;
+    let profile = tape.price_profile(bracket, width, from, through, known, target)?;
+    let mut result = format!(
+        "marketweft-recorded-price-profile\t{PROTOCOL_VERSION}\t{}\nQ\t{instrument}\t{from}\t{through}\t{known}\t{bracket}\t{width}\n",
+        profile.levels.len(),
+    );
+    write_price_profile(&mut result, &profile);
     Ok(result)
 }
 

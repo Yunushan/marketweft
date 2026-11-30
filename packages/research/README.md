@@ -126,3 +126,7 @@ Call `observedTimeUnderwater(bars)` for elapsed UTC seconds since the most recen
 Call `rollingCloseOrderStatistics(20, bars)` for the median and the current close's percentile rank in each complete trailing window. Both results use `bigint` millionths, in price units and percentage points respectively. The warm-up values are `null`. [Rolling Median and Close Percentile Rank](../../docs/chart-workspace.md#rolling-median-and-close-percentile-rank)
 
 Call `dividendLedger(instrument, csv, shares)` for fixed whole-share entitlements, or `dividendPositionLedger(instrument, csv, positions)` for dated positions. Each event gives its observation time and signed currency movements as `bigint` millionths. Reports with `withholding_per_share` include net cash and withheld amounts. [Reported dividend withholding](../../docs/cash-dividends.md#reported-withholding)
+
+## Recorded price profiles
+
+Use `recordedPriceProfile(instrument, tradesCsv, query, valueAreaBasisPoints)` to retrieve signed volume-at-price bins and distinct time-price opportunities. Set `from`, `through`, `known`, `bucketSeconds` and `priceWidth` inside the query. Exact price ticks and area weights are `bigint`, and an empty profile has `null` volume and time-price areas. [Recorded price profile examples](../../docs/price-profiles.md#research-interfaces).

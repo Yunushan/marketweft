@@ -9,7 +9,7 @@ export type {
   FormulaFunction, FormulaResult, MacroRecord, MacroRelease, MonthlyClose, MonthlyReturn, NotionalBar, OptionAnalytics, OptionCashDividendReport, OptionReport, OptionSnapshot, OptionSource,
   JointScenarioPath, JointScenarioQuery, JointScenarioReport, PortfolioAllocationQuery, PortfolioAllocationReport, PortfolioVarianceQuery, ScenarioAllocation,
   ListingDownsideRiskPoint, ListingRiskQuery, LogVolatility, OhlcVolatility,
-  FxAmount, FxCurrencyValue, FxTranslation, IchimokuLaggingPoint, IchimokuLeadingSpans, IchimokuMidpoints,
+  FootprintLevel, FootprintQuery, FxAmount, FxCurrencyValue, FxTranslation, PriceProfile, PriceProfileArea, TradeFlowVolume, IchimokuLaggingPoint, IchimokuLeadingSpans, IchimokuMidpoints,
   PortfolioSnapshot,
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
@@ -82,6 +82,7 @@ export interface MarketResearch {
   recordedDepthSweep: MarketCore['recordedDepthSweep']
   recordedNotionalBars: MarketCore['recordedNotionalBars']
   recordedTradePrints: MarketCore['recordedTradePrints']
+  recordedPriceProfile: MarketCore['recordedPriceProfile']
   rollingCloseStandardDeviation: MarketCore['rollingCloseStandardDeviation']
   rollingCloseOrderStatistics: MarketCore['rollingCloseOrderStatistics']
   rollingOhlcVolatility: MarketCore['rollingOhlcVolatility']
@@ -165,6 +166,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     recordedDepthSweep: core.recordedDepthSweep,
     recordedNotionalBars: core.recordedNotionalBars,
     recordedTradePrints: core.recordedTradePrints,
+    recordedPriceProfile: core.recordedPriceProfile,
     rollingCloseStandardDeviation: core.rollingCloseStandardDeviation,
     rollingCloseOrderStatistics: core.rollingCloseOrderStatistics,
     rollingOhlcVolatility: core.rollingOhlcVolatility,

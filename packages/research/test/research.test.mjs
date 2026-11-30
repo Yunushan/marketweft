@@ -9,6 +9,26 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the installed research API returns exact recorded profile cutoffs and opportunity counts', async () => {
+  const engine = await createResearchEngine(wasm)
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-footprint.csv', import.meta.url), 'utf8')
+  const utc = seconds => new Date(seconds * 1000).toISOString().replace('.000Z', 'Z')
+  const query = known => engine.recordedPriceProfile('NASDAQ:NVDA', source, {
+    bucketSeconds: 60, priceWidth: '0.5', from: utc(-1), through: utc(60), known: utc(known),
+  }, 7000)
+  assert.deepEqual(query(-1), { levels: [], volume: null, timeOpportunities: null, observedBrackets: 0, valueAreaBasisPoints: 7000 })
+  const early = query(60)
+  assert.deepEqual(early.levels.map(row => [row.priceFrom, row.opportunities]), [[-500000n, 2], [100500000n, 1], [101000000n, 1]])
+  assert.equal(early.volume.total, 6500000n)
+  assert.equal(early.timeOpportunities.pointOfControlFrom, -500000n)
+  const late = query(61)
+  assert.equal(late.volume.total, 16600001n)
+  assert.equal(late.volume.covered, 13000001n)
+  assert.deepEqual(late.timeOpportunities, early.timeOpportunities)
+  assert.deepEqual(query(65), late)
+  assert.deepEqual(query(60), early)
+})
+
 test('Raff regression fits exact closes and uses the furthest high or low inside the anchors', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-raff-regression.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

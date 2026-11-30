@@ -1,5 +1,5 @@
 use super::{FlowVolume, TradeTape};
-use std::{cmp::Reverse, collections::BTreeMap};
+use std::{cmp::Reverse, collections::BTreeMap, fmt::Write};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PriceProfile {
@@ -72,6 +72,44 @@ impl TradeTape {
             observed_brackets,
             value_area_basis_points,
         })
+    }
+}
+
+pub(crate) fn write_price_profile(output: &mut String, profile: &PriceProfile) {
+    writeln!(
+        output,
+        "H\t{}\t{}",
+        profile.observed_brackets, profile.value_area_basis_points
+    )
+    .unwrap();
+    for (tag, area) in [('V', profile.volume), ('T', profile.time_opportunities)] {
+        if let Some(area) = area {
+            writeln!(
+                output,
+                "{tag}\t{}\t{}\t{}\t{}\t{}\t{}",
+                area.point_of_control_from,
+                area.point_of_control_to,
+                area.value_from,
+                area.value_to,
+                area.covered,
+                area.total,
+            )
+            .unwrap();
+        }
+    }
+    for bin in &profile.levels {
+        writeln!(
+            output,
+            "L\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            bin.price_from,
+            bin.price_to,
+            bin.volume.buy,
+            bin.volume.sell,
+            bin.volume.unknown,
+            bin.volume.trades,
+            bin.opportunities,
+        )
+        .unwrap();
     }
 }
 

@@ -24,7 +24,8 @@ __all__ = [
     "OptionChainAnalytics", "OptionChainQuote", "OptionChainSnapshot", "OptionUnderlyingQuote",
     "PortfolioAllocationListing", "PortfolioAllocationSample", "PortfolioAllocationSnapshot",
     "PortfolioScenarioCoverage", "PortfolioScenarioPath", "PortfolioScenarioResult", "ScenarioAllocation",
-    "RecordedMarkoutLevel", "RecordedMarkoutQuote", "RecordedTradeMarkout",
+    "RecordedMarkoutLevel", "RecordedMarkoutQuote", "RecordedPriceProfile",
+    "RecordedProfileArea", "RecordedProfileLevel", "RecordedTradeMarkout",
     "RecordedTradeMarkoutsSnapshot", "RecordedTradePrint", "RecordedTradePrintsSnapshot",
     "ResearchEngine", "ResearchError", "ScalarPluginPoint",
     "MarketBreadth", "MarketBreadthPoint", "MarketBreadthSeries",
@@ -52,6 +53,7 @@ _MONTHLY_PROTOCOL = "marketweft-monthly-returns"
 _MACRO_PROTOCOL = "marketweft-macro-calendar"
 _NOTIONAL_BARS_PROTOCOL = "marketweft-notional-bars"
 _TRADE_PRINTS_PROTOCOL = "marketweft-recorded-trade-prints"
+_PRICE_PROFILE_PROTOCOL = "marketweft-recorded-price-profile"
 _TRADE_MARKOUTS_PROTOCOL = "marketweft-recorded-trade-markouts"
 _DIVIDEND_LEDGER_PROTOCOL = "marketweft-dividend-ledger"
 _SESSION_RELATIVE_VOLUME_PROTOCOL = "marketweft-session-relative-volume"
@@ -270,6 +272,42 @@ class NotionalBarsSnapshot:
     target_notional_ticks: int
     known_at: int | None
     bars: tuple[NotionalBar, ...]
+
+
+@dataclass(frozen=True)
+class RecordedProfileLevel:
+    price_from: int
+    price_to: int
+    buy: int
+    sell: int
+    unknown: int
+    trades: int
+    opportunities: int
+
+
+@dataclass(frozen=True)
+class RecordedProfileArea:
+    point_of_control_from: int
+    point_of_control_to: int
+    value_from: int
+    value_to: int
+    covered: int
+    total: int
+
+
+@dataclass(frozen=True)
+class RecordedPriceProfile:
+    instrument: str
+    from_at: int
+    through_at: int
+    known_at: int
+    bracket_seconds: int
+    price_width_ticks: int
+    value_area_basis_points: int
+    observed_brackets: int
+    volume: RecordedProfileArea | None
+    time_opportunities: RecordedProfileArea | None
+    levels: tuple[RecordedProfileLevel, ...]
 
 
 @dataclass(frozen=True)
@@ -1029,6 +1067,56 @@ def _trade_markout_row(
         raise ResearchError("Trade markout does not reconcile with its horizon quote.")
     return RecordedTradeMarkout(executed, observed, sequence, price, size, side, basis, classified,
                                 due, metric[1], amount, quoted)
+
+
+def _recorded_profile_area(row: str, tag: str, width: int, total: int) -> RecordedProfileArea:
+    fields = row.split("\t")
+    if len(fields) != 7 or fields[0] != tag:
+        raise ResearchError("Invalid recorded price profile area.")
+    poc_from, poc_to, value_from, value_to = map(_whole, fields[1:5])
+    covered, reported_total = map(_i128, fields[5:])
+    if (poc_to - poc_from != width or not value_from <= poc_from < poc_to <= value_to
+            or value_from % width or value_to % width or poc_from % width
+            or reported_total != total or not 0 < covered <= total):
+        raise ResearchError("Recorded price profile area does not reconcile with its bins.")
+    return RecordedProfileArea(poc_from, poc_to, value_from, value_to, covered, total)
+
+
+def _recorded_price_profile(
+    output: bytes, instrument: str, settings: tuple[int, int, int, int, int], target: int,
+) -> RecordedPriceProfile:
+    count, lines = _response(output, _PRICE_PROFILE_PROTOCOL)
+    size = _whole(count)
+    if not 0 <= size <= 100_000 or len(lines) != size + (4 if size else 2):
+        raise ResearchError("Invalid recorded price profile bin count.")
+    if lines[0].split("\t") != ["Q", instrument, *map(str, settings)]:
+        raise ResearchError("Recorded price profile settings differ from the request.")
+    summary = lines[1].split("\t")
+    if len(summary) != 3 or summary[0] != "H" or _whole(summary[2]) != target:
+        raise ResearchError("Invalid recorded price profile summary.")
+    brackets = _whole(summary[1])
+    if not (1 <= brackets <= 100_000 if size else brackets == 0):
+        raise ResearchError("Invalid recorded price profile bracket count.")
+    width = settings[-1]
+    levels = []
+    for row in lines[4:]:
+        fields = row.split("\t")
+        if len(fields) != 8 or fields[0] != "L":
+            raise ResearchError("Invalid recorded price profile bin.")
+        price_from, price_to = map(_whole, fields[1:3])
+        buy, sell, unknown = map(_i128, fields[3:6])
+        trades, opportunities = map(_whole, fields[6:])
+        if (price_to - price_from != width or price_from % width
+                or (levels and price_from < levels[-1].price_to)
+                or min(buy, sell, unknown) < 0 or buy + sell + unknown <= 0
+                or not 1 <= opportunities <= min(brackets, trades) or trades > 100_000):
+            raise ResearchError("Invalid recorded price profile bin evidence.")
+        levels.append(RecordedProfileLevel(price_from, price_to, buy, sell, unknown, trades, opportunities))
+    volume = _recorded_profile_area(lines[2], "V", width, sum(
+        level.buy + level.sell + level.unknown for level in levels)) if size else None
+    time = _recorded_profile_area(lines[3], "T", width, sum(
+        level.opportunities for level in levels)) if size else None
+    return RecordedPriceProfile(instrument, *settings, target, brackets, volume, time, tuple(levels))
 
 
 def _recorded_trade_markouts(
@@ -2016,6 +2104,43 @@ class ResearchEngine:
         header = "\n".join((_TRADE_PRINTS_PROTOCOL + "\t1", instrument, known_at or "", "")).encode("ascii")
         output = self._invoke(header + capture, "trade-prints")
         return _recorded_trade_prints(output, instrument, cutoff)
+
+    def recorded_price_profile(
+        self, instrument: str, trades_csv: str, *, from_at: str, through_at: str, known_at: str,
+        bracket_seconds: int, price_width: str, value_area_basis_points: int = 7000,
+    ) -> RecordedPriceProfile:
+        """Return exact recorded volume and occupied time-price bins through one cutoff."""
+        if not isinstance(instrument, str) or not _INSTRUMENT.fullmatch(instrument):
+            raise ValueError("Use a canonical recorded instrument.")
+        timestamps = (from_at, through_at, known_at)
+        if any(not isinstance(value, str) or not _UTC.fullmatch(value) for value in timestamps):
+            raise ValueError("Use YYYY-MM-DDTHH:MM:SSZ price profile cutoffs.")
+        try:
+            start, end, known = (_epoch_second(datetime.fromisoformat(value[:-1])) for value in timestamps)
+        except ValueError as error:
+            raise ValueError("Use valid UTC price profile cutoffs.") from error
+        if start > end:
+            raise ValueError("Use an ordered trade execution window.")
+        if type(bracket_seconds) is not int or not 1 <= bracket_seconds <= 0xffffffff:
+            raise ValueError("Use a positive whole-second price profile bracket.")
+        if type(value_area_basis_points) is not int or not 1 <= value_area_basis_points <= 10_000:
+            raise ValueError("Use a value-area target from 1 to 10,000 basis points.")
+        if not isinstance(price_width, str) or not re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,6})?", price_width):
+            raise ValueError("Use a positive decimal price increment with up to six fractional digits.")
+        whole, _, fractional = price_width.partition(".")
+        width = int(whole) * 1_000_000 + int(fractional.ljust(6, "0"))
+        if not 1 <= width <= _MAX_PRICE_TICKS:
+            raise ValueError("Use a price profile increment within the supported range.")
+        if not isinstance(trades_csv, str):
+            raise TypeError("Supply trade CSV contents as text.")
+        capture = trades_csv.encode("utf-8")
+        if len(capture) > _MAX_CSV:
+            raise ValueError("Trade CSV exceeds 8 MiB.")
+        header = "\t".join((_PRICE_PROFILE_PROTOCOL, "1", instrument, *timestamps,
+                            str(bracket_seconds), price_width, str(value_area_basis_points)))
+        output = self._invoke(header.encode("ascii") + b"\n" + capture, "price-profile")
+        return _recorded_price_profile(output, instrument, (start, end, known, bracket_seconds, width),
+                                       value_area_basis_points)
 
     def recorded_trade_markouts(
         self, instrument: str, trades_csv: str, depth_csv: str, *,

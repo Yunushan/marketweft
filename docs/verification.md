@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.331.0 · Recorded price profile SDKs
+
+- Rust compares the native executable output with the shared volume and opportunity rows at empty, early, late and rewound cutoffs. The TypeScript SDK, the Wasm fixture and offline Chromium reproduce the same signed bins and value areas.
+- The independently installed Python wheel passes 77 tests. The profile tests check its echoed query settings, a volume above unsigned 64-bit range and rejection of inconsistent native evidence.
+
 ## 0.330.0 · Raff Regression Channel
 
 - Rust, Wasm and TypeScript verify the exact close fit, the high-setting and low-setting widths, independent anchors, earlier received prefixes and the exclusion of prices beyond the range.

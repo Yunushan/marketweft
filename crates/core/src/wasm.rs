@@ -3831,7 +3831,6 @@ fn footprint_input(input: &[u8]) -> Result<(Instrument, [i64; 4], &str), String>
 
 #[no_mangle]
 pub extern "C" fn mw_price_profile(bracket_seconds: u32, value_area_basis_points: u32) -> u32 {
-    use std::fmt::Write;
     process(|input| {
         let (instrument, [from_at, through_at, known_at, price_width], csv) =
             footprint_input(input)?;
@@ -3846,41 +3845,7 @@ pub extern "C" fn mw_price_profile(bracket_seconds: u32, value_area_basis_points
             target,
         )?;
         let mut text = String::new();
-        writeln!(
-            &mut text,
-            "H\t{}\t{}",
-            profile.observed_brackets, profile.value_area_basis_points
-        )
-        .unwrap();
-        for (tag, area) in [('V', profile.volume), ('T', profile.time_opportunities)] {
-            if let Some(area) = area {
-                writeln!(
-                    &mut text,
-                    "{tag}\t{}\t{}\t{}\t{}\t{}\t{}",
-                    area.point_of_control_from,
-                    area.point_of_control_to,
-                    area.value_from,
-                    area.value_to,
-                    area.covered,
-                    area.total,
-                )
-                .unwrap();
-            }
-        }
-        for bin in profile.levels {
-            writeln!(
-                &mut text,
-                "L\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                bin.price_from,
-                bin.price_to,
-                bin.volume.buy,
-                bin.volume.sell,
-                bin.volume.unknown,
-                bin.volume.trades,
-                bin.opportunities,
-            )
-            .unwrap();
-        }
+        crate::tick_bars::write_price_profile(&mut text, &profile);
         Ok(text.into_bytes())
     })
 }

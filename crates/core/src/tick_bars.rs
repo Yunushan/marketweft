@@ -14,6 +14,7 @@ pub use trade_classification::{
 };
 #[path = "price_profile.rs"]
 mod price_profile;
+pub(crate) use price_profile::write_price_profile;
 pub use price_profile::{PriceProfile, ProfileArea, ProfileLevel};
 
 const HEADER: &str = "instrument,executed_at,observed_at,sequence,price,size";
