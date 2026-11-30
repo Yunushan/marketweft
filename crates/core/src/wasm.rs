@@ -5081,6 +5081,22 @@ pub extern "C" fn mw_theil_sen_regression(start_at: i64, end_at: i64) -> u32 {
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_quadratic_regression_channel(start_at: i64, end_at: i64) -> u32 {
+    process(|input| {
+        let fit = crate::quadratic_regression_channel(start_at, end_at, &decode_bars(input)?)?;
+        let Some(fit) = fit else {
+            return Ok(Vec::new());
+        };
+        let mut bytes = Vec::with_capacity(8 * (1 + fit.fitted_ticks.len()));
+        bytes.extend_from_slice(&fit.residual_ticks.to_le_bytes());
+        for ticks in fit.fitted_ticks {
+            bytes.extend_from_slice(&ticks.to_le_bytes());
+        }
+        Ok(bytes)
+    })
+}
+
 fn encode_regression_channel(fit: Option<crate::RegressionChannel>) -> Vec<u8> {
     fit.map_or_else(Vec::new, |fit| {
         format!(

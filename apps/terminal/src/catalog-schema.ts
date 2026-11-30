@@ -222,7 +222,7 @@ export function preferences(core: MarketCore, value: unknown, ids: Set<string>):
           'gann-box': ['start', 'end', 'divisions'],
           'risk-reward': ['side', 'start', 'end', 'stopTicks'],
           'price-range': ['lower', 'upper'], 'time-range': ['lower', 'upper'], 'regression-channel': ['lower', 'upper'], 'raff-regression-channel': ['lower', 'upper'],
-          'theil-sen-regression': ['lower', 'upper'],
+          'theil-sen-regression': ['lower', 'upper'], 'quadratic-regression-channel': ['lower', 'upper'],
           'fibonacci-time-zones': ['lower', 'upper'],
           'cyclic-lines': ['lower', 'upper'],
         }

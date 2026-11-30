@@ -1564,6 +1564,7 @@ export type FloorPivotLevels = { priorCloseAt: number; pivot: bigint; supportOne
 export type RiskRewardMeasurement = { riskTicks: bigint; rewardTicks: bigint; rewardPerRiskMicros: bigint };
 
 export type RegressionChannel = { observations: number; startTicks: bigint; endTicks: bigint; residualTicks: bigint };
+export type QuadraticRegressionChannel = RegressionChannel & { fittedTicks: bigint[]; minimumTicks: bigint };
 export type CloseRegressionValues = { slope: bigint | null; forecast: bigint | null };
 export type CloseForecastErrors = {
   fittedResidual: bigint | null;
@@ -1654,6 +1655,7 @@ export interface MarketCore {
   regressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
   raffRegressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
   theilSenRegression(startAt: number, endAt: number, bars: readonly Bar[]): RegressionChannel | null;
+  quadraticRegressionChannel(startAt: number, endAt: number, bars: readonly Bar[]): QuadraticRegressionChannel | null;
   rollingCloseRegression(period: number, bars: readonly Bar[]): CloseRegressionValues[];
   rollingCloseForecastErrors(period: number, bars: readonly Bar[]): CloseForecastErrors[];
   leastSquaresMovingAverage(period: number, bars: readonly Bar[]): (bigint | null)[];
@@ -1916,6 +1918,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_raff_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_theil_sen_regression(startAt: bigint, endAt: bigint): number;
+  mw_quadratic_regression_channel(startAt: bigint, endAt: bigint): number;
   mw_rolling_close_regression(period: number): number;
   mw_rolling_close_forecast_errors(period: number): number;
   mw_least_squares_moving_average(period: number): number;
@@ -2651,13 +2654,19 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     return results;
   }
 
-  function readRegressionChannel(
+  function regressionOutput(
     startAt: number, endAt: number, bars: readonly Bar[], evaluate: (start: bigint, end: bigint) => number,
-  ): RegressionChannel | null {
+  ): DataView {
     if (![startAt, endAt].every(Number.isSafeInteger) || bars.length > 100_000)
       throw new Error('A regression channel needs whole UTC seconds and up to 100,000 bars.');
     putIndicatorBars(bars, 'Regression channel');
-    const value = decoder.decode(output(evaluate(BigInt(startAt), BigInt(endAt))));
+    return output(evaluate(BigInt(startAt), BigInt(endAt)));
+  }
+
+  function readRegressionChannel(
+    startAt: number, endAt: number, bars: readonly Bar[], evaluate: (start: bigint, end: bigint) => number,
+  ): RegressionChannel | null {
+    const value = decoder.decode(regressionOutput(startAt, endAt, bars, evaluate));
     if (!value) return null;
     const [count, start, end, residual] = value.split('\t');
     return { observations: Number(count), startTicks: BigInt(start), endTicks: BigInt(end), residualTicks: BigInt(residual) };
@@ -3432,6 +3441,19 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     },
     theilSenRegression(startAt, endAt, bars) {
       return readRegressionChannel(startAt, endAt, bars, api.mw_theil_sen_regression);
+    },
+    quadraticRegressionChannel(startAt, endAt, bars) {
+      const data = regressionOutput(startAt, endAt, bars, api.mw_quadratic_regression_channel);
+      if (!data.byteLength) return null;
+      const observations = data.byteLength / 8 - 1;
+      if (!Number.isInteger(observations) || observations < 3 || observations > bars.length)
+        throw new Error('Invalid quadratic regression output.');
+      const residualTicks = data.getBigInt64(0, true);
+      const fittedTicks = Array.from({ length: observations }, (_, index) => data.getBigInt64((index + 1) * 8, true));
+      const startTicks = fittedTicks[0];
+      const endTicks = fittedTicks[observations - 1];
+      const minimumTicks = fittedTicks.reduce((low, ticks) => low < ticks ? low : ticks, startTicks);
+      return { observations, fittedTicks, startTicks, endTicks, minimumTicks, residualTicks };
     },
     rollingCloseRegression(period, bars) {
       if (period < 2) throw new Error('Regression studies need at least two bars per window.');

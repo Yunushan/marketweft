@@ -39,6 +39,7 @@ export type ChartAnnotation = { id: string } & (
   { kind: 'regression-channel'; lower: number; upper: number } |
   { kind: 'raff-regression-channel'; lower: number; upper: number } |
   { kind: 'theil-sen-regression'; lower: number; upper: number } |
+  { kind: 'quadratic-regression-channel'; lower: number; upper: number } |
   { kind: 'fibonacci-time-zones'; lower: number; upper: number } |
   { kind: 'cyclic-lines'; lower: number; upper: number }
 )
@@ -85,6 +86,7 @@ export const ANNOTATION_NAMES = {
   'regression-channel': 'Regression channel',
   'raff-regression-channel': 'Raff Regression Channel',
   'theil-sen-regression': 'Theil–Sen Regression',
+  'quadratic-regression-channel': 'Quadratic Regression Channel',
 } as const
 
 export function sameEndpoint(first: DrawingEndpoint, second: DrawingEndpoint): boolean {
@@ -104,6 +106,7 @@ export function sameAnnotation(first: ChartAnnotation, second: ChartAnnotation):
     case 'regression-channel':
     case 'raff-regression-channel':
     case 'theil-sen-regression':
+    case 'quadratic-regression-channel':
     case 'fibonacci-time-zones':
     case 'cyclic-lines':
       return second.kind === first.kind && first.lower === second.lower && first.upper === second.upper
@@ -203,10 +206,12 @@ export function validateAnnotationGeometry(annotation: TwoPointAnnotation): void
 
 type RangeKind = Extract<ChartAnnotation, { lower: number }>['kind']
 
-export type RegressionDrawingKind = 'regression-channel' | 'raff-regression-channel' | 'theil-sen-regression'
+export type RegressionDrawingKind = 'regression-channel' | 'raff-regression-channel' |
+  'theil-sen-regression' | 'quadratic-regression-channel'
 
 export function isRegressionDrawing(kind: AnnotationKind): kind is RegressionDrawingKind {
-  return kind === 'regression-channel' || kind === 'raff-regression-channel' || kind === 'theil-sen-regression'
+  return kind === 'regression-channel' || kind === 'raff-regression-channel' ||
+    kind === 'theil-sen-regression' || kind === 'quadratic-regression-channel'
 }
 
 export function isRegressionAnnotation(annotation: ChartAnnotation):

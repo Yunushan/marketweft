@@ -70,6 +70,8 @@ Use `raffRegressionChannel(startAt, endAt, bars)` with two source UTC seconds an
 
 Use `theilSenRegression(startAt, endAt, bars)` for a median-slope fit and its median absolute close residual. It returns exact endpoint and half-width ticks, plus the observation count. A missing anchor returns `null`. Each selected window can contain up to 512 observed closes. [Theil–Sen Regression](../../docs/chart-workspace.md#theilsen-regression)
 
+Use `quadraticRegressionChannel(startAt, endAt, bars)` for a quadratic fit over two exact observed UTC anchors and at least three closes. The result includes the observation count, each fitted price in `fittedTicks`, the endpoints, the minimum fitted price and the maximum residual. A missing anchor returns `null`. [Quadratic Regression Channel](../../docs/chart-workspace.md#quadratic-regression-channel)
+
 Use `parabolicSar(bars)` to calculate one row per observed bar. Active `up` and `down` levels are exact price ticks returned as `bigint`. Both fields are `null` on the first observation, and each subsequent row has one active field. [Parabolic SAR](../../docs/chart-workspace.md#parabolic-sar)
 
 Use `rollingCloseMedianAbsoluteDeviation(period, bars)` for the unscaled median absolute deviation of each complete trailing close window. It returns exact `bigint` ticks and a `null` prefix during warm-up. [Close Median Absolute Deviation](../../docs/chart-workspace.md#close-median-absolute-deviation)

@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Quadratic Regression Channel drawings use version 120. Each `quadratic-regression-channel` entry stores the exact UTC anchors as `lower` and `upper`. The selected source closes reproduce the curve.
+
 Close Interquartile Range uses version 119. Each pane stores its `close_iqr` setting with `enabled` and an observation `period`.
 
 Close Median Absolute Deviation uses version 118. Each pane stores its `close_mad` setting with `enabled` and an observation `period`.

@@ -116,6 +116,7 @@ function describeAnnotation(entry: ChartAnnotation): string {
     case 'regression-channel':
     case 'raff-regression-channel':
     case 'theil-sen-regression':
+    case 'quadratic-regression-channel':
     case 'cyclic-lines':
     case 'fibonacci-time-zones': {
       const coordinate = rangeCoordinate(entry.kind)

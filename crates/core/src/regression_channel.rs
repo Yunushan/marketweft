@@ -247,6 +247,82 @@ pub fn theil_sen_regression(
     }))
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct QuadraticRegressionChannel {
+    /// Rounded fitted prices in the order of observed closes.
+    pub fitted_ticks: Vec<i64>,
+    /// Largest absolute close residual from the rounded fit.
+    pub residual_ticks: i64,
+}
+
+/// Fit a quadratic by least squares over the inclusive range of observed closes.
+/// The channel covers all selected closes at their exact observation indexes.
+pub fn quadratic_regression_channel(
+    start_at: i64,
+    end_at: i64,
+    bars: &[Bar],
+) -> Result<Option<QuadraticRegressionChannel>, String> {
+    let Some(window) = regression_window(start_at, end_at, bars)? else {
+        return Ok(None);
+    };
+    if window.len() < 3 {
+        return Err("Quadratic Regression Channel needs at least three observed closes.".into());
+    }
+    let count = window.len() as i128;
+    let span = count - 1;
+    let squared_span = count * count - 1;
+    let quadratic_factor = count * count - 4;
+    let linear_divisor = count * squared_span;
+    let divisor = 4 * linear_divisor * quadratic_factor;
+    // At z = 2i - (n - 1), the columns 1, z and 3z² - (n² - 1) are
+    // orthogonal. Their squared sums are n, n(n² - 1)/3 and
+    // 4n(n² - 1)(n² - 4)/5 respectively.
+    let basis = |index: usize| {
+        let z = 2 * index as i128 - span;
+        (z, 3 * z * z - squared_span)
+    };
+    let mut sum = 0;
+    let mut linear = 0;
+    let mut quadratic = 0;
+    for (index, bar) in window.iter().enumerate() {
+        let (z, curve) = basis(index);
+        let close = i128::from(bar.close);
+        sum += close;
+        linear += close * z;
+        quadratic += close * curve;
+    }
+    let base = sum / count;
+    let base_remainder = (sum % count) * (divisor / count);
+    let curvature = 5 * quadratic;
+    let curvature_whole = curvature / divisor;
+    let curvature_remainder = curvature % divisor;
+    let mut residual_ticks = 0;
+    let fitted_ticks = window
+        .iter()
+        .enumerate()
+        .map(|(index, bar)| {
+            let (z, curve) = basis(index);
+            let slope = 3 * linear * z;
+            // Split whole ticks from the common remainder to keep exact products
+            // within i128 even for the largest supported price and history.
+            let whole = base + slope / linear_divisor + curvature_whole * curve;
+            let remainder = base_remainder
+                + (slope % linear_divisor) * (divisor / linear_divisor)
+                + curvature_remainder * curve;
+            let floor = whole + remainder.div_euclid(divisor);
+            let fraction_twice = 2 * remainder.rem_euclid(divisor);
+            let rounds_up = fraction_twice > divisor || (fraction_twice == divisor && floor >= 0);
+            let ticks = (floor + i128::from(rounds_up)) as i64;
+            residual_ticks = residual_ticks.max((bar.close - ticks).abs());
+            ticks
+        })
+        .collect();
+    Ok(Some(QuadraticRegressionChannel {
+        fitted_ticks,
+        residual_ticks,
+    }))
+}
+
 fn doubled_median(values: &mut [i128]) -> i128 {
     let even = values.len().is_multiple_of(2);
     let middle = values.len() / 2;

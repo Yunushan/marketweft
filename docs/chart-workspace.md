@@ -479,6 +479,14 @@ Choose **New risk/reward** in **Chart drawings**, then set **Direction**, **Entr
 
 The drawing shades the reward and risk zones on opposite sides of the entry line. Values in the drawings panel show each price distance and reward divided by risk. The calculation supports signed prices and rounds the ratio to millionths. Edits and restores keep the exact input ticks. Version 48 stores the direction, stop and both endpoints. Each pane projects the same saved drawing against its own viewport.
 
+## Quadratic Regression Channel
+
+Choose **New quadratic regression channel** in **Chart drawings**. Pick two exact observed UTC source times with at least three closes between them, including both anchors. The least-squares fit uses observation order and a quadratic term to capture curvature. Gaps contribute only the closes that were observed. The drawing stays within the selected range. [NIST least-squares models](https://www.itl.nist.gov/div898/handbook/pmd/section1/pmd141.htm)
+
+The chart shows the fitted starting and ending levels, the lowest fitted price among the selected observations, and the observation count. It rounds each fitted price to a millionth. The upper and lower curves are offset by the largest absolute distance from an observed close to its rounded fitted price. A zero residual shows only the fitted curve. Rolled charts project the last included source fit in each bucket. A cutoff before the final anchor withholds the curve.
+
+Import `quadratic-regression.csv`. At 14:00 and 14:07 UTC on June 3, 2025, the five closes form an exact curve with endpoints of −1, a minimum of −5 and a residual of zero. Extend to 14:11 UTC for seven closes with a minimum of −6.285714, an ending fit of 17.857143 and a half-width of 3.214286. Backup version 120 retains the UTC anchors. [Generated fixture](../crates/core/tests/fixtures/synthetic-quadratic-regression.csv) · [Workspace backup](workspace-backup.md)
+
 ## Theil–Sen Regression
 
 In **Chart drawings**, choose **New theil–sen regression** and select two observed UTC source times. The fit uses the median slope of all pairs of closes and the median intercept at that slope. It uses observation order across missing UTC intervals. Choose up to 512 observed closes, including both anchors. [Sen’s original estimator](https://doi.org/10.2307/2285891) · [Joint intercept definition](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.theilslopes.html)

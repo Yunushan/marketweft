@@ -462,14 +462,21 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
   const regressionDrawings = useMemo<RegressionDrawingView[]>(() => annotations?.flatMap<RegressionDrawingView>(annotation => {
     if (!isRegressionAnnotation(annotation)) return []
     const { kind } = annotation
-    const measure = {
-      'regression-channel': core.regressionChannel,
-      'raff-regression-channel': core.raffRegressionChannel,
-      'theil-sen-regression': core.theilSenRegression,
-    }[kind]
-    let fit
+    let fit: RegressionDrawingView['fit']
+    let fittedTicks: bigint[] | undefined
     try {
-      fit = measure(annotation.lower, annotation.upper, sourceBars)
+      if (kind === 'quadratic-regression-channel') {
+        const curve = core.quadraticRegressionChannel(annotation.lower, annotation.upper, sourceBars)
+        fit = curve
+        fittedTicks = curve?.fittedTicks
+      } else {
+        const measure = {
+          'regression-channel': core.regressionChannel,
+          'raff-regression-channel': core.raffRegressionChannel,
+          'theil-sen-regression': core.theilSenRegression,
+        }[kind]
+        fit = measure(annotation.lower, annotation.upper, sourceBars)
+      }
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : 'Could not fit the regression drawing.'
       return [{ id: annotation.id, kind, fit: null, error, values: [] }]
@@ -479,8 +486,11 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
     const last = sourceBars.findIndex(bar => bar.time === annotation.upper)
     const startValue = tickPrice(fit.startTicks)
     const change = tickPrice(fit.endTicks - fit.startTicks)
-    const valueAt = (start: number, end: number) => start > last || end < first ? null :
-      startValue + change * (Math.min(end, last) - first) / (last - first)
+    const valueAt = (start: number, end: number) => {
+      if (start > last || end < first) return null
+      const index = Math.min(end, last) - first
+      return fittedTicks ? tickPrice(fittedTicks[index]) : startValue + change * index / (last - first)
+    }
     return [{ id: annotation.id, kind, fit, values: sourceWindows ?
       sourceWindows.map(({ first, last }) => valueAt(first, last)) : sourceBars.map((_, index) => valueAt(index, index)) }]
   }) ?? [], [core, annotations, sourceBars, sourceWindows])
@@ -784,6 +794,8 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
             throw Error('Choose two exact UTC times from observed source bars.')
           if (after?.kind === 'theil-sen-regression')
             core.theilSenRegression(after.lower, after.upper, sourceBars)
+          if (after?.kind === 'quadratic-regression-channel')
+            core.quadraticRegressionChannel(after.lower, after.upper, sourceBars)
           await drawingTools.saveAnnotation(before, after)
         } }}
         sma={sma} ema={ema} periods={periods} studies={studies}

@@ -236,6 +236,21 @@ test('Raff regression fits exact closes and uses the furthest high or low inside
   assert.equal(engine.raffRegressionChannel(bars[0].time, bars[4].time, bars.slice(0, 4)), null)
 })
 
+test('quadratic regression keeps every fitted sample and requires both source anchors', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-quadratic-regression.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const run = (end, rows = bars) => engine.quadraticRegressionChannel(bars[0].time, bars[end].time, rows)
+  assert.deepEqual(run(4), { observations: 5, startTicks: -1000000n, endTicks: -1000000n, minimumTicks: -5000000n,
+    residualTicks: 0n, fittedTicks: [-1000000n, -4000000n, -5000000n, -4000000n, -1000000n] })
+  const late = run(6)
+  assert.deepEqual(late, { observations: 7, startTicks: 71429n, endTicks: 17857143n, minimumTicks: -6285714n,
+    residualTicks: 3214286n, fittedTicks: [71429n, -4642857n, -6285714n, -4857143n, -357143n, 7214286n, 17857143n] })
+  assert.deepEqual(run(6, bars.slice(0, 7)), late)
+  assert.equal(run(6, bars.slice(0, 6)), null)
+  assert.throws(() => run(1), /at least three observed closes/)
+})
+
 test('Theil–Sen regression keeps exact signed endpoints and median close residuals', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-theil-sen-regression.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

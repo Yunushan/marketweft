@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.352.0 · Quadratic Regression Channel
+
+- Native Rust verifies exact five- and seven-close curves, signed half ticks, the enclosing residual, and the 100,000-observation signed price bound alongside other regression drawings.
+- Wasm and TypeScript reproduce every rounded fitted source price. Offline Chromium verifies curve and band geometry, edited UTC anchors, cutoff rewind, rolled source projections and workspace version 120 restoration.
+
 ## 0.351.0 · Close Interquartile Range
 
 - Native Rust verifies signed type 7 quartiles against independently sorted windows, one-round subtraction, genuine zero, the 100,000-close lookback and the existing seasonal and close distribution quartiles.

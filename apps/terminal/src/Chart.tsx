@@ -21,13 +21,13 @@ import { DrawingEditor, MeasurementReadout, endpointFields, parseEndpoint } from
 import type { DrawingFields, EndpointName } from './DrawingEditor'
 import { dateLabel, price, timeLabel, utc, volume } from './workspace'
 import type { Asset } from './workspace'
-import type { Bar, DrawingEndpoint, FibonacciChannelLevel, FibonacciCircleLevel, GannFanLevel, KagiSegment, MarketCore, MeasuredDrawing, NotionalBar, PointFigureBox, PriceMovement, RangeBar, RegressionChannel, TickBar, VolumeBar } from './market-core'
+import type { Bar, DrawingEndpoint, FibonacciChannelLevel, FibonacciCircleLevel, GannFanLevel, KagiSegment, MarketCore, MeasuredDrawing, NotionalBar, PointFigureBox, PriceMovement, QuadraticRegressionChannel, RangeBar, RegressionChannel, TickBar, VolumeBar } from './market-core'
 import type { ChartType, OverlayPeriods, SeriesMetadata } from './catalog-schema'
 
 export type RegressionDrawingView = {
   id: string
   kind: RegressionDrawingKind
-  fit: RegressionChannel | null
+  fit: RegressionChannel | QuadraticRegressionChannel | null
   error?: string
   values: (number | null)[]
 }
@@ -36,6 +36,7 @@ const regressionStyles = {
   'regression-channel': { name: 'Regression channel', width: 'Maximum residual', center: '#decb86', band: '#a18e60' },
   'raff-regression-channel': { name: 'Raff Regression Channel', width: 'Maximum high or low distance', center: '#86b8e8', band: '#698daf' },
   'theil-sen-regression': { name: 'Theil–Sen Regression', width: 'Median absolute residual', center: '#85d4ac', band: '#5ba285' },
+  'quadratic-regression-channel': { name: 'Quadratic Regression Channel', width: 'Maximum residual', center: '#d0a6e5', band: '#a681b8' },
 } satisfies Record<RegressionDrawingKind, { name: string; width: string; center: string; band: string }>
 
 type View = { end: number; count: number }
@@ -2015,6 +2016,7 @@ export function Chart({
           {fit ? <>
             <span><small>Fitted start</small> {fixed(fit.startTicks, 6)}</span>
             <span><small>Fitted end</small> {fixed(fit.endTicks, 6)}</span>
+            {'minimumTicks' in fit && <span><small>Minimum fitted price</small> {fixed(fit.minimumTicks, 6)}</span>}
             <span><small>{regressionStyles[kind].width}</small> {fixed(fit.residualTicks, 6)}</span>
             <span><small>Observations</small> {fit.observations}</span>
           </> : <span>{error ?? 'Waiting for both source anchors'}</span>}

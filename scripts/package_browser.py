@@ -101,6 +101,8 @@ Import raff-regression.csv and use the Raff Regression Channel from June 3
 14:00 to 14:07 UTC to reproduce a 13-price-unit half-width from the observed low.
 Import theil-sen-regression.csv and use Theil–Sen Regression from June 3
 14:00 to 14:11 UTC to reproduce the signed fit and 0.6-price-unit half-width.
+Import quadratic-regression.csv and set Quadratic Regression Channel anchors
+from June 3 at 14:00 to 14:11 UTC. The minimum fitted close is -6.285714.
 Import parabolic-sar.csv and enable Parabolic SAR. Compare 14:15 UTC with
 14:16 UTC on June 3, 2025 to see the first exact stop reversal.
 Import close-mad.csv and enable Close Median Absolute Deviation with period
@@ -428,6 +430,7 @@ def main():
     files["rolling-regression.csv"] = (fixture / "synthetic-rolling-regression.csv").read_bytes()
     files["raff-regression.csv"] = (fixture / "synthetic-raff-regression.csv").read_bytes()
     files["theil-sen-regression.csv"] = (fixture / "synthetic-theil-sen-regression.csv").read_bytes()
+    files["quadratic-regression.csv"] = (fixture / "synthetic-quadratic-regression.csv").read_bytes()
     files["parabolic-sar.csv"] = (fixture / "synthetic-parabolic-sar.csv").read_bytes()
     files["close-mad.csv"] = (fixture / "synthetic-close-mad.csv").read_bytes()
     files["true-range.csv"] = (fixture / "synthetic-true-range.csv").read_bytes()
