@@ -38,17 +38,20 @@ final class SimulatorUpgradeTests: XCTestCase {
         let preferences = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Indicators")).firstMatch
         XCTAssertTrue(preferences.waitForExistence(timeout: 15), web.debugDescription)
         preferences.tap()
-        let exponential = web.staticTexts["Exponential moving average"].firstMatch
+        let values: NSArray = ["0", "1", NSNumber(value: false), NSNumber(value: true)]
+        let exponential = web.descendants(matching: .any).matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND value IN %@", argumentArray: ["Exponential moving average", values]
+        )).firstMatch
         XCTAssertTrue(exponential.waitForExistence(timeout: 15), web.debugDescription)
         exponential.tap()
-        let close = web.buttons["Close dialog"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 15), web.debugDescription)
-        close.tap()
-        assertIndicator(in: app)
 
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: preferences)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, web.debugDescription)
-        // The following baseline launch independently verifies persisted evidence.
+        let checked: NSArray = ["1", NSNumber(value: true)]
+        let saved = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "enabled == true AND value IN %@", argumentArray: [checked]),
+            object: exponential
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 15), .completed, web.debugDescription)
+        // The following baseline launch independently verifies the saved chart legend.
     }
 
     @MainActor
