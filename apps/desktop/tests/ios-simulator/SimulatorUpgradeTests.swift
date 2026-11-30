@@ -41,7 +41,14 @@ final class SimulatorUpgradeTests: XCTestCase {
         let exponential = web.staticTexts["Exponential moving average"].firstMatch
         XCTAssertTrue(exponential.waitForExistence(timeout: 15), web.debugDescription)
         exponential.tap()
-        // The next baseline launch checks that the preference reached the saved workspace.
+        let close = web.buttons["Close dialog"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 15), web.debugDescription)
+        close.tap()
+        assertIndicator(in: app)
+
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: preferences)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, web.debugDescription)
+        // The following baseline launch independently verifies persisted evidence.
     }
 
     @MainActor
