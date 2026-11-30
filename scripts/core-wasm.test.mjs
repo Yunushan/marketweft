@@ -98,6 +98,18 @@ test('recorded trade prints preserve inclusive observation order, reported sides
   assert.throws(() => core.recordedTradePrints('NASDAQ:MSFT', csv), /match the selected chart/);
 });
 
+test('Wasm decomposes signed candles using each observed bar independently', async () => {
+  const fixture = await readFile(new URL('../crates/core/tests/fixtures/synthetic-candle-range-breakdown.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(fixture);
+  const ranges = core.candleRanges(bars);
+  assert.deepEqual(ranges.map(({ lowerWick, body, upperWick, total }) => [lowerWick, body, upperWick, total]), [
+    [2000000n, 4000000n, 1000000n, 7000000n], [2000000n, -3000000n, 1000000n, 6000000n],
+    [1000000n, 0n, 1000000n, 2000000n], [0n, 0n, 0n, 0n],
+    [1000000n, -1000000n, 1000000n, 3000000n], [1000000n, 7000000n, 1000000n, 9000000n],
+  ]);
+  assert.deepEqual(core.candleRanges(bars.slice(0, 4)), ranges.slice(0, 4));
+});
+
 test('True Range keeps exact previous observations, including through UTC gaps', async () => {
   const csv = await readFile(new URL('../crates/core/tests/fixtures/synthetic-true-range.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(csv);

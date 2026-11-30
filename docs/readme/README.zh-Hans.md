@@ -2,7 +2,7 @@
 
 # MarketWeft
 
-**0.314.0 · 0BSD**
+**0.315.0 · 0BSD**
 
 **文档语言**
 
@@ -15,14 +15,14 @@
 
 MarketWeft 是面向分析师、开发人员和运维人员的本地优先研究终端。它读取有权使用的 OHLCV 文件，绘制交互式蜡烛图与成交量，用定点数计算 SMA 和 EMA，并把自选列表、选中标的和指标保存在 IndexedDB。应用资源缓存后即可离线使用。内置价格与成交量均为合成数据，无需行情商账户。
 
-MarketWeft 0.307.0 通过 REST、WebSocket、gRPC 和只读 MCP 提供交易时段相对成交量。 MarketWeft 0.7.0 新增按价格收益率进行的时点股票池筛选。基于交易时段的回放支持拆股、现金股息、成分变动和退市。仓库还提供独立 trading-bot 服务的只读 TypeScript 观察器和实验性 Tauri 封装。数据源接入、下单、签名原生安装包及多用户托管仍在路线图上。 Indicators 菜单现已提供 Garman–Klass 和 Rogers–Satchell 波动率，以每根价格柱的百分比显示。使用两根价格柱的窗口时，随附示例的末值分别为 13.207976% 和 13.417559%。 [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) 在 Recorded footprint 中，成交后价格变动示例显示执行两秒后已知的报价，以及每单位 1.0000005 的成交后价格变动。 [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) 原生命令和 Python SDK 返回与终端一致的成交后价格变动及原始报价证据。 [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST、WebSocket、gRPC 和只读 MCP 返回相同的成交后价格变动分页结果。 [Trade markout service](../local-rest-research.md#recorded-trade-markouts) Indicators 菜单新增 Parkinson、Yang–Zhang、已实现与双幂波动率，各有独立周期，并可导出精确的分析 CSV。 [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) Indicators 菜单新增 FRAMA、SuperSmoother、双极高通滤波器和 Roofing Filter，可按图表窗格独立设置，并导出精确的分析 CSV。 [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters) 绘图工具新增可编辑的二次和三次贝塞尔曲线，精确显示曲线中点的带符号价格与 UTC 时间。 [Bézier curves](../chart-workspace.md#bézier-curves)
+MarketWeft 0.307.0 通过 REST、WebSocket、gRPC 和只读 MCP 提供交易时段相对成交量。 MarketWeft 0.7.0 新增按价格收益率进行的时点股票池筛选。基于交易时段的回放支持拆股、现金股息、成分变动和退市。仓库还提供独立 trading-bot 服务的只读 TypeScript 观察器和实验性 Tauri 封装。数据源接入、下单、签名原生安装包及多用户托管仍在路线图上。 Indicators 菜单现已提供 Garman–Klass 和 Rogers–Satchell 波动率，以每根价格柱的百分比显示。使用两根价格柱的窗口时，随附示例的末值分别为 13.207976% 和 13.417559%。 [Garman–Klass · Rogers–Satchell](../chart-workspace.md#garmanklass-and-rogerssatchell-volatility) 在 Recorded footprint 中，成交后价格变动示例显示执行两秒后已知的报价，以及每单位 1.0000005 的成交后价格变动。 [Recorded trade markouts](../recorded-footprint.md#recorded-trade-markouts) 原生命令和 Python SDK 返回与终端一致的成交后价格变动及原始报价证据。 [Native and Python markouts](../recorded-footprint.md#native-and-python-trade-markouts) REST、WebSocket、gRPC 和只读 MCP 返回相同的成交后价格变动分页结果。 [Trade markout service](../local-rest-research.md#recorded-trade-markouts) Indicators 菜单新增 Parkinson、Yang–Zhang、已实现与双幂波动率，各有独立周期，并可导出精确的分析 CSV。 [Rolling log volatility](../chart-workspace.md#rolling-log-volatility) Indicators 菜单新增 FRAMA、SuperSmoother、双极高通滤波器和 Roofing Filter，可按图表窗格独立设置，并导出精确的分析 CSV。 [Adaptive and digital filters](../chart-workspace.md#adaptive-and-digital-filters) 绘图工具新增可编辑的二次和三次贝塞尔曲线，精确显示曲线中点的带符号价格与 UTC 时间。 [Bézier curves](../chart-workspace.md#bézier-curves) 蜡烛线振幅分解显示上下影线、带符号的实体及总振幅，支持精确 CSV 导出和独立的历史截止时间。 [Candle range breakdown](../chart-workspace.md#candle-range-breakdown)
 
 [ROADMAP.md](../../ROADMAP.md) · [docs/coverage.md](../../docs/coverage.md) · [Session relative volume service](../local-rest-research.md#session-relative-volume) · [Equity target research SDKs](../portfolio-replay.md#equity-target-research-sdks)
 
 <!-- section:02 -->
 ## 启动便携终端
 
-从 GitHub 成功的验证运行中下载 browser-terminal-attempt-N，解压其中的 MarketWeft-browser-0.314.0.zip。让 dist/ 与 serve-terminal.mjs 位于同一目录，在该目录运行下列命令。使用支持 WebAssembly、Canvas、BigInt 和 IndexedDB 的新版浏览器打开 http://127.0.0.1:4173/。启动器需要 Node.js 22.12 或更高版本，无需通过 npm 安装。断网前等待显示 Offline ready。
+从 GitHub 成功的验证运行中下载 browser-terminal-attempt-N，解压其中的 MarketWeft-browser-0.315.0.zip。让 dist/ 与 serve-terminal.mjs 位于同一目录，在该目录运行下列命令。使用支持 WebAssembly、Canvas、BigInt 和 IndexedDB 的新版浏览器打开 http://127.0.0.1:4173/。启动器需要 Node.js 22.12 或更高版本，无需通过 npm 安装。断网前等待显示 Offline ready。
 
 ```sh
 node serve-terminal.mjs

@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+A workspace with a Candle range breakdown pane uses version 99. The `chartTypes` entry stores `candle-range-breakdown` for that pane.
+
 A workspace with a Bézier drawing uses version 98. A `quadratic-curve` stores three endpoints in `points` and a `cubic-curve` stores four. Each point retains a whole UTC second and a signed price tick. The endpoint times increase from start to end, and controls stay in time order between them.
 
 Saved adaptive and digital filter settings use version 97. `frama` stores an even `period`, `super_smoother` and `high_pass_filter` each store one `period`, and `roofing_filter` stores `period` with a longer `roofingHighPeriod`. Saved rolling log volatility settings use version 96, and saved Garman–Klass or Rogers–Satchell settings use version 95.

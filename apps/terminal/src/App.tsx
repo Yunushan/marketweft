@@ -96,6 +96,7 @@ const chartTypeLabels: Record<ChartType, string> = {
   'close-change': 'Close-change histogram',
   'close-waterfall': 'Close waterfall',
   'true-range': 'True Range histogram',
+  'candle-range-breakdown': 'Candle range breakdown',
   'opening-gap': 'Opening gaps',
   'close-distribution': 'Close distribution',
   'high-low-band': 'High-low band',

@@ -9,6 +9,16 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the public SDK returns exact candle wicks, signed body and total range', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-candle-range-breakdown.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const rows = engine.candleRanges(bars)
+  assert.deepEqual(rows[1], { lowerWick: 2000000n, body: -3000000n, upperWick: 1000000n, total: 6000000n })
+  assert.deepEqual(rows[3], { lowerWick: 0n, body: 0n, upperWick: 0n, total: 0n })
+  assert.deepEqual(engine.candleRanges(bars.slice(0, 2)), rows.slice(0, 2))
+})
+
 test('the public SDK returns adaptive, low-pass, high-pass and roofing ticks', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-digital-filters.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

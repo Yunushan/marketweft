@@ -4431,6 +4431,20 @@ pub extern "C" fn mw_observed_true_ranges() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_candle_ranges() -> u32 {
+    process(|input| {
+        let rows = crate::candle_ranges(&decode_bars(input)?)?;
+        let mut bytes = Vec::with_capacity(rows.len() * 32);
+        for row in rows {
+            for value in [row.lower_wick, row.body, row.upper_wick, row.total] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_rate_of_change(period: usize) -> u32 {
     process(|input| {
         let values = crate::rate_of_change(period, &indicator_closes(input)?)?;

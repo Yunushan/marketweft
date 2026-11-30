@@ -1400,6 +1400,7 @@ export type CloseRegressionValues = { slope: bigint | null; forecast: bigint | n
 export type CloseOrderStatistics = { median: bigint | null; percentileRank: bigint | null };
 export type OhlcVolatility = { garmanKlass: bigint | null; rogersSatchell: bigint | null };
 export type DigitalCloseFilters = { superSmoother: bigint | null; highPass: bigint | null };
+export type CandleRange = { lowerWick: bigint; body: bigint; upperWick: bigint; total: bigint };
 export type LogVolatility = {
   parkinson: bigint | null;
   yangZhang: bigint | null;
@@ -1466,6 +1467,7 @@ export interface MarketCore {
   closeChanges(intervalSeconds: number, bars: readonly Bar[]): (bigint | null)[];
   openingGaps(bars: readonly Bar[]): (OpeningGap | null)[];
   observedTrueRanges(bars: readonly Bar[]): TrueRangePoint[];
+  candleRanges(bars: readonly Bar[]): CandleRange[];
   rebasedPercentChanges(anchorAt: number, bars: readonly Bar[]): (bigint | null)[];
   anchoredVwap(anchorAt: number, bars: readonly Bar[]): (AnchoredVwapPoint | null)[];
   anchoredTwap(anchorAt: number, bars: readonly Bar[]): (AnchoredTwapPoint | null)[];
@@ -1693,6 +1695,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_close_changes(intervalSeconds: number): number;
   mw_opening_gaps(): number;
   mw_observed_true_ranges(): number;
+  mw_candle_ranges(): number;
   mw_rebased_percent_changes(anchorAt: bigint): number;
   mw_observed_drawdown(): number;
   mw_observed_time_underwater(): number;
@@ -3206,6 +3209,19 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         return {
           rangeTicks: data.getBigInt64(offset + 16, true),
           prior: at === MISSING ? null : { at: Number(at), close: data.getBigInt64(offset + 8, true) },
+        };
+      });
+    },
+    candleRanges(bars) {
+      validateIndicatorHistory(1, bars.length);
+      putIndicatorBars(bars, 'Candle range breakdown');
+      const data = output(api.mw_candle_ranges());
+      if (data.byteLength !== bars.length * 32) throw new Error('Invalid candle range response size.');
+      return Array.from({ length: bars.length }, (_, index) => {
+        const offset = index * 32;
+        return {
+          lowerWick: data.getBigInt64(offset, true), body: data.getBigInt64(offset + 8, true),
+          upperWick: data.getBigInt64(offset + 16, true), total: data.getBigInt64(offset + 24, true),
         };
       });
     },

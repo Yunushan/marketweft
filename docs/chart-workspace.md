@@ -50,6 +50,14 @@ The waterfall shares the pane's **Close-change interval (seconds)** setting. It 
 
 The pointer readout shows the previous close, its UTC time, the current observed close and the exact signed change. The analysis CSV includes the selected cutoff and the same close evidence. Workspace backup version 94 stores the chart type and the pane's interval. The cutoff belongs to the current session. [Waterfall fixture](../crates/core/tests/fixtures/synthetic-close-waterfall.csv)
 
+### Candle range breakdown
+
+Choose **Candle range breakdown** for either pane. Each complete candle produces a stack that starts at zero and reaches its high minus its low. The lower segment runs from the low to the lesser of open or close. The middle segment has the magnitude of close minus open and is colored by direction. The upper segment runs from the greater of open or close to the high. The readout and analysis CSV preserve the sign of the body. A flat candle receives a zero marker. A candle with an unchanged close can still have two wicks.
+
+The chart uses each complete observed candle. A missing timestamp creates no synthetic bar. A rolled bucket with incomplete source coverage leaves a gap and empty analysis cells. Each pane has its own UTC history cutoff. Imported timestamps enter at the cutoff when equal. Rolled buckets enter when their close time is at or before the cutoff.
+
+With the bundled one-minute example, at 14:05 UTC on June 2, 2025 the lower wick, signed body, upper wick and range are 1, −1, 1 and 3. Advancing to 14:06 changes those to 1, 7, 1 and 9. In the two-minute rollup, the bucket beginning at 14:02 has incomplete coverage. The analysis CSV carries `candle_range_known_through` in epoch seconds, followed by `candle_lower_wick`, `candle_signed_body`, `candle_upper_wick` and `candle_range` in price units. Workspace backup version 99 preserves each pane's chart selection. [Synthetic breakdown fixture](../crates/core/tests/fixtures/synthetic-candle-range-breakdown.csv)
+
 ### True Range histogram
 
 Choose **True Range histogram** to plot the span that contains the current bar’s high, low and preceding observed close. The first bar uses its own high minus low. Zero ranges draw a small neutral mark. A missing UTC observation has no column. The cursor retains the earlier close and its exact UTC time across a gap.

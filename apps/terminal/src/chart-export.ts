@@ -1,7 +1,7 @@
 import type { SeriesMetadata } from './catalog-schema'
 import { sourcePermissionRestriction } from './catalog-schema'
 import { fixed } from './fixed-point'
-import type { AnchoredTwapPoint, AnchoredVwapPoint, CloseDistribution, ConfirmedSwing, DrawdownPoint, OpeningGap, SessionTimeframeBar, TimeframeBar, TimeUnderwaterPoint, TrueRangePoint } from './market-core'
+import type { AnchoredTwapPoint, AnchoredVwapPoint, CandleRange, CloseDistribution, ConfirmedSwing, DrawdownPoint, OpeningGap, SessionTimeframeBar, TimeframeBar, TimeUnderwaterPoint, TrueRangePoint } from './market-core'
 import type { Asset } from './workspace'
 
 export type BarRange = { start: number; end: number }
@@ -11,6 +11,7 @@ export type CloseChangeSeries = {
   values: readonly (bigint | null)[]
   waterfall?: { cutoff?: number }
 }
+export type CandleRangeSeries = { cutoff?: number; values: readonly (CandleRange | null)[] }
 export type OpeningGapSeries = { cutoff?: number; values: readonly (OpeningGap | null)[] }
 export type TrueRangeSeries = { cutoff?: number; values: readonly (TrueRangePoint | null)[] }
 export type RebasedReturnSeries = { anchorAt?: number; baseClose?: number; values: readonly (bigint | null)[] }
@@ -39,7 +40,7 @@ export function chartCsv(
   asset: Asset,
   range: BarRange,
   metadata: SeriesMetadata | undefined,
-  analysis: { overlays: ExportOverlay[]; timeframe?: TimeframeView; closeChanges?: CloseChangeSeries; openingGaps?: OpeningGapSeries; trueRanges?: TrueRangeSeries; rebasedReturns?: RebasedReturnSeries; drawdowns?: DrawdownSeries; timeUnderwater?: TimeUnderwaterSeries; swings?: SwingSeries; closeDistributions?: CloseDistributionSeries; anchoredVwaps?: readonly AnchoredVwapSeries[]; anchoredTwaps?: readonly AnchoredTwapSeries[] } | undefined,
+  analysis: { overlays: ExportOverlay[]; timeframe?: TimeframeView; closeChanges?: CloseChangeSeries; openingGaps?: OpeningGapSeries; trueRanges?: TrueRangeSeries; candleRanges?: CandleRangeSeries; rebasedReturns?: RebasedReturnSeries; drawdowns?: DrawdownSeries; timeUnderwater?: TimeUnderwaterSeries; swings?: SwingSeries; closeDistributions?: CloseDistributionSeries; anchoredVwaps?: readonly AnchoredVwapSeries[]; anchoredTwaps?: readonly AnchoredTwapSeries[] } | undefined,
 ) {
   const restriction = sourcePermissionRestriction(metadata?.sourceRights, 'redistribution')
   if (restriction === 'permission')
@@ -63,6 +64,8 @@ export function chartCsv(
       fields.push('opening_gap_known_through', 'opening_gap_prior_time', 'opening_gap_prior_close', 'opening_gap')
     if (analysis.trueRanges)
       fields.push('true_range_known_through', 'true_range_prior_time', 'true_range_prior_close', 'true_range')
+    if (analysis.candleRanges) fields.push('candle_range_known_through', 'candle_lower_wick', 'candle_signed_body',
+      'candle_upper_wick', 'candle_range')
     if (analysis.rebasedReturns)
       fields.push('rebased_base_time', 'rebased_base_close', 'rebased_return_pct')
     if (analysis.drawdowns)
@@ -131,6 +134,11 @@ export function chartCsv(
         const prior = point?.prior
         row += ',' + [analysis.trueRanges.cutoff ?? '', prior?.at ?? '',
           prior ? fixed(prior.close, 6) : '', point ? fixed(point.rangeTicks, 6) : ''].join(',')
+      }
+      if (analysis.candleRanges) {
+        const point = analysis.candleRanges.values[index]
+        const values = point ? [point.lowerWick, point.body, point.upperWick, point.total].map(value => fixed(value, 6)) : ['', '', '', '']
+        row += ',' + [analysis.candleRanges.cutoff ?? '', ...values].join(',')
       }
       if (analysis.rebasedReturns) {
         const { anchorAt, baseClose, values } = analysis.rebasedReturns

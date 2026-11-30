@@ -44,6 +44,8 @@ Call `rollingOhlcVolatility(period, bars)` for both intrabar estimates. Each row
 
 Call `fractalAdaptiveMovingAverage(period, bars)`, `digitalCloseFilters(period, bars)` and `roofingFilter(lowPeriod, highPeriod, bars)` for adaptive, low-pass, high-pass and band-limited price series. Results use signed `bigint` price ticks or `null` during warm-up. The paired digital filter returns `superSmoother` and `highPass` fields. [Adaptive and digital filters](../../docs/chart-workspace.md#adaptive-and-digital-filters)
 
+Call `candleRanges(bars)` for `lowerWick`, `body`, `upperWick` and `total` on each observed candle. Each field is an exact `bigint` in price ticks and the body is close minus open. [Candle range breakdown](../../docs/chart-workspace.md#candle-range-breakdown)
+
 Call `rollingLogVolatility(period, bars)` for `parkinson`, `yangZhang`, `closeRealized` and `bipower` at each observed bar. Each field is a `bigint` millionth of a percentage point or `null` when its own inputs are unavailable. At period one, Yang–Zhang and Bipower stay unavailable. [Rolling log volatility](../../docs/chart-workspace.md#rolling-log-volatility)
 
 Call `recordedTradeMarkouts(instrument, tradesCsv, depthCsv, query)` with UTC `from`, `through`, and `known` strings plus `horizonSeconds` and `maxQuoteAgeSeconds`. Each row includes the classified trade, horizon UTC in Unix seconds, exact quote evidence and a status. The signed `markoutHalfTicks` is a `bigint` in units of 0.0000005 or `null` when unavailable. [Recorded trade markouts](../../docs/recorded-footprint.md#recorded-trade-markouts)

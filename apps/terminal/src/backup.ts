@@ -104,10 +104,13 @@ const OHLC_VOLATILITY_BACKUP_VERSION = 95
 const LOG_VOLATILITY_BACKUP_VERSION = 96
 const DIGITAL_FILTERS_BACKUP_VERSION = 97
 const BEZIER_CURVES_BACKUP_VERSION = 98
+const CANDLE_RANGE_BREAKDOWN_BACKUP_VERSION = 99
 const SAMPLE_VERSION = 1
 
 function backupVersion({ preferences, series }: CatalogData) {
   const studies = Object.values(preferences.studies ?? {})
+  if (Object.values(preferences.chartTypes ?? {}).includes('candle-range-breakdown'))
+    return CANDLE_RANGE_BREAKDOWN_BACKUP_VERSION
   if (Object.values(preferences.annotations ?? {}).some(entries =>
     entries.some(entry => entry.kind === 'quadratic-curve' || entry.kind === 'cubic-curve'))) return BEZIER_CURVES_BACKUP_VERSION
   if (studies.some(pane => pane?.frama || pane?.super_smoother ||
@@ -359,6 +362,7 @@ export async function verifyWorkspaceBackup(
     LOG_VOLATILITY_BACKUP_VERSION,
     DIGITAL_FILTERS_BACKUP_VERSION,
     BEZIER_CURVES_BACKUP_VERSION,
+    CANDLE_RANGE_BREAKDOWN_BACKUP_VERSION,
     PRICE_VOLUME_SCATTER_BACKUP_VERSION,
     NORMALIZED_PRICE_AND_RANGE_BACKUP_VERSION,
     STOCHASTIC_RSI_AND_ULTIMATE_BACKUP_VERSION,

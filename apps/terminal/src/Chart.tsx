@@ -16,7 +16,7 @@ import { fanRays, fibonacciChannelRays, pitchforkRays } from './annotation-rays'
 import { equivolumeLayout, volumeOffsets } from './equivolume'
 import { drawPriceVolumeScatter, priceVolumeScatter } from './price-volume-scatter'
 import { ChartExport } from './ChartExport'
-import type { AnchoredTwapSeries, AnchoredVwapSeries, CloseChangeSeries, CloseDistributionSeries, DrawdownSeries, OpeningGapSeries, RebasedReturnSeries, SwingSeries, TimeframeView, TimeUnderwaterSeries, TrueRangeSeries } from './chart-export'
+import type { AnchoredTwapSeries, AnchoredVwapSeries, CandleRangeSeries, CloseChangeSeries, CloseDistributionSeries, DrawdownSeries, OpeningGapSeries, RebasedReturnSeries, SwingSeries, TimeframeView, TimeUnderwaterSeries, TrueRangeSeries } from './chart-export'
 import { DrawingEditor, MeasurementReadout, endpointFields, parseEndpoint } from './DrawingEditor'
 import type { DrawingFields, EndpointName } from './DrawingEditor'
 import { dateLabel, price, timeLabel, utc, volume } from './workspace'
@@ -93,6 +93,7 @@ const chartNames: Record<ChartType, string> = {
   'close-change': 'close-change histogram',
   'close-waterfall': 'close waterfall',
   'true-range': 'True Range histogram',
+  'candle-range-breakdown': 'Candle range breakdown',
   'opening-gap': 'Opening gaps',
   'high-low-band': 'high-low band',
   'rebased-percent': 'rebased percent change',
@@ -210,6 +211,7 @@ function draw(
   closeChanges: CloseChangeSeries | undefined,
   openingGaps: OpeningGapSeries | undefined,
   trueRanges: TrueRangeSeries | undefined,
+  candleRanges: CandleRangeSeries | undefined,
   derivedPlot: Series | undefined,
   swings: SwingSeries | undefined,
   closeDistributions: CloseDistributionSeries | undefined,
@@ -242,9 +244,13 @@ function draw(
   const openingGapChart = type === 'opening-gap'
   const percentAxis = type === 'rebased-percent' || type === 'drawdown'
   const durationAxis = type === 'time-underwater'
-  const derivedAxis = histogram || percentAxis || durationAxis
-  const derivedValue = (index: number) => histogram ? plotValue(histogramTicks(index) ?? null) :
-    derivedPlot?.[index] ?? null
+  const candleRangeChart = type === 'candle-range-breakdown'
+  const derivedAxis = histogram || percentAxis || durationAxis || candleRangeChart
+  const derivedValue = (index: number) => {
+    if (histogram) return plotValue(histogramTicks(index) ?? null)
+    if (candleRangeChart) return plotValue(candleRanges?.values[index]?.total ?? null)
+    return derivedPlot?.[index] ?? null
+  }
   const volumeWeighted = type === 'volume-candles'
   const hollowCandles = type === 'hollow-candles'
   const rangeBand = type === 'high-low-band'
@@ -321,6 +327,8 @@ function draw(
   if (durationAxis) {
     high = Math.max(1, high + delta)
     low = 0
+  } else if (candleRangeChart) {
+    high += delta
   } else {
     high += delta
     low -= delta
@@ -357,7 +365,7 @@ function draw(
     return { ...study, low, high, ticks: [...new Set(ticks)].sort((a, b) => a - b), format, guides }
   })
   const studyLabels = studyPanels.flatMap(panel => panel.ticks.map(panel.format))
-  const closeLabel = percentAxis ? '0%' : durationAxis ? '0 s' : histogram ? '0' :
+  const closeLabel = percentAxis ? '0%' : durationAxis ? '0 s' : histogram || candleRangeChart ? '0' :
     price(openingGapChart ? bars[view.end - 1].open : bars[view.end - 1].close)
   const axisWidth = Math.max(
     64,
@@ -744,6 +752,33 @@ function draw(
       ctx.fillStyle = ticks > 0n ? (rangeHistogram ? CLOSE_LINE : UP) : ticks < 0n ? DOWN : '#a2b4af'
       ctx.fillRect(x(index) - barWidth / 2, ticks === 0n ? zero - 0.5 : Math.min(level, zero),
         barWidth, Math.max(1, Math.abs(level - zero)))
+    }
+  }
+  if (candleRangeChart && candleRanges) {
+    const barWidth = Math.max(1, dx * 0.68)
+    for (let index = start; index < view.end; index++) {
+      const range = candleRanges.values[index]
+      if (!range) continue
+      const xLeft = x(index) - barWidth / 2
+      if (range.total === 0n) {
+        ctx.fillStyle = '#a2b4af'
+        ctx.fillRect(xLeft, y(0) - 0.5, barWidth, 1)
+        continue
+      }
+      const bodyHeight = range.body < 0n ? -range.body : range.body
+      const segments = [
+        [range.lowerWick, '#829bd6'],
+        [bodyHeight, range.body < 0n ? DOWN : UP],
+        [range.upperWick, '#c2a3db'],
+      ] as const
+      let bottomTicks = 0n
+      for (const [size, color] of segments) {
+        const bottom = y(tickPrice(bottomTicks))
+        bottomTicks += size
+        const top = y(tickPrice(bottomTicks))
+        ctx.fillStyle = color
+        ctx.fillRect(xLeft, top, barWidth, bottom - top)
+      }
     }
   }
   if (waterfall && closeChanges) {
@@ -1271,6 +1306,7 @@ export function Chart({
   closeChanges,
   openingGaps,
   trueRanges,
+  candleRanges,
   rebasedReturns,
   drawdowns,
   timeUnderwater,
@@ -1307,6 +1343,7 @@ export function Chart({
   closeChanges?: CloseChangeSeries
   openingGaps?: OpeningGapSeries
   trueRanges?: TrueRangeSeries
+  candleRanges?: CandleRangeSeries
   rebasedReturns?: RebasedReturnSeries
   drawdowns?: DrawdownSeries
   timeUnderwater?: TimeUnderwaterSeries
@@ -1484,6 +1521,8 @@ export function Chart({
   const waterfall = type === 'close-waterfall'
   const rangeHistogram = type === 'true-range'
   const trueRange = trueRanges?.values[sourceIndex]
+  const candleRangeChart = type === 'candle-range-breakdown'
+  const candleRange = candleRanges?.values[sourceIndex]
   const openingGapChart = type === 'opening-gap'
   const openingGap = openingGaps?.values[sourceIndex]
   const indicatorValues = sma.length > 0 || ema.length > 0
@@ -1559,6 +1598,7 @@ export function Chart({
           closeChanges,
           openingGaps,
           trueRanges,
+          candleRanges,
           derivedPlot,
           swings,
           closeDistributions,
@@ -1572,7 +1612,7 @@ export function Chart({
           activeStudyPlotValues,
           scatter,
         )
-  }, [plotted, view, plottedSma, plottedEma, active, size, drawing, annotations, markerTimeline, drawingLevels, type, equivolumeOffsets, baselineTicks, closeChanges, openingGaps, trueRanges, derivedPlot, swings, closeDistributions, bandSeconds, timeframe, kagi, pointFigure, crosshairPrice, plottedStudies, plottedPriceLines, activeStudyPlotValues, scatter])
+  }, [plotted, view, plottedSma, plottedEma, active, size, drawing, annotations, markerTimeline, drawingLevels, type, equivolumeOffsets, baselineTicks, closeChanges, openingGaps, trueRanges, candleRanges, derivedPlot, swings, closeDistributions, bandSeconds, timeframe, kagi, pointFigure, crosshairPrice, plottedStudies, plottedPriceLines, activeStudyPlotValues, scatter])
   function pan(amount: number) {
     hover(null)
     setView((v) => changeView(v, n, v.count, amount))
@@ -1653,14 +1693,14 @@ export function Chart({
     picker.accept({ ticks, time: original ?? observed?.sourceTime ?? bars[index].time })
     setAnnotationPicker(null)
   }
-  const priceReadout = !swingChart && !distributionChart && !percentAxis && !durationAxis && !histogram && !waterfall && !rangeHistogram && !openingGapChart && !box && !segment && !movement && !displayBars
+  const priceReadout = !swingChart && !distributionChart && !percentAxis && !durationAxis && !histogram && !waterfall && !rangeHistogram && !candleRangeChart && !openingGapChart && !box && !segment && !movement && !displayBars
     ? `${asset.symbol} OHLCV. Open ${price(b.open)}, high ${price(b.high)}, low ${price(b.low)}, close ${price(b.close)}, volume ${volume(b.volume)}`
     : undefined
   return (
-    <section className="plot" aria-label={closeBased || scatterChart || histogram || waterfall || rangeHistogram || percentAxis || durationAxis || swingChart || distributionChart || openingGapChart || type === 'equivolume' ? chartNames[type] + ' chart' : 'Price and volume chart'}
+    <section className="plot" aria-label={closeBased || scatterChart || histogram || waterfall || rangeHistogram || candleRangeChart || percentAxis || durationAxis || swingChart || distributionChart || openingGapChart || type === 'equivolume' ? chartNames[type] + ' chart' : 'Price and volume chart'}
       data-crosshair-time={active === null ? undefined : time}>
-      <div className="ohlc" role={scatterChart || displayBars || movement || selectedObservation || priceReadout || distributionChart || openingGapChart || rangeHistogram || durationAxis || waterfall ? 'group' : undefined}
-        aria-label={scatterChart ? 'Close and volume point' : openingGapChart ? 'Opening gap prices' : rangeHistogram ? 'True Range evidence' : waterfall ? 'Close waterfall evidence' : durationAxis ? 'Time Underwater evidence' : distributionChart ? 'Close distribution values' : box ? 'Point and Figure box' : segment ? 'Kagi line' : movement ? (isRenko ? 'Renko brick' : 'Three Line Break line') :
+      <div className="ohlc" role={scatterChart || displayBars || movement || selectedObservation || priceReadout || distributionChart || openingGapChart || rangeHistogram || candleRangeChart || durationAxis || waterfall ? 'group' : undefined}
+        aria-label={scatterChart ? 'Close and volume point' : openingGapChart ? 'Opening gap prices' : candleRangeChart ? 'Candle range evidence' : rangeHistogram ? 'True Range evidence' : waterfall ? 'Close waterfall evidence' : durationAxis ? 'Time Underwater evidence' : distributionChart ? 'Close distribution values' : box ? 'Point and Figure box' : segment ? 'Kagi line' : movement ? (isRenko ? 'Renko brick' : 'Three Line Break line') :
           displayBars ? 'Heikin-Ashi prices' : priceReadout}>
         <time>{timeLabel(time)} UTC</time>
         {scatterChart ? <>
@@ -1707,7 +1747,12 @@ export function Chart({
             <span><small>Peak close</small> {fixed(underwaterPoint.peakClose, 6)}</span>
             <span><small>Peak UTC</small> {utc(underwaterPoint.peakAt)}</span>
           </>}
-        </> : rangeHistogram ? <>
+        </> : candleRangeChart ? (candleRange ? <>
+          <span><small>Range</small> {fixed(candleRange.total, 6)}</span>
+          <span><small>Lower wick</small> {fixed(candleRange.lowerWick, 6)}</span>
+          <span><small>Signed body</small> {fixed(candleRange.body, 6)}</span>
+          <span><small>Upper wick</small> {fixed(candleRange.upperWick, 6)}</span>
+        </> : <span>Candle range unavailable</span>) : rangeHistogram ? <>
           <span><small>True Range</small> {trueRange ? fixed(trueRange.rangeTicks, 6) : 'Missing'}</span>
           <span><small>High</small> {fixed(BigInt(Math.round(b.high * 1e6)), 6)}</span>
           <span><small>Low</small> {fixed(BigInt(Math.round(b.low * 1e6)), 6)}</span>
@@ -2000,7 +2045,7 @@ export function Chart({
       )}
       {exportOptions && (
         <ChartExport asset={asset} visible={{ start: sourceStart, end: sourceEnd }} metadata={exportOptions.metadata}
-          timeframe={timeframe} closeChanges={closeChanges} openingGaps={openingGaps} trueRanges={trueRanges}
+          timeframe={timeframe} closeChanges={closeChanges} openingGaps={openingGaps} trueRanges={trueRanges} candleRanges={candleRanges}
           rebasedReturns={rebasedReturns} drawdowns={drawdowns} timeUnderwater={timeUnderwater} swings={swings}
           closeDistributions={closeDistributions} anchoredVwaps={anchoredVwaps} anchoredTwaps={anchoredTwaps}
           overlays={[

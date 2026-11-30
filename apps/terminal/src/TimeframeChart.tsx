@@ -8,12 +8,12 @@ import { DEFAULT_KAGI_TICKS, DEFAULT_POINT_FIGURE_TICKS, DEFAULT_RENKO_TICKS, DE
 import type { SwingSettings } from './catalog-schema'
 import { fixed, parsePriceSize, tickPrice } from './fixed-point'
 import type { KagiSegment, PointFigureBox, PriceMovement } from './market-core'
-import type { AnchoredTwapSeries, AnchoredVwapSeries, CloseChangeSeries, CloseDistributionSeries, DrawdownSeries, OpeningGapSeries, RebasedReturnSeries, SwingSeries, TimeframeView, TimeUnderwaterSeries, TrueRangeSeries } from './chart-export'
+import type { AnchoredTwapSeries, AnchoredVwapSeries, CandleRangeSeries, CloseChangeSeries, CloseDistributionSeries, DrawdownSeries, OpeningGapSeries, RebasedReturnSeries, SwingSeries, TimeframeView, TimeUnderwaterSeries, TrueRangeSeries } from './chart-export'
 import type { Bar, MarketCore } from './market-core'
 import { computeStudies, studyOverlays } from './studies'
 import type { StudySet } from './studies'
 
-type Props = Omit<ComponentProps<typeof Chart>, 'sma' | 'ema' | 'studies' | 'timeframe' | 'displayBars' | 'priceMovements' | 'kagiSegments' | 'pointFigureBoxes' | 'pointFigureSize' | 'closeChanges' | 'openingGaps' | 'trueRanges' | 'bandSeconds' | 'rebasedReturns' | 'drawdowns' | 'timeUnderwater' | 'swings' | 'closeDistributions' | 'anchoredVwaps' | 'anchoredTwaps' | 'sourceObservationTimes' | 'regressionDrawings'> & {
+type Props = Omit<ComponentProps<typeof Chart>, 'sma' | 'ema' | 'studies' | 'timeframe' | 'displayBars' | 'priceMovements' | 'kagiSegments' | 'pointFigureBoxes' | 'pointFigureSize' | 'closeChanges' | 'openingGaps' | 'trueRanges' | 'candleRanges' | 'bandSeconds' | 'rebasedReturns' | 'drawdowns' | 'timeUnderwater' | 'swings' | 'closeDistributions' | 'anchoredVwaps' | 'anchoredTwaps' | 'sourceObservationTimes' | 'regressionDrawings'> & {
   core: MarketCore
   activeSma?: boolean
   activeEma?: boolean
@@ -230,12 +230,14 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
   const [swingCutoff, setSwingCutoff] = useState<number>()
   const [gapCutoff, setGapCutoff] = useState<number>()
   const [rangeCutoff, setRangeCutoff] = useState<number>()
+  const [candleRangeCutoff, setCandleRangeCutoff] = useState<number>()
   const [underwaterCutoff, setUnderwaterCutoff] = useState<number>()
   const [waterfallCutoff, setWaterfallCutoff] = useState<number>()
   const waterfall = type === 'close-waterfall'
   const closeChangeChart = type === 'close-change' || waterfall
   const cutoff = type === 'confirmed-swings' ? swingCutoff : type === 'opening-gap' ? gapCutoff :
-    type === 'true-range' ? rangeCutoff : type === 'time-underwater' ? underwaterCutoff : waterfall ? waterfallCutoff : undefined
+    type === 'true-range' ? rangeCutoff : type === 'candle-range-breakdown' ? candleRangeCutoff :
+      type === 'time-underwater' ? underwaterCutoff : waterfall ? waterfallCutoff : undefined
   const timeframe = useMemo(() => {
     if (!rolled || rolled.sourceBars !== asset.bars) return undefined
     if (cutoff === undefined) return rolled
@@ -294,6 +296,19 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       return { series: { cutoff, values } }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not calculate True Range.' }
+    }
+  }, [core, type, display.bars, timeframe, cutoff])
+  const candleRange = useMemo<{ series?: CandleRangeSeries; error?: string }>(() => {
+    if (type !== 'candle-range-breakdown') return {}
+    try {
+      const points = core.candleRanges(display.bars)
+      const values = timeframe ? points.map((point, index) => {
+        const bucket = timeframe.buckets[index]
+        return bucket.observedBars === bucket.expectedBars ? point : null
+      }) : points
+      return { series: { cutoff, values } }
+    } catch (cause) {
+      return { error: cause instanceof Error ? cause.message : 'Could not calculate the candle range breakdown.' }
     }
   }, [core, type, display.bars, timeframe, cutoff])
   const rebased = useMemo<{ series?: RebasedReturnSeries; status?: string; error?: string }>(() => {
@@ -386,7 +401,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       return { error: cause instanceof Error ? cause.message : 'Could not calculate close distributions.' }
     }
   }, [core, type, display.bars, timeframe])
-  const drawingTools = type === 'close-change' || type === 'true-range' || type === 'rebased-percent' ||
+  const drawingTools = type === 'close-change' || type === 'true-range' || type === 'candle-range-breakdown' || type === 'rebased-percent' ||
     type === 'drawdown' || type === 'time-underwater' ?
     undefined : chart.drawingTools
   const annotations = drawingTools?.annotations
@@ -575,6 +590,14 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
         {trueRange.error ? <p role="alert">{trueRange.error}</p> : !display.bars.length &&
           <p role="status">No observations are known at this cutoff.</p>}
       </>}
+      {type === 'candle-range-breakdown' && <>
+        <ChartCutoff key={'candle-range:' + (cutoff ?? 'latest')} label="Candle range history cutoff" cutoff={cutoff} apply={value => {
+          onTimestamp?.(null)
+          setCandleRangeCutoff(value)
+        }} />
+        {candleRange.error ? <p role="alert">{candleRange.error}</p> : !display.bars.length &&
+          <p role="status">No observations are known at this cutoff.</p>}
+      </>}
       {type === 'time-underwater' && <>
         <ChartCutoff key={'underwater:' + (cutoff ?? 'latest')} label="Time Underwater history cutoff" cutoff={cutoff} apply={value => {
           onTimestamp?.(null)
@@ -602,7 +625,7 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
       </> : <Chart {...chart} key={`${timeframe?.revision ?? 'source'}:${priceChartKey}:${cutoff ?? 'latest'}`}
         asset={display} displayBars={displayBars} priceMovements={transformed?.priceMovements} kagiSegments={transformed?.kagiSegments}
         pointFigureBoxes={transformed?.pointFigureBoxes} pointFigureSize={sizeTicks / 1e6} baselineTicks={baselineTicks}
-        closeChanges={changes.series} openingGaps={opening.series} trueRanges={trueRange.series}
+        closeChanges={changes.series} openingGaps={opening.series} trueRanges={trueRange.series} candleRanges={candleRange.series}
         bandSeconds={type === 'high-low-band' ? changeInterval : undefined}
         rebasedReturns={rebased.series} drawdowns={drawdown.series} timeUnderwater={underwater.series} swings={swing.series}
         closeDistributions={closeDistributions.series}

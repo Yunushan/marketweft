@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.315.0 · Candle range breakdown
+
+- Rust and Wasm verify both wicks, the signed body and the total at each observed prefix, including flat bars and prices on either side of zero. Rust checks both supported price extremes without losing a tick.
+- The TypeScript SDK returns exact signed price ticks. Offline Chromium checks stacked viewport geometry, zero markers, an incomplete two-minute bucket, independent pane cutoffs, byte-identical rewind CSV and version 99 backup restoration.
+
 ## 0.314.0 · Bézier curve drawings
 
 - Offline Chromium verifies exact signed prices through sub-tick midpoint resolution, fractional UTC times, projection onto irregular bars, edit persistence and version 98 restoration. The test also restores the previous backup and rejects a control outside the endpoint times.
