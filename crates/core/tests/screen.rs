@@ -128,6 +128,61 @@ fn market_breadth_replays_late_closes_revisions_delistings_and_rewind() {
 }
 
 #[test]
+fn breadth_history_accumulates_consecutive_close_pairs_and_retains_uncovered_intervals() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(&universe, PRICES).unwrap();
+    let start = universe.checkpoints()[0];
+    let query = |known| {
+        prices
+            .market_breadth_series(start, start + 3001, start + known, 300)
+            .unwrap()
+    };
+    let early = query(719);
+    assert_eq!(early.len(), 10);
+    assert_eq!(early[0].baseline_at, start);
+    assert_eq!(early[0].effective_at, start + 300);
+    assert_eq!(early[0].cumulative_net_advances, Some(1));
+    assert_eq!(early[1].breadth.missing, 1);
+    assert_eq!(early[1].cumulative_net_advances, Some(2));
+    let late = query(720);
+    assert_eq!(late[1].breadth.advancing, 2);
+    assert_eq!(late[1].cumulative_net_advances, Some(3));
+    let revised = query(3000);
+    assert_eq!(revised[1].breadth.net_advances(), Some(0));
+    assert_eq!(revised[1].cumulative_net_advances, Some(1));
+    assert_eq!(revised[2].breadth.missing, 2);
+    assert_eq!(revised[2].cumulative_net_advances, None);
+    assert_eq!(revised[3].cumulative_net_advances, None);
+    assert_eq!(revised[4].breadth.net_advances(), Some(-1));
+    assert_eq!(revised[4].cumulative_net_advances, Some(0));
+    assert_eq!(revised[5].breadth, MarketBreadth::default());
+    assert_eq!(revised[8].breadth.missing, 1);
+    assert_eq!(revised[8].cumulative_net_advances, None);
+    assert_eq!(query(719), early);
+    for known in [719, 720, 960, 1499, 1500, 2099, 2100, 3000] {
+        for point in query(known) {
+            let rows = prices
+                .screen(point.baseline_at, point.effective_at, start + known)
+                .unwrap();
+            assert_eq!(point.breadth, MarketBreadth::from_screen(&rows));
+        }
+    }
+    assert!(prices
+        .market_breadth_series(start, start + 299, start + 300, 300)
+        .unwrap()
+        .is_empty());
+    assert!(prices
+        .market_breadth_series(start + 1, start, start, 1)
+        .is_err());
+    assert!(prices
+        .market_breadth_series(start, start + 1, start, 0)
+        .is_err());
+    assert!(prices
+        .market_breadth_series(start, start + 1001, start, 1)
+        .is_err());
+}
+
+#[test]
 fn native_market_breadth_protocol_reuses_the_exact_screen_evidence() {
     let request = |protocol, base, effective, known| {
         format!("{protocol}\t1\t{}\t2025-06-02T{base}Z\t2025-06-02T{effective}Z\t2025-06-02T{known}Z\n{MEMBERSHIP}{PRICES}", MEMBERSHIP.len())

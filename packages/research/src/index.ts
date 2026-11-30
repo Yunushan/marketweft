@@ -13,7 +13,7 @@ export type {
   PortfolioSnapshot,
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
-  MarketBreadth, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
+  MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
   SessionRelativeVolumePoint,
   TimeUnderwaterPoint,
@@ -65,6 +65,7 @@ export interface MarketResearch {
   macroAsOf: MarketCore['macroAsOf']
   universeScreen: MarketCore['universeScreen']
   universeScreenReport: MarketCore['universeScreenReport']
+  marketBreadthSeries: MarketCore['marketBreadthSeries']
   compareUniverseRanks: MarketCore['compareUniverseRanks']
   listingDownsideRiskAsOf(membership: string, closes: string, leftListingId: string, rightListingId: string,
     query: ListingRiskQuery): ListingDownsideRiskSnapshot
@@ -127,6 +128,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     macroAsOf: core.macroAsOf,
     universeScreen: core.universeScreen,
     universeScreenReport: core.universeScreenReport,
+    marketBreadthSeries: core.marketBreadthSeries,
     compareUniverseRanks: core.compareUniverseRanks,
     listingDownsideRiskAsOf(membership, closes, leftListingId, rightListingId, query) {
       const rows = core.listingDownsideRisk(membership, closes, leftListingId, rightListingId, query)

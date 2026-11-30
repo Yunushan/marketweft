@@ -46,6 +46,14 @@ Net advances equals advancing minus declining. A balanced result or a flat compa
 
 With the 14:00 UTC baseline, query effective 14:10 UTC on June 2, 2025. At a known cutoff of 14:11:59, there is one advance and one missing close. At 14:12:00, there are two advances and no missing closes. Effective 14:45 UTC after the delisting and new listing gives one missing baseline and unavailable net advances. Restoring the earlier cutoff restores the earlier counts. [TypeScript report](research-universe-screen.md#market-breadth-report).
 
+## Market breadth history
+
+Expand **Market breadth history**, set **Breadth interval (seconds)**, and choose **Run breadth history**. The selected baseline anchors a regular UTC grid and the effective cutoff ends it. Each completed interval compares its exact starting and ending closes. Membership is effective at each interval end. The shared known cutoff controls both membership reports and the close versions used throughout the history.
+
+The chart accumulates advancing minus declining listings over covered intervals. The table retains advancing, declining, unchanged and missing counts for every interval. If no listing has both closes, the chart leaves a gap and the CSV leaves net advances and cumulative values blank for that interval. At the next covered interval, the cumulative calculation resumes from the preceding covered value. A covered interval can have a genuine net or cumulative zero. [Fidelity’s advance–decline definition](https://www.fidelity.com/learning-center/trading-investing/advance-decline).
+
+For the packaged example, use the initial 14:00 UTC baseline, an effective cutoff of 14:27 and the default 300-second interval. The 14:10 cumulative count is 2 when known through 14:11:59 and 3 when the reported close arrives at 14:12:00. With knowledge through 14:25, the revised price gives a cumulative count of 1 at 14:10. Gaps at 14:15 and 14:20 precede a genuine cumulative zero at 14:25. **Download breadth history** records both UTC endpoints, the knowledge cutoff, data source names and the exact interval counts. The limit is 1,000 completed intervals. [TypeScript SDK](research-universe-screen.md#cumulative-market-breadth).
+
 ## Compare ranks at two cutoffs
 
 Open **Compare ranks at two cutoffs** after loading the price reports. Enter a separate effective time and known time for **Before** and **After**, or copy the current replay pair into either side. Both sides use the selected screen baseline. Each rank calculation uses the reports known at its own cutoff, including revisions to the baseline close.

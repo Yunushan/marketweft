@@ -1428,6 +1428,30 @@ fn universe_screen(membership_bytes: usize, include_breadth: bool) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_market_breadth_series(membership_bytes: usize, interval_seconds: u32) -> u32 {
+    use std::fmt::Write;
+    process(|input| {
+        let ([from, through, known], csvs) = screen_inputs(input)?;
+        let (membership, closes) = csvs
+            .split_at_checked(membership_bytes)
+            .ok_or("Supply both membership and price reports.")?;
+        let universe = parse_universe(membership)?;
+        let prices = PriceBook::parse(&universe, closes)?;
+        let mut text = String::new();
+        for point in prices.market_breadth_series(from, through, known, interval_seconds)? {
+            write!(text, "{}\t{}\t", point.baseline_at, point.effective_at).unwrap();
+            crate::screen::append_breadth_fields(&mut text, point.breadth);
+            text.push('\t');
+            if let Some(cumulative) = point.cumulative_net_advances {
+                write!(text, "{cumulative}").unwrap();
+            }
+            text.push('\n');
+        }
+        Ok(text.into_bytes())
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_compare_universe_ranks(membership_bytes: usize) -> u32 {
     process(|input| {
         let ([baseline_at, before_effective, before_known, after_effective, after_known], csvs) =

@@ -135,6 +135,9 @@ In Universe screen choose Load demo prices, or pair universe-membership.csv
 with universe-prices.csv. Keep the initial 14:00 UTC baseline. At 14:10
 BETA is unranked until its close is observed at 14:12 UTC. Market breadth
 shows one advance and one missing close before 14:12, then two advances.
+Expand Market breadth history and run the 300-second grid through 14:27.
+At known 14:11:59 the 14:10 cumulative reading is 2. At known 14:12 it is 3.
+Download the exact interval counts and rewind to reproduce the earlier CSV.
 Expand Relative returns to compare two listing IDs. Select ALFA-001 and
 BETA-001 at an effective and known time of 14:20 UTC. Use 14:10 UTC as
 the comparison baseline and advance knowledge to 14:25 UTC to see the

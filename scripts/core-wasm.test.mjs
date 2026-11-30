@@ -10,6 +10,26 @@ const [wasm, csv] = await Promise.all([
 ]);
 const core = await instantiateMarketCore(Uint8Array.from(wasm).buffer);
 
+test('cumulative market breadth skips uncovered intervals and follows observed revisions', async () => {
+  const read = name => readFile(new URL('../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8');
+  const [membership, prices] = await Promise.all([read('synthetic-universe'), read('synthetic-universe-prices')]);
+  const utc = time => '2025-06-02T' + time + 'Z';
+  const args = [membership, prices, utc('14:00:00'), utc('14:27:00')];
+  const query = (time, step = 300) => core.marketBreadthSeries(...args, utc(time), step);
+  const pending = query('14:11:59');
+  assert.deepEqual(pending.map(point => point.cumulativeNetAdvances), [1, 2, null, null, null]);
+  const late = query('14:12:00');
+  assert.equal(late[1].cumulativeNetAdvances, 3);
+  const revised = query('14:25:00');
+  assert.deepEqual(revised.map(point => point.cumulativeNetAdvances), [1, 1, null, null, 0]);
+  assert.equal(revised[2].breadth.missing, 2);
+  assert.equal(revised[4].breadth.netAdvances, -1);
+  assert.equal(revised[4].effectiveAt, Date.parse(utc('14:25:00')) / 1000);
+  assert.deepEqual(query('14:11:59'), pending);
+  assert.throws(() => query('14:25:00', 0), /positive whole number/);
+  assert.throws(() => query('14:25:00', 1), /1,000 completed breadth intervals/);
+});
+
 test('universe breadth retains exact active coverage and the existing rank evidence', async () => {
   const read = name => readFile(new URL('../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8');
   const [membership, prices] = await Promise.all([read('synthetic-universe'), read('synthetic-universe-prices')]);

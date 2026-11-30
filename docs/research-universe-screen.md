@@ -49,6 +49,20 @@ const { breadth, rows } = research.universeScreenReport(
 
 Counts use exact closes at both endpoints. `netAdvances` is `null` when every active listing is missing an endpoint or when the universe is empty. [Market breadth rules](universe-screen.md#market-breadth).
 
+## Cumulative market breadth
+
+Use `marketBreadthSeries` in TypeScript with the same reports, an exact start and end, an independent knowledge cutoff and a whole-number interval in seconds.
+
+```ts
+const points = research.marketBreadthSeries(
+  membershipCsv, pricesCsv,
+  '2025-06-02T14:00:00Z', '2025-06-02T14:27:00Z', '2025-06-02T14:25:00Z', 300,
+)
+// points.map(row => row.cumulativeNetAdvances) returns [1, 1, null, null, 0]
+```
+
+Each row returns `baselineAt` and `effectiveAt` as integer UTC seconds, the full `breadth` count object, and `cumulativeNetAdvances`. The two advance values are `null` when no close pair is available for the row. [Market breadth history in the terminal](universe-screen.md#market-breadth-history).
+
 ## Native and Python market breadth
 
 The Python SDK returns an immutable report with the universe ID, market breadth and the ranked rows with both membership and price evidence.

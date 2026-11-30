@@ -589,6 +589,13 @@ export interface MarketBreadth {
   netAdvances: number | null;
 }
 
+export interface MarketBreadthPoint {
+  baselineAt: number;
+  effectiveAt: number;
+  breadth: MarketBreadth;
+  cumulativeNetAdvances: number | null;
+}
+
 export interface UniverseScreenReport {
   breadth: MarketBreadth;
   rows: ScreenRow[];
@@ -1600,6 +1607,8 @@ export interface MarketCore {
     effectiveAt: string, knownAt: string): ScreenRow[];
   universeScreenReport(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): UniverseScreenReport;
+  marketBreadthSeries(membership: string, prices: string, fromAt: string,
+    throughAt: string, knownAt: string, intervalSeconds: number): MarketBreadthPoint[];
   relativeSeries(membership: string, prices: string, leftId: string, rightId: string,
     baselineAt: string, effectiveAt: string, knownAt: string): RelativePoint[];
   portfolioAllocation(membership: string, prices: string, listings: readonly string[],
@@ -1817,6 +1826,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_portfolio_spin_off_basis_as_of(membershipBytes: number, holdingsBytes: number, actionBytes: number): number;
   mw_universe_screen(membershipBytes: number): number;
   mw_universe_screen_report(membershipBytes: number): number;
+  mw_market_breadth_series(membershipBytes: number, intervalSeconds: number): number;
   mw_compare_universe_ranks(membershipBytes: number): number;
   mw_relative_series(membershipBytes: number): number;
   mw_portfolio_allocation(membershipBytes: number, intervalSeconds: number): number;
@@ -2074,6 +2084,11 @@ function validateInterval(interval: number) {
   if (!Number.isInteger(interval) || interval < 1 || interval > 86400) {
     throw new Error('Replay interval must be 1–86,400 seconds.');
   }
+}
+
+function decodeMarketBreadth([advancing, declining, unchanged, missing, net]: string[]): MarketBreadth {
+  return { advancing: Number(advancing), declining: Number(declining), unchanged: Number(unchanged),
+    missing: Number(missing), netAdvances: net === '' ? null : Number(net) };
 }
 
 function decodeScreenRows(text: string): ScreenRow[] {
@@ -4134,12 +4149,21 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       screenInput([baselineAt, effectiveAt, knownAt], membership, prices);
       const text = decoder.decode(output(api.mw_universe_screen_report(encoder.encode(membership).length)));
       const firstBreak = text.indexOf('\n');
-      const [advancing, declining, unchanged, missing, net] = text.slice(0, firstBreak).split('\t');
-      return {
-        breadth: { advancing: Number(advancing), declining: Number(declining), unchanged: Number(unchanged),
-          missing: Number(missing), netAdvances: net === '' ? null : Number(net) },
-        rows: decodeScreenRows(text.slice(firstBreak + 1)),
-      };
+      return { breadth: decodeMarketBreadth(text.slice(0, firstBreak).split('\t')),
+        rows: decodeScreenRows(text.slice(firstBreak + 1)) };
+    },
+    marketBreadthSeries(membership, prices, fromAt, throughAt, knownAt, intervalSeconds) {
+      if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 0xffffffff) {
+        throw new Error('Use a positive whole number for the breadth interval.');
+      }
+      screenInput([fromAt, throughAt, knownAt], membership, prices);
+      const text = decoder.decode(output(api.mw_market_breadth_series(encoder.encode(membership).length, intervalSeconds)));
+      if (!text) return [];
+      return text.slice(0, -1).split('\n').map(line => {
+        const fields = line.split('\t');
+        return { baselineAt: Number(fields[0]), effectiveAt: Number(fields[1]), breadth: decodeMarketBreadth(fields.slice(2, 7)),
+          cumulativeNetAdvances: fields[7] === '' ? null : Number(fields[7]) };
+      });
     },
     relativeSeries(membership, prices, leftId, rightId, baselineAt, effectiveAt, knownAt) {
       putPairInput(membership, prices, leftId, rightId, [baselineAt, effectiveAt, knownAt]);

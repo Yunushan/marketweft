@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.323.0 · Cumulative market breadth
+
+- Rust reconciles every historical interval with the original screen across eight knowledge cutoffs. It verifies exact close pairs, membership additions and removals, missing observations, revisions, interval limits and genuine zero.
+- Wasm and TypeScript verify signed counts and continued accumulation across gaps. Offline Chromium plots the covered rows, checks the same late and revised cutoffs and reproduces the exact previous export after rewind.
+
 ## 0.322.0 · Market breadth transports
 
 - REST verifies screening authorization, exact counts across a two-page snapshot, late data, invalid flag rejection and rewind. WebSocket verifies the same counts on streamed and resumed pages.

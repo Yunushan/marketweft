@@ -1,5 +1,5 @@
 use crate::{
-    history::{decimal, exact_utc},
+    history::{decimal, exact_utc, valid_second},
     UniverseAction, UniverseBook, UniverseChange,
 };
 use std::{cmp::Ordering, collections::BTreeMap};
@@ -28,6 +28,7 @@ pub use listing_risk::{
 
 const MAX_PRICE_ROWS: usize = 20_000;
 pub(crate) const MAX_PRICE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_BREADTH_POINTS: i64 = 1_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PriceObservation {
@@ -65,16 +66,24 @@ impl MarketBreadth {
     pub fn from_screen(rows: &[ScreenRow<'_>]) -> Self {
         let mut breadth = Self::default();
         for row in rows {
-            match (row.baseline, row.current) {
-                (Some(base), Some(current)) => match current.ticks.cmp(&base.ticks) {
-                    Ordering::Greater => breadth.advancing += 1,
-                    Ordering::Less => breadth.declining += 1,
-                    Ordering::Equal => breadth.unchanged += 1,
-                },
-                _ => breadth.missing += 1,
-            }
+            breadth.record_pair(row.baseline, row.current);
         }
         breadth
+    }
+
+    fn record_pair(
+        &mut self,
+        baseline: Option<PriceObservation>,
+        current: Option<PriceObservation>,
+    ) {
+        match (baseline, current) {
+            (Some(base), Some(current)) => match current.ticks.cmp(&base.ticks) {
+                Ordering::Greater => self.advancing += 1,
+                Ordering::Less => self.declining += 1,
+                Ordering::Equal => self.unchanged += 1,
+            },
+            _ => self.missing += 1,
+        }
     }
 
     /// A complete comparison is needed to distinguish a balanced zero from missing evidence.
@@ -87,19 +96,32 @@ impl MarketBreadth {
 }
 
 pub(crate) fn write_market_breadth(output: &mut String, rows: &[ScreenRow<'_>]) {
+    append_breadth_fields(output, MarketBreadth::from_screen(rows));
+    output.push('\n');
+}
+
+pub(crate) fn append_breadth_fields(output: &mut String, breadth: MarketBreadth) {
     use std::fmt::Write;
 
-    let breadth = MarketBreadth::from_screen(rows);
     let net = breadth
         .net_advances()
         .map(|value| value.to_string())
         .unwrap_or_default();
-    writeln!(
+    write!(
         output,
         "{}\t{}\t{}\t{}\t{}",
         breadth.advancing, breadth.declining, breadth.unchanged, breadth.missing, net
     )
     .unwrap();
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MarketBreadthPoint {
+    pub baseline_at: i64,
+    pub effective_at: i64,
+    pub breadth: MarketBreadth,
+    /// Sum of covered intervals through this point. An uncovered interval leaves a gap.
+    pub cumulative_net_advances: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -257,6 +279,64 @@ impl<'a> PriceBook<'a> {
             previous = Some((current, base));
         }
         Ok(rows)
+    }
+
+    /// Compare consecutive exact UTC closes over completed intervals using a shared knowledge cutoff.
+    pub fn market_breadth_series(
+        &self,
+        from_at: i64,
+        through_at: i64,
+        known_at: i64,
+        interval_seconds: u32,
+    ) -> Result<Vec<MarketBreadthPoint>, String> {
+        if ![from_at, through_at, known_at]
+            .into_iter()
+            .all(valid_second)
+            || from_at > through_at
+        {
+            return Err("Use valid UTC cutoffs with the start at or before the end.".into());
+        }
+        if interval_seconds == 0 {
+            return Err("Use a positive whole number for the breadth interval.".into());
+        }
+        let interval = i64::from(interval_seconds);
+        let count = (through_at - from_at) / interval;
+        if count > MAX_BREADTH_POINTS {
+            return Err("Use at most 1,000 completed breadth intervals.".into());
+        }
+        let mut members = BTreeMap::new();
+        for event in self.universe.visible_changes(through_at, known_at) {
+            members
+                .entry(event.listing_id.as_str())
+                .or_insert_with(relative::MembershipCursor::new)
+                .add(event);
+        }
+        let mut cumulative = 0;
+        let mut points = Vec::with_capacity(count as usize);
+        for period in 1..=count {
+            let effective_at = from_at + period * interval;
+            let baseline_at = effective_at - interval;
+            let mut breadth = MarketBreadth::default();
+            for (id, membership) in &mut members {
+                if membership.through(effective_at) == Some(UniverseAction::Add) {
+                    breadth.record_pair(
+                        self.exact_close(id, baseline_at, known_at),
+                        self.exact_close(id, effective_at, known_at),
+                    );
+                }
+            }
+            let cumulative_net_advances = breadth.net_advances().map(|net| {
+                cumulative += net;
+                cumulative
+            });
+            points.push(MarketBreadthPoint {
+                baseline_at,
+                effective_at,
+                breadth,
+                cumulative_net_advances,
+            });
+        }
+        Ok(points)
     }
 
     /// Join the two active sets by stable listing ID, retaining the known membership evidence.

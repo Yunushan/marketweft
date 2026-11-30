@@ -9,6 +9,23 @@ const [csv, wasm, expectedWasm] = await Promise.all([
   readFile(sample, 'utf8'), readFile(new URL(MARKET_CORE_WASM_URL)), readFile(checkedInCore),
 ])
 
+test('the public SDK returns matched breadth history and preserves earlier evidence on rewind', async () => {
+  const read = name => readFile(new URL('../../../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices] = await Promise.all([read('synthetic-universe'), read('synthetic-universe-prices')])
+  const engine = await createResearchEngine(wasm)
+  const utc = time => '2025-06-02T' + time + 'Z'
+  const query = known => engine.marketBreadthSeries(membership, prices, utc('14:00:00'), utc('14:27:00'), utc(known), 300)
+  const early = query('14:11:59')
+  assert.equal(early[1].breadth.missing, 1)
+  assert.equal(early[1].cumulativeNetAdvances, 2)
+  assert.equal(query('14:12:00')[1].cumulativeNetAdvances, 3)
+  const revised = query('14:25:00')
+  assert.deepEqual(revised.map(point => point.cumulativeNetAdvances), [1, 1, null, null, 0])
+  assert.deepEqual(revised[4].breadth, engine.universeScreenReport(membership, prices,
+    utc('14:20:00'), utc('14:25:00'), utc('14:25:00')).breadth)
+  assert.deepEqual(query('14:11:59'), early)
+})
+
 test('the public SDK reports exact market breadth and preserves the ranking rows on rewind', async () => {
   const read = name => readFile(new URL('../../../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8')
   const [membership, prices] = await Promise.all([read('synthetic-universe'), read('synthetic-universe-prices')])

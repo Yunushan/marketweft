@@ -265,7 +265,7 @@ pub use rsi::relative_strength_index;
 pub use scenarios::{run_scenarios, ScenarioConfig, ScenarioReport, ScenarioStats, ThreeQuantiles};
 pub use screen::{
     HistoricalAllocation, ListingDownsideRiskPoint, ListingRiskPoint, ListingRiskQuery,
-    MarketBreadth, PortfolioAllocationListing, PortfolioAllocationReport,
+    MarketBreadth, MarketBreadthPoint, PortfolioAllocationListing, PortfolioAllocationReport,
     PortfolioAllocationSample, PortfolioScenarioConfig, PortfolioScenarioPath,
     PortfolioScenarioReport, PortfolioVarianceAllocation, PortfolioVarianceQuery,
     PortfolioVarianceReport, PortfolioVarianceSample, PriceBook, PriceObservation,
