@@ -84,6 +84,11 @@ pub extern "C" fn mw_trade_classification_input(len: usize) -> *mut u8 {
     allocate_input(len, 2 * MAX_INPUT_BYTES + 256)
 }
 
+#[no_mangle]
+pub extern "C" fn mw_total_return_comparison_input(len: usize) -> *mut u8 {
+    allocate_input(len, 2 * MAX_BARS * 48 + 5 * 1024 * 1024 + 256)
+}
+
 fn allocate_input(len: usize, limit: usize) -> *mut u8 {
     if len > limit {
         return std::ptr::null_mut();
@@ -5725,25 +5730,115 @@ pub extern "C" fn mw_session_total_returns(
         )?;
         let mut bytes = Vec::with_capacity(rows.len() * 149);
         for row in rows {
-            bytes.extend_from_slice(&row.trading_date.to_le_bytes());
-            bytes.extend_from_slice(&row.closed_at.to_le_bytes());
-            for close in [row.prior, row.current] {
-                let (at, ticks) =
-                    close.map_or((i64::MIN, i64::MIN), |value| (value.at, value.ticks));
-                bytes.extend_from_slice(&at.to_le_bytes());
-                bytes.extend_from_slice(&ticks.to_le_bytes());
-            }
-            bytes.extend_from_slice(&row.split_numerator.to_le_bytes());
-            bytes.extend_from_slice(&row.split_denominator.to_le_bytes());
-            for observed in [row.split_report_at, row.dividend_report_at] {
-                bytes.extend_from_slice(&observed.unwrap_or(i64::MIN).to_le_bytes());
-            }
-            for value in [row.cash_ticks, row.percent, row.index_ticks] {
-                bytes.extend_from_slice(&value.unwrap_or(i128::MIN).to_le_bytes());
-            }
-            bytes.extend_from_slice(&row.split_count.to_le_bytes());
-            bytes.extend_from_slice(&row.dividend_count.to_le_bytes());
-            bytes.push(row.status as u8);
+            encode_session_total_return(&mut bytes, row);
+        }
+        Ok(bytes)
+    })
+}
+
+fn encode_session_total_return(bytes: &mut Vec<u8>, row: crate::SessionTotalReturn) {
+    bytes.extend_from_slice(&row.trading_date.to_le_bytes());
+    bytes.extend_from_slice(&row.closed_at.to_le_bytes());
+    for close in [row.prior, row.current] {
+        let (at, ticks) = close.map_or((i64::MIN, i64::MIN), |value| (value.at, value.ticks));
+        bytes.extend_from_slice(&at.to_le_bytes());
+        bytes.extend_from_slice(&ticks.to_le_bytes());
+    }
+    bytes.extend_from_slice(&row.split_numerator.to_le_bytes());
+    bytes.extend_from_slice(&row.split_denominator.to_le_bytes());
+    for observed in [row.split_report_at, row.dividend_report_at] {
+        bytes.extend_from_slice(&observed.unwrap_or(i64::MIN).to_le_bytes());
+    }
+    for value in [row.cash_ticks, row.percent, row.index_ticks] {
+        bytes.extend_from_slice(&value.unwrap_or(i128::MIN).to_le_bytes());
+    }
+    bytes.extend_from_slice(&row.split_count.to_le_bytes());
+    bytes.extend_from_slice(&row.dividend_count.to_le_bytes());
+    bytes.push(row.status as u8);
+}
+
+struct TotalReturnInput<'a> {
+    instrument: Instrument,
+    bars: Vec<Bar>,
+    splits_csv: Option<&'a str>,
+    dividends_csv: Option<&'a str>,
+}
+
+impl TotalReturnInput<'_> {
+    fn as_series(&self) -> crate::SessionTotalReturnSeries<'_> {
+        crate::SessionTotalReturnSeries {
+            instrument: &self.instrument,
+            bars: &self.bars,
+            splits_csv: self.splits_csv,
+            dividends_csv: self.dividends_csv,
+        }
+    }
+}
+
+fn decode_total_return_series(mut input: &[u8]) -> Result<TotalReturnInput<'_>, String> {
+    let (lengths, rest) = input
+        .split_first_chunk::<12>()
+        .ok_or("Missing total-return series lengths.")?;
+    input = rest;
+    let mut fields = [""; 3];
+    for (field, length) in fields.iter_mut().zip(lengths.chunks_exact(4)) {
+        let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
+        let (value, rest) = input
+            .split_at_checked(length)
+            .ok_or("Invalid total-return series length.")?;
+        *field = utf8(value)?;
+        input = rest;
+    }
+    let [id, splits, dividends] = fields;
+    let (venue, symbol) = id
+        .split_once(':')
+        .ok_or("Use a canonical VENUE:SYMBOL for total returns.")?;
+    let instrument = Instrument::new(venue, symbol)?;
+    if instrument.to_string() != id {
+        return Err("Use a canonical VENUE:SYMBOL for total returns.".into());
+    }
+    Ok(TotalReturnInput {
+        instrument,
+        bars: decode_bars(input)?,
+        splits_csv: (!splits.is_empty()).then_some(splits),
+        dividends_csv: (!dividends.is_empty()).then_some(dividends),
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_compare_session_total_returns(
+    calendar_bytes: usize,
+    interval: u32,
+    series_bytes: usize,
+) -> u32 {
+    process(|input| {
+        let (currency, input) = input
+            .split_first_chunk::<3>()
+            .ok_or("Missing quote currency.")?;
+        let (clock, input) = input
+            .split_first_chunk::<8>()
+            .ok_or("Missing observation time.")?;
+        let (calendar, input) = input
+            .split_at_checked(calendar_bytes)
+            .ok_or("Invalid calendar length.")?;
+        let (series, benchmark) = input
+            .split_at_checked(series_bytes)
+            .ok_or("Invalid comparison series length.")?;
+        let series = decode_total_return_series(series)?;
+        let benchmark = decode_total_return_series(benchmark)?;
+        let rows = crate::compare_session_total_returns(
+            &parse_sessions(utf8(calendar)?)?,
+            interval,
+            i64::from_le_bytes(*clock),
+            utf8(currency)?,
+            series.as_series(),
+            benchmark.as_series(),
+        )?;
+        let mut bytes = Vec::with_capacity(rows.len() * 314);
+        for row in rows {
+            encode_session_total_return(&mut bytes, row.series);
+            encode_session_total_return(&mut bytes, row.benchmark);
+            bytes.extend_from_slice(&row.active_percent.unwrap_or(i128::MIN).to_le_bytes());
         }
         Ok(bytes)
     })

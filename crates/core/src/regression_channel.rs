@@ -1,3 +1,4 @@
+use crate::wide_unsigned::WideUnsigned;
 use std::collections::VecDeque;
 
 use crate::{
@@ -218,51 +219,6 @@ pub fn rolling_close_regression_diagnostics(
         }
     })?;
     Ok(windows.into_iter().map(Option::unwrap_or_default).collect())
-}
-
-// Double-width products preserve exact half-tick thresholds when u128 is
-// too small. The regression bounds keep every product within 256 bits.
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-struct WideUnsigned {
-    high: u128,
-    low: u128,
-}
-
-impl WideUnsigned {
-    const ZERO: Self = Self { high: 0, low: 0 };
-
-    fn product(left: u128, right: u128) -> Self {
-        let mask = u128::from(u64::MAX);
-        let left_low = left & mask;
-        let right_low = right & mask;
-        let bottom = left_low * right_low;
-        let cross_left = (left >> 64) * right_low;
-        let cross_right = left_low * (right >> 64);
-        let middle = (bottom >> 64) + (cross_left & mask) + (cross_right & mask);
-        Self {
-            high: (left >> 64) * (right >> 64)
-                + (cross_left >> 64)
-                + (cross_right >> 64)
-                + (middle >> 64),
-            low: (middle << 64) | (bottom & mask),
-        }
-    }
-
-    fn subtract(self, other: Self) -> Self {
-        let (low, borrow) = self.low.overflowing_sub(other.low);
-        Self {
-            high: self.high - other.high - u128::from(borrow),
-            low,
-        }
-    }
-
-    fn times(self, factor: u128) -> Self {
-        let product = Self::product(self.low, factor);
-        Self {
-            high: self.high * factor + product.high,
-            low: product.low,
-        }
-    }
 }
 
 fn rounded_regression_error(numerator: WideUnsigned, divisor: u128) -> i64 {

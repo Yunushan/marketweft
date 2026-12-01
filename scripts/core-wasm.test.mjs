@@ -2844,6 +2844,29 @@ test('point-in-time total returns keep exact split and dividend revisions and re
   assert.deepEqual(report('2025-06-03T14:01:30Z'), before);
 });
 
+test('benchmark session returns apply independent reports at the shared cutoff', async () => {
+  const fixture = name => readFile(new URL('../crates/core/tests/fixtures/synthetic-total-return-' + name + '.csv', import.meta.url), 'utf8');
+  const [calendar, source, splitsCsv, dividendsCsv, benchmarkBars, benchmarkDividends] =
+    await Promise.all(['sessions', 'bars', 'splits', 'dividends', 'benchmark-bars', 'benchmark-dividends'].map(fixture));
+  const series = { instrument: 'DEMO:TOTAL', bars: core.parseCsv(source), splitsCsv, dividendsCsv };
+  const benchmark = { instrument: 'DEMO:BENCHMARK', bars: core.parseCsv(benchmarkBars), dividendsCsv: benchmarkDividends };
+  const at = timestamp => Date.parse(timestamp) / 1000;
+  const run = (time, input = benchmark) => core.compareSessionTotalReturns(calendar, 60, at(time), 'USD', series, input);
+  const original = run('2025-06-03T14:01:30Z');
+  assert.equal(run('2025-06-03T14:01:29Z').length, 1);
+  assert.equal(original[1].activePercent, 250000n);
+  assert.equal(run('2025-06-04T14:00:15Z')[1].activePercent, 750000n);
+  const revised = run('2025-06-04T14:01:00Z')[1];
+  assert.deepEqual([revised.series.percent, revised.benchmark.percent, revised.activePercent], [1500000n, 1750000n, -250000n]);
+  assert.equal(revised.benchmark.dividendReportAt, at('2025-06-04T14:01:00Z'));
+  const final = run('2025-06-09T14:02:00Z');
+  assert.equal(final[3].series.status, 'missing-close');
+  assert.equal(final[4].benchmark.status, 'missing-close');
+  assert.deepEqual([final[5].series.percent, final[5].benchmark.percent, final[5].activePercent], [5000000n, null, null]);
+  assert.deepEqual(run('2025-06-03T14:01:30Z'), original);
+  assert.throws(() => run('2025-06-03T14:01:30Z', series), /different instruments/);
+});
+
 test('session weekday returns retain DST, missing final bars and venue trading dates', async () => {
   const fixture = name => readFile(new URL('../crates/core/tests/fixtures/synthetic-weekday-' + name + '.csv', import.meta.url), 'utf8');
   const [calendar, source] = await Promise.all([fixture('sessions'), fixture('bars')]);

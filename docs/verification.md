@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.371.0 · Benchmark-relative session total returns
+
+- Wasm and TypeScript preserve independent leg statuses and round the active return from the exact fractions. The sub-tick fixture yields an active tick even though both displayed returns round to zero.
+- Offline Chromium verifies the shortened close, the active return of 0.25 percentage points, revisions to 0.75 and −0.25, missing close evidence and byte-identical CSV rewind.
+
 ## 0.370.0 · Regression Prediction Error Band
 
 - Native Rust verifies the eight exact fitted prices and prediction widths, zero-width exact fits, a prediction width above twice the supported price bound and a 100,000-close window.

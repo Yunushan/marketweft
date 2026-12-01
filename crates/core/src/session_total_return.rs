@@ -3,6 +3,7 @@ use crate::{
     delisting::valid_currency,
     history::valid_second,
     session_weekday_returns::session_final_bars,
+    wide_unsigned::WideUnsigned,
     Bar, Dividend, Instrument, Session, SessionReturnClose, Split, SCALE,
 };
 
@@ -24,6 +25,13 @@ pub struct SessionTotalReturnQuery<'a> {
     pub currency: &'a str,
     pub interval_seconds: u32,
     pub known_through: i64,
+    pub splits_csv: Option<&'a str>,
+    pub dividends_csv: Option<&'a str>,
+}
+
+pub struct SessionTotalReturnSeries<'a> {
+    pub instrument: &'a Instrument,
+    pub bars: &'a [Bar],
     pub splits_csv: Option<&'a str>,
     pub dividends_csv: Option<&'a str>,
 }
@@ -76,6 +84,14 @@ pub struct SessionTotalReturn {
     pub status: TotalReturnStatus,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SessionTotalReturnComparison {
+    pub series: SessionTotalReturn,
+    pub benchmark: SessionTotalReturn,
+    /// Series total return minus benchmark total return, in millionths of a percentage point.
+    pub active_percent: Option<i128>,
+}
+
 enum Event<'a> {
     Split(&'a Split),
     Cash(&'a Dividend),
@@ -97,6 +113,63 @@ pub fn session_total_returns(
     bars: &[Bar],
     query: SessionTotalReturnQuery<'_>,
 ) -> Result<Vec<SessionTotalReturn>, String> {
+    Ok(observe_total_returns(sessions, bars, query)?
+        .into_iter()
+        .map(|(row, _)| row)
+        .collect())
+}
+
+/// Compare two histories in the same quote currency and on the same session calendar.
+/// Both legs must have a valid return for the active percentage to be available.
+pub fn compare_session_total_returns(
+    sessions: &[Session],
+    interval_seconds: u32,
+    known_through: i64,
+    currency: &str,
+    series: SessionTotalReturnSeries<'_>,
+    benchmark: SessionTotalReturnSeries<'_>,
+) -> Result<Vec<SessionTotalReturnComparison>, String> {
+    if series.instrument == benchmark.instrument {
+        return Err("Choose two different instruments for the total-return comparison.".into());
+    }
+    let observe = |input: SessionTotalReturnSeries<'_>| {
+        observe_total_returns(
+            sessions,
+            input.bars,
+            SessionTotalReturnQuery {
+                instrument: input.instrument,
+                currency,
+                interval_seconds,
+                known_through,
+                splits_csv: input.splits_csv,
+                dividends_csv: input.dividends_csv,
+            },
+        )
+    };
+    let series = observe(series)?;
+    let benchmark = observe(benchmark)?;
+    series
+        .into_iter()
+        .zip(benchmark)
+        .map(|((series, series_gross), (benchmark, benchmark_gross))| {
+            let active_percent = series_gross
+                .zip(benchmark_gross)
+                .map(|(a, b)| active_percentage(a, b).ok_or(PRECISION_ERROR))
+                .transpose()?;
+            Ok(SessionTotalReturnComparison {
+                series,
+                benchmark,
+                active_percent,
+            })
+        })
+        .collect()
+}
+
+fn observe_total_returns(
+    sessions: &[Session],
+    bars: &[Bar],
+    query: SessionTotalReturnQuery<'_>,
+) -> Result<Vec<(SessionTotalReturn, Option<Ratio>)>, String> {
     let SessionTotalReturnQuery {
         instrument,
         currency,
@@ -192,6 +265,7 @@ pub fn session_total_returns(
             _ if adjustment.currency_mismatch => TotalReturnStatus::CurrencyMismatch,
             _ => TotalReturnStatus::Complete,
         };
+        let mut gross_ratio = None;
         let mut percent = None;
         match status {
             TotalReturnStatus::Baseline => {
@@ -203,6 +277,7 @@ pub fn session_total_returns(
                 let latest = current.expect("a complete return has a current close");
                 let gross = adjustment.gross_ratio(previous.ticks as u128, latest.ticks as u128)?;
                 percent = Some(percentage(gross).ok_or(PRECISION_ERROR)?);
+                gross_ratio = Some(gross);
                 if let Some(level) = index {
                     let linked = rounded_product(gross, level).ok_or(PRECISION_ERROR)?;
                     index = Some(linked);
@@ -223,29 +298,83 @@ pub fn session_total_returns(
                 .ok_or(PRECISION_ERROR)
             })
             .transpose()?;
-        rows.push(SessionTotalReturn {
-            trading_date,
-            closed_at: session.close,
-            prior,
-            current,
-            split_numerator: adjustment.split.numerator,
-            split_denominator: adjustment.split.denominator,
-            split_count: adjustment.split_count,
-            dividend_count: adjustment.dividend_count,
-            split_report_at: adjustment.split_report_at,
-            dividend_report_at: adjustment.dividend_report_at,
-            cash_ticks: if adjustment.currency_mismatch {
-                None
-            } else {
-                Some(i128::try_from(rounded(adjustment.cash)).map_err(|_| PRECISION_ERROR)?)
+        rows.push((
+            SessionTotalReturn {
+                trading_date,
+                closed_at: session.close,
+                prior,
+                current,
+                split_numerator: adjustment.split.numerator,
+                split_denominator: adjustment.split.denominator,
+                split_count: adjustment.split_count,
+                dividend_count: adjustment.dividend_count,
+                split_report_at: adjustment.split_report_at,
+                dividend_report_at: adjustment.dividend_report_at,
+                cash_ticks: if adjustment.currency_mismatch {
+                    None
+                } else {
+                    Some(i128::try_from(rounded(adjustment.cash)).map_err(|_| PRECISION_ERROR)?)
+                },
+                percent,
+                index_ticks: display_index,
+                status,
             },
-            percent,
-            index_ticks: display_index,
-            status,
-        });
+            gross_ratio,
+        ));
         prior = current;
     }
     Ok(rows)
+}
+
+fn active_percentage(series: Ratio, benchmark: Ratio) -> Option<i128> {
+    let negative = WideUnsigned::product(series.numerator, benchmark.denominator)
+        < WideUnsigned::product(benchmark.numerator, series.denominator);
+    let (larger, smaller) = if negative {
+        (benchmark, series)
+    } else {
+        (series, benchmark)
+    };
+    let (larger_whole, larger_remainder) = scaled_parts(larger)?;
+    let (smaller_whole, smaller_remainder) = scaled_parts(smaller)?;
+    let whole = larger_whole - smaller_whole;
+    let left = WideUnsigned::product(larger_remainder, smaller.denominator);
+    let right = WideUnsigned::product(smaller_remainder, larger.denominator);
+    let divisor = WideUnsigned::product(larger.denominator, smaller.denominator);
+    // Compare the signed fractional difference with half a tick without doubling it.
+    let magnitude = if left >= right {
+        let delta = left.subtract(right);
+        whole.checked_add(u128::from(delta >= divisor.subtract(delta)))?
+    } else {
+        let delta = right.subtract(left);
+        whole - u128::from(delta > divisor.subtract(delta))
+    };
+    let signed = i128::try_from(magnitude).ok()?;
+    Some(if negative { -signed } else { signed })
+}
+
+fn scaled_parts(ratio: Ratio) -> Option<(u128, u128)> {
+    let divisor = ratio.denominator;
+    let whole = (ratio.numerator / divisor).checked_mul(PERCENT_SCALE)?;
+    let fraction = ratio.numerator % divisor;
+    let (quotient, remainder) = if let Some(scaled) = fraction.checked_mul(PERCENT_SCALE) {
+        (scaled / divisor, scaled % divisor)
+    } else {
+        let scaled = WideUnsigned::product(fraction, PERCENT_SCALE);
+        let (mut low, mut high) = (0, PERCENT_SCALE - 1);
+        while low < high {
+            let middle = low + (high - low).div_ceil(2);
+            if WideUnsigned::product(middle, divisor) <= scaled {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        (
+            low,
+            scaled.subtract(WideUnsigned::product(low, divisor)).low,
+        )
+    };
+    Some((whole.checked_add(quotient)?, remainder))
 }
 
 struct SessionAdjustments {
@@ -352,4 +481,42 @@ fn percentage(gross: Ratio) -> Option<i128> {
     } else {
         magnitude
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_return_rounds_the_exact_signed_difference_once() {
+        let ratio = |numerator, denominator| Ratio {
+            numerator,
+            denominator,
+        };
+        let a = ratio(10_000_000_049, 10_000_000_000);
+        let b = ratio(9_999_999_951, 10_000_000_000);
+        assert_eq!(percentage(a), Some(0));
+        assert_eq!(percentage(b), Some(0));
+        assert_eq!(active_percentage(a, b), Some(1));
+        assert_eq!(active_percentage(b, a), Some(-1));
+        let a = ratio(400_000_005, 400_000_000);
+        let b = ratio(400_000_003, 400_000_000);
+        assert_eq!(active_percentage(a, b), Some(1));
+        assert_eq!(active_percentage(b, a), Some(-1));
+        assert_eq!(active_percentage(a, a), Some(0));
+    }
+
+    #[test]
+    fn active_return_supports_full_width_fractional_products() {
+        let a = Ratio {
+            numerator: u128::MAX - 1,
+            denominator: u128::MAX,
+        };
+        let b = Ratio {
+            numerator: 1,
+            denominator: 2,
+        };
+        assert_eq!(active_percentage(a, b), Some(50_000_000));
+        assert_eq!(active_percentage(b, a), Some(-50_000_000));
+    }
 }

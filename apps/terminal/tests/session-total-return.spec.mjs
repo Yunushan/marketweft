@@ -100,3 +100,86 @@ test('total-return evidence requires redistribution permission to export', async
   await expect(panel.getByRole('table', { name: 'Total return across completed sessions', exact: true })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Download session total returns CSV', exact: true })).toBeDisabled()
 })
+
+async function openBenchmarkDemo(page) {
+  await page.getByRole('button', { name: 'Historical replay', exact: true }).click()
+  await page.getByRole('button', { name: 'Start total-return demo', exact: true }).click()
+  await openTotalReturns(page)
+  const summary = page.locator('summary').filter({ hasText: /^Compare with a benchmark$/ })
+  await summary.click()
+  return page.locator('details').filter({ has: summary }).last()
+}
+
+test('benchmark comparison uses both known vintages and preserves missing evidence on offline rewind', async ({ page, context }) => {
+  await startOffline(page, context)
+  const panel = await openBenchmarkDemo(page)
+  await panel.getByRole('button', { name: 'Load benchmark demo', exact: true }).click()
+  const table = panel.getByRole('table', { name: 'Session total returns against benchmark', exact: true })
+  const row = date => table.getByRole('row', { name: new RegExp('^' + date) }).getByRole('cell')
+  const through = async (timestamp, label = 'Bar observed', direction = 'Next') => {
+    const clock = page.locator('.replay-state time').last()
+    const kind = page.locator('.replay-state strong')
+    const step = page.getByRole('button', { name: direction + ' event', exact: true })
+    for (let i = 0; i < 48; i++) {
+      if (await clock.count() && await clock.getAttribute('datetime') === timestamp && await kind.textContent() === label) return
+      await step.click()
+    }
+    throw new Error('Could not reach ' + timestamp)
+  }
+  const download = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      panel.getByRole('button', { name: 'Download benchmark comparison CSV', exact: true }).click(),
+    ])
+    expect(file.suggestedFilename()).toBe('session-total-return-comparison.csv')
+    return readFile(await file.path(), 'utf8')
+  }
+  await through('2025-06-03T14:01:00Z')
+  await expect(row('2025-06-03')).toHaveCount(0)
+  await through('2025-06-03T14:01:30Z')
+  await expect(row('2025-06-03')).toHaveText(['1%', '0.75%', '0.25 pp', '101', '100.75', 'Observed', 'Observed'])
+  const original = await download()
+  await through('2025-06-04T14:00:15Z', 'Dividend report observed')
+  await expect(row('2025-06-03').nth(2)).toHaveText('0.75 pp')
+  await through('2025-06-04T14:01:00Z')
+  await expect(row('2025-06-03')).toHaveText(['1.5%', '1.75%', '-0.25 pp', '101.5', '101.75', 'Observed', 'Observed'])
+  await through('2025-06-09T14:02:00Z')
+  await expect(row('2025-06-05').nth(5)).toHaveText('Missing final bar')
+  await expect(row('2025-06-05').nth(6)).toHaveText('Observed')
+  await expect(row('2025-06-09')).toHaveText([
+    '5%', 'Unavailable', 'Unavailable', 'Unavailable', 'Unavailable', 'Observed', 'Missing prior final bar',
+  ])
+  const [header, ...rows] = (await download()).trimEnd().split('\r\n').map(line => line.split(','))
+  const field = (row, name) => rows[row][header.indexOf(name)]
+  expect(field(1, 'active_return_percentage_points')).toBe('-0.25')
+  expect(field(1, 'benchmark_dividend_report_at_utc')).toBe('2025-06-04T14:01:00Z')
+  expect(field(5, 'active_return_percentage_points')).toBe('')
+  await through('2025-06-03T14:01:30Z', 'Bar observed', 'Previous')
+  expect(await download()).toBe(original)
+})
+
+test('an imported benchmark requires its own calculation and redistribution rights', async ({ page, context }) => {
+  const bars = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-total-return-benchmark-bars.csv', import.meta.url), 'utf8')
+  await startOffline(page, context)
+  for (const [id, grant] of [['BLOCKEDBENCH', 'restricted'], ['LOCALBENCH', 'granted']]) {
+    await openImport(page, id, bars)
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText('Series details', { exact: true }).click()
+    await dialog.getByRole('combobox', { name: 'Automated use', exact: true }).selectOption(grant)
+    await dialog.getByRole('combobox', { name: 'Redistribution', exact: true }).selectOption('restricted')
+    await submitImport(page, id)
+  }
+  const panel = await openBenchmarkDemo(page)
+  const source = panel.getByRole('combobox', { name: 'Benchmark history', exact: true })
+  const apply = panel.getByRole('button', { name: 'Apply benchmark', exact: true })
+  await source.selectOption('LOCAL:BLOCKEDBENCH')
+  await panel.getByRole('checkbox', { name: /The benchmark uses raw prices/ }).check()
+  await apply.click()
+  await expect(panel.getByRole('alert')).toHaveText('The benchmark needs a current automated-use grant.')
+  await source.selectOption('LOCAL:LOCALBENCH')
+  await apply.click()
+  const step = page.getByRole('button', { name: 'Next event', exact: true })
+  for (let i = 0; i < 9; i++) await step.click()
+  await expect(panel.getByRole('table', { name: 'Session total returns against benchmark', exact: true })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Download benchmark comparison CSV', exact: true })).toBeDisabled()
+})

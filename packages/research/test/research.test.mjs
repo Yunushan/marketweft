@@ -600,6 +600,27 @@ test('point-in-time total returns keep exact split and dividend revisions and re
   assert.deepEqual(report('2025-06-03T14:01:30Z'), before);
 });
 
+test('the benchmark SDK reports an active return rounded from exact underlying returns', async () => {
+  const fixture = kind => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-total-return-' + kind + '.csv', import.meta.url), 'utf8');
+  const calendar = await fixture('sessions');
+  const engine = await createResearchEngine(wasm);
+  const make = (instrument, close) => ({
+    instrument,
+    bars: engine.parseBars([
+      'time,open,high,low,close,volume', '2025-06-02T14:01:00Z,250,250,250,250,1',
+      ['2025-06-03T14:01:00Z', close, close, close, close, 1].join(','),
+    ].join('\n')),
+  });
+  const series = make('DEMO:SERIES', '250.000001');
+  const benchmark = make('DEMO:BENCHMARK', '249.999999');
+  const run = (series, benchmark) => engine.compareSessionTotalReturns(
+    calendar, 60, Date.parse('2025-06-03T14:01:30Z') / 1000, 'USD', series, benchmark);
+  const rows = run(series, benchmark);
+  assert.equal(rows[0].activePercent, null);
+  assert.deepEqual([rows[1].series.percent, rows[1].benchmark.percent, rows[1].activePercent], [0n, 0n, 1n]);
+  assert.equal(run(benchmark, series)[1].activePercent, -1n);
+});
+
 test('session weekday returns retain DST, missing final bars and venue trading dates', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-weekday-' + name + '.csv', import.meta.url), 'utf8')
   const [calendar, source] = await Promise.all([fixture('sessions'), fixture('bars')])

@@ -65,6 +65,16 @@ To run `marketweft-research session-total-returns`, provide one UTF-8 tab-delimi
 
 The response header gives the protocol, version and completed session count. Its `S` row echoes instrument, currency, interval and cutoff. Each `R` row carries the local trading date as midnight Unix seconds, the actual closing second, and the prior and current close pairs of second and ticks. The remaining fields carry the split numerator, denominator, split and dividend counts, latest split and dividend observation seconds, gross cash per prior share, percent, index and row status. Unavailable values use empty fields. Cash and prices use integer millionths, percent uses millionths of a percentage point, and index uses millionths of an index point.
 
+### Benchmark-relative session total returns
+
+Open **Session total returns → Compare with a benchmark**. Choose **Load benchmark demo**, or select an authorized imported OHLCV history and apply it as the benchmark. Confirm that its raw bar grid, session calendar and quote currency match the replay. Supply the benchmark's optional split and dividend files separately. Each leg needs its own automated-use grant. Downloading the comparison also requires redistribution permission for both sources.
+
+Each row pairs the same scheduled close from both series. The active return is the series return minus the benchmark return, in percentage points, rounded from the exact difference. Each leg retains its own index and evidence. A missing close, an unavailable prior close or a dividend currency mismatch on either leg leaves the active return blank. The CSV includes both raw close pairs, cash on each prior-share basis, action observations, independent indices and the shared replay cutoff. A new report on either leg takes effect at the first replay cutoff that includes its observation time.
+
+The June 3 demo close gives 1% for the series and 0.75% for the benchmark, or 0.25 percentage points of active return. The series revision observed at 14:00:15 UTC on June 4 moves the difference to 0.75 points. At 14:01 UTC the benchmark revision raises its own return to 1.75% and the difference becomes −0.25 points. Rewind to the June 3 close for the original CSV. [Benchmark bars](../crates/core/tests/fixtures/synthetic-total-return-benchmark-bars.csv) · [Benchmark dividends](../crates/core/tests/fixtures/synthetic-total-return-benchmark-dividends.csv).
+
+The TypeScript SDK exposes `compareSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark)`. Each leg supplies `instrument`, `bars` and optional `splitsCsv` and `dividendsCsv`. The exact `activePercent` is a bigint in millionths of a percentage point or null. [TypeScript SDK](../packages/research/README.md#session-total-return-comparison).
+
 ## Session returns by weekday
 
 Under **Historical replay**, start a replay with an authorized session calendar and raw OHLCV. Open **Session returns by weekday** and step the replay clock. The table groups Monday through Sunday by the calendar’s local trading date. That date uses the UTC offset of the session opening.

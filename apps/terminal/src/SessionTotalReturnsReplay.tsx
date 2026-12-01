@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { sourcePermissionRestriction } from './catalog-schema'
-import type { SourceRights } from './catalog-schema'
+import type { History, SourceRights } from './catalog-schema'
 import { quoteText } from './chart-export'
 import { downloadFile } from './download'
 import { fixed } from './fixed-point'
-import type { Bar, MarketCore, SessionTotalReturn } from './market-core'
+import type { Bar, MarketCore, SessionTotalReturn, SessionTotalReturnLeg } from './market-core'
 import { utc } from './workspace'
 
 const statusNames: Record<SessionTotalReturn['status'], string> = {
@@ -23,23 +23,25 @@ const numeric = (value: bigint | null | undefined) => value == null ? '' : fixed
 const available = (value: bigint | null | undefined, suffix = '') =>
   value == null ? 'Unavailable' : fixed(value, 6) + suffix
 
-function exportRows(series: string, currency: string, interval: number, cutoff: number, rows: SessionTotalReturn[]) {
-  const header = ['series', 'currency', 'interval_seconds', 'known_through_utc', 'trading_date',
-    'session_closed_at_utc', 'prior_close_at_utc', 'prior_close', 'current_close_at_utc', 'current_close',
-    'split_numerator', 'split_denominator', 'split_count', 'split_report_at_utc',
-    'dividend_count', 'dividend_report_at_utc', 'gross_cash_per_prior_share',
-    'total_return_percent', 'index_level', 'status']
-  const lines = rows.map(row => [quoteText(series), currency, interval, utc(cutoff), tradingDate(row.tradingDate),
-    utc(row.closedAt), time(row.prior?.at), numeric(row.prior?.ticks), time(row.current?.at), numeric(row.current?.ticks),
+const returnColumns = ['prior_close_at_utc', 'prior_close', 'current_close_at_utc', 'current_close',
+  'split_numerator', 'split_denominator', 'split_count', 'split_report_at_utc',
+  'dividend_count', 'dividend_report_at_utc', 'gross_cash_per_prior_share', 'total_return_percent', 'index_level', 'status']
+
+function returnEvidence(row: SessionTotalReturn) {
+  return [time(row.prior?.at), numeric(row.prior?.ticks), time(row.current?.at), numeric(row.current?.ticks),
     row.splitNumerator, row.splitDenominator, row.splitCount, time(row.splitReportAt),
     row.dividendCount, time(row.dividendReportAt), numeric(row.cashTicks),
-    numeric(row.percent), numeric(row.indexTicks), row.status])
+    numeric(row.percent), numeric(row.indexTicks), row.status]
+}
+
+function downloadReport(filename: string, header: string[], lines: (string | number | bigint)[][]) {
   const csv = [header, ...lines].map(line => line.join(',')).join('\r\n') + '\r\n'
-  downloadFile('session-total-returns.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  downloadFile(filename, new Blob([csv], { type: 'text/csv;charset=utf-8' }))
 }
 
 export function SessionTotalReturnsReplay({
   core, series, calendar, interval, bars, cutoff, splitsCsv, dividendsCsv, initialCurrency, sourceRights,
+  histories, demoBenchmark,
 }: {
   core: MarketCore
   series: string
@@ -51,6 +53,8 @@ export function SessionTotalReturnsReplay({
   dividendsCsv?: string
   initialCurrency?: string
   sourceRights?: SourceRights
+  histories: readonly History[]
+  demoBenchmark?: SessionTotalReturnLeg
 }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(initialCurrency ?? '')
@@ -114,9 +118,140 @@ export function SessionTotalReturnsReplay({
         </div>}
         <button type="button" className="outline" disabled={Boolean(exportRestriction)} onClick={() => {
           if (!sourcePermissionRestriction(sourceRights, 'automatedUse') &&
-            !sourcePermissionRestriction(sourceRights, 'redistribution')) exportRows(series, currency, interval, cutoff, rows)
+            !sourcePermissionRestriction(sourceRights, 'redistribution')) {
+            downloadReport('session-total-returns.csv',
+              ['series', 'currency', 'interval_seconds', 'known_through_utc', 'trading_date', 'session_closed_at_utc', ...returnColumns],
+              rows.map(row => [quoteText(series), currency, interval, utc(cutoff), tradingDate(row.tradingDate),
+                utc(row.closedAt), ...returnEvidence(row)]))
+          }
         }}>Download session total returns CSV</button>
         {exportRestriction && <p role="status">CSV export requires a current redistribution grant.</p>}
+      </>}
+      {!restriction && currency && <SessionTotalReturnBenchmarkReplay
+        core={core} calendar={calendar} interval={interval} cutoff={cutoff} currency={currency}
+        primary={{ instrument: series, bars, splitsCsv, dividendsCsv }} primaryRights={sourceRights}
+        histories={histories} demoBenchmark={demoBenchmark} />}
+    </>}
+  </details>
+}
+
+async function benchmarkReport(input: FormDataEntryValue | null) {
+  if (!(input instanceof File) || !input.name) return undefined
+  if (!input.size || input.size > 1024 * 1024) throw Error('Choose a nonempty benchmark action CSV of at most 1 MiB.')
+  return new TextDecoder('utf-8', { fatal: true }).decode(await input.arrayBuffer())
+}
+
+function SessionTotalReturnBenchmarkReplay({
+  core, calendar, interval, cutoff, currency, primary, primaryRights, histories, demoBenchmark,
+}: {
+  core: MarketCore
+  calendar: string
+  interval: number
+  cutoff: number | undefined
+  currency: string
+  primary: SessionTotalReturnLeg
+  primaryRights?: SourceRights
+  histories: readonly History[]
+  demoBenchmark?: SessionTotalReturnLeg
+}) {
+  const [open, setOpen] = useState(false)
+  const [selection, setSelection] = useState<{ leg: SessionTotalReturnLeg; currency: string; historyCsv?: string }>()
+  const [busy, setBusy] = useState(false)
+  const [formError, setFormError] = useState('')
+  const choices = histories.filter(history => history.id !== primary.instrument)
+  const current = selection?.historyCsv === undefined
+    ? undefined : choices.find(history => history.id === selection.leg.instrument)
+  const benchmarkRights = current?.descriptor.sourceRights
+  const benchmarkRestriction = sourcePermissionRestriction(benchmarkRights, 'automatedUse')
+  const sourceChanged = selection?.historyCsv !== undefined && current?.csv !== selection.historyCsv
+  const restriction = sourceChanged ? 'The benchmark history changed. Apply it again.' :
+    benchmarkRestriction ? 'The benchmark needs a current automated-use grant.' :
+    selection && selection.currency !== currency ? 'Apply a benchmark in the selected quote currency.' : ''
+  const exportRestricted = [primaryRights, benchmarkRights].some(rights => sourcePermissionRestriction(rights, 'redistribution'))
+  const result = useMemo(() => {
+    if (!open || !selection || restriction || cutoff === undefined) return null
+    try {
+      return { rows: core.compareSessionTotalReturns(calendar, interval, cutoff, currency, primary, selection.leg) }
+    } catch (cause) {
+      return { error: cause instanceof Error ? cause.message : 'Could not compare session total returns.' }
+    }
+  }, [open, selection, restriction, cutoff, core, calendar, interval, currency, primary])
+
+  return <details className="replay-panel" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Compare with a benchmark</summary>
+    {open && <>
+      <p>Compare gross returns on the same session calendar and in {currency}. Active return is the difference in percentage points.</p>
+      {demoBenchmark && currency === 'USD' && <button type="button" className="outline" disabled={busy} onClick={() => {
+        setFormError('')
+        setSelection({ leg: demoBenchmark, currency })
+      }}>Load benchmark demo</button>}
+      {choices.length > 0 ? <form key={currency} className="replay-controls" onSubmit={async event => {
+        event.preventDefault()
+        const form = new FormData(event.currentTarget)
+        const history = choices.find(item => item.id === form.get('benchmark'))
+        if (!history) return
+        setBusy(true)
+        setFormError('')
+        try {
+          if (sourcePermissionRestriction(history.descriptor.sourceRights, 'automatedUse'))
+            throw Error('The benchmark needs a current automated-use grant.')
+          const [splitsCsv, dividendsCsv] = await Promise.all([
+            benchmarkReport(form.get('splits')), benchmarkReport(form.get('dividends')),
+          ])
+          setSelection({
+            currency, historyCsv: history.csv,
+            leg: { instrument: history.id, bars: core.parseCsv(history.csv), splitsCsv, dividendsCsv },
+          })
+        } catch (cause) {
+          setFormError(cause instanceof Error ? cause.message : 'Could not load benchmark history.')
+        } finally {
+          setBusy(false)
+        }
+      }}>
+        <label>Benchmark history <select name="benchmark" defaultValue="" required disabled={busy}>
+          <option value="" disabled>Choose an imported history</option>
+          {choices.map(history => <option key={history.id} value={history.id}>{history.id}</option>)}
+        </select></label>
+        <label>Benchmark splits CSV <input type="file" name="splits" accept=".csv,text/csv" disabled={busy} /></label>
+        <label>Benchmark dividends CSV <input type="file" name="dividends" accept=".csv,text/csv" disabled={busy} /></label>
+        <label><input type="checkbox" required disabled={busy} /> The benchmark uses raw prices in {currency} on this calendar and bar interval.</label>
+        <button type="submit" className="outline" disabled={busy}>Apply benchmark</button>
+      </form> : <p>Import an authorized OHLCV history to use your own benchmark.</p>}
+      {(formError || restriction || result?.error) && <p role="alert">{formError || restriction || result?.error}</p>}
+      {selection && !restriction && cutoff === undefined && <p role="status">Choose a replay cutoff to see completed sessions.</p>}
+      {selection && result?.rows && cutoff !== undefined && <>
+        <p role="status">{primary.instrument} and {selection.leg.instrument} through {utc(cutoff)}.</p>
+        {result.rows.length > 25 && <p>Showing the latest 25 completed sessions.</p>}
+        {result.rows.length > 0 && <div className="replay-table-scroll">
+          <table className="universe-table" aria-label="Session total returns against benchmark">
+            <thead><tr>
+              <th scope="col">Trading date</th><th scope="col">Series return</th><th scope="col">Benchmark return</th>
+              <th scope="col">Active return</th><th scope="col">Series index</th><th scope="col">Benchmark index</th>
+              <th scope="col">Series evidence</th><th scope="col">Benchmark evidence</th>
+            </tr></thead>
+            <tbody>{result.rows.slice(-25).reverse().map(row => <tr key={row.series.closedAt}>
+              <th scope="row">{tradingDate(row.series.tradingDate)}</th>
+              <td>{available(row.series.percent, '%')}</td><td>{available(row.benchmark.percent, '%')}</td>
+              <td>{available(row.activePercent, ' pp')}</td>
+              <td>{available(row.series.indexTicks)}</td><td>{available(row.benchmark.indexTicks)}</td>
+              <td>{statusNames[row.series.status]}</td><td>{statusNames[row.benchmark.status]}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+        <button type="button" className="outline" disabled={exportRestricted} onClick={() => {
+          if ([primaryRights, benchmarkRights].some(rights => sourcePermissionRestriction(rights, 'automatedUse') ||
+            sourcePermissionRestriction(rights, 'redistribution'))) return
+          downloadReport('session-total-return-comparison.csv',
+            ['series', 'benchmark', 'currency', 'interval_seconds', 'known_through_utc', 'trading_date', 'session_closed_at_utc',
+              'active_return_percentage_points', ...returnColumns.map(column => 'series_' + column),
+              ...returnColumns.map(column => 'benchmark_' + column)],
+            result.rows.map(({ series, benchmark, activePercent }) => [
+              quoteText(primary.instrument), quoteText(selection.leg.instrument), currency, interval, utc(cutoff),
+              tradingDate(series.tradingDate), utc(series.closedAt), numeric(activePercent),
+              ...returnEvidence(series), ...returnEvidence(benchmark),
+            ]))
+        }}>Download benchmark comparison CSV</button>
+        {exportRestricted && <p role="status">CSV export requires a current redistribution grant for each source.</p>}
       </>}
     </>}
   </details>

@@ -394,6 +394,7 @@ const totalReturnStatuses = [
   'baseline', 'complete', 'missing-close', 'missing-prior', 'nonpositive-close',
   'nonpositive-prior', 'currency-mismatch',
 ] as const;
+const TOTAL_RETURN_ROW_BYTES = 149;
 
 export type SessionTotalReturn = {
   tradingDate: number;
@@ -417,6 +418,15 @@ export type SessionTotalReturnSources = {
   currency: string;
   splitsCsv?: string;
   dividendsCsv?: string;
+};
+
+export type SessionTotalReturnLeg = Omit<SessionTotalReturnSources, 'currency'> & {
+  bars: readonly Bar[];
+};
+export type SessionTotalReturnComparison = {
+  series: SessionTotalReturn;
+  benchmark: SessionTotalReturn;
+  activePercent: bigint | null;
 };
 
 export interface SessionWeekdayReturns {
@@ -1802,6 +1812,8 @@ export interface MarketCore {
     selection?: CandlePatternSet): CandlePatternHit[];
   sessionTotalReturns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number,
     sources: SessionTotalReturnSources): SessionTotalReturn[];
+  compareSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
+    series: SessionTotalReturnLeg, benchmark: SessionTotalReturnLeg): SessionTotalReturnComparison[];
   sessionWeekdayReturns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number): SessionWeekdayReturns;
   sessionRelativeVolume(calendar: string, intervalSeconds: number, bars: readonly Bar[],
     lookbackSessions: number, knownAt: number): SessionRelativeVolumePoint[];
@@ -1911,6 +1923,7 @@ interface MarketExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   mw_version(): number;
   mw_input(bytes: number): number;
+  mw_total_return_comparison_input(bytes: number): number;
   mw_output(): number;
   mw_output_len(): number;
   mw_instrument(): number;
@@ -2062,6 +2075,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_replay_long_shadow_patterns(calendarBytes: number, intervalSeconds: number): number;
   mw_session_total_returns(calendarBytes: number, intervalSeconds: number, instrumentBytes: number,
     splitsBytes: number, dividendsBytes: number): number;
+  mw_compare_session_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number): number;
   mw_session_weekday_returns(calendarBytes: number, intervalSeconds: number): number;
   mw_session_relative_volume(calendarBytes: number, intervalSeconds: number, lookbackSessions: number): number;
   mw_split_book(): number;
@@ -2844,6 +2858,46 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     dest.setBigInt64(header, BigInt(knownAt), true);
     bytes.set(encoded, header + 8);
     for (const [index, bar] of bars.entries()) putBar(dest, start + index * 48, bar, label);
+  }
+
+  function readSessionTotalReturn(out: DataView, offset: number): SessionTotalReturn {
+    const time = (offset: number) => {
+      const value = out.getBigInt64(offset, true);
+      return value === MISSING ? null : Number(value);
+    };
+    const close = (offset: number): SessionReturnClose | null => {
+      const at = time(offset);
+      return at === null ? null : { at, ticks: out.getBigInt64(offset + 8, true) };
+    };
+    const fixed = (offset: number) => {
+      const value = signed128(out, offset);
+      return value === -(1n << 127n) ? null : value;
+    };
+
+    const status = totalReturnStatuses[out.getUint8(offset + 148)];
+    if (!status) throw new Error('Invalid session total-return row status.');
+    return {
+      tradingDate: Number(out.getBigInt64(offset, true)), closedAt: Number(out.getBigInt64(offset + 8, true)),
+      prior: close(offset + 16), current: close(offset + 32),
+      splitNumerator: BigInt.asUintN(128, signed128(out, offset + 48)),
+      splitDenominator: BigInt.asUintN(128, signed128(out, offset + 64)),
+      splitReportAt: time(offset + 80), dividendReportAt: time(offset + 88),
+      cashTicks: fixed(offset + 96), percent: fixed(offset + 112), indexTicks: fixed(offset + 128),
+      splitCount: out.getUint16(offset + 144, true), dividendCount: out.getUint16(offset + 146, true), status,
+    };
+  }
+
+  function encodeTotalReturnSources(sources: Omit<SessionTotalReturnSources, 'currency'>) {
+    if (!/^[A-Z0-9._/-]{1,32}:[A-Z0-9._/-]{1,32}$/.test(sources.instrument)) {
+      throw new Error('Use a canonical VENUE:SYMBOL for total returns.');
+    }
+    const named = encoder.encode(sources.instrument);
+    const splits = encoder.encode(sources.splitsCsv ?? '');
+    const dividends = encoder.encode(sources.dividendsCsv ?? '');
+    if ([splits, dividends].some(csv => csv.length > 1024 * 1024)) {
+      throw new Error('Use up to 1 MiB each for split and dividend reports.');
+    }
+    return [named, splits, dividends] as const;
   }
 
   function replayCalendar(calendar: string, intervalSeconds: number, count: number) {
@@ -4294,48 +4348,59 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     },
     sessionTotalReturns(calendar, intervalSeconds, bars, knownAt, sources) {
       if (!/^[A-Z]{3}$/.test(sources.currency)) throw new Error('Use a three-letter uppercase quote currency.');
-      if (!/^[A-Z0-9._/-]{1,32}:[A-Z0-9._/-]{1,32}$/.test(sources.instrument)) {
-        throw new Error('Use a canonical VENUE:SYMBOL for total returns.');
-      }
-      const named = encoder.encode(sources.instrument);
-      const splits = encoder.encode(sources.splitsCsv ?? '');
-      const dividends = encoder.encode(sources.dividendsCsv ?? '');
-      if ([splits, dividends].some(csv => csv.length > 1024 * 1024)) {
-        throw new Error('Use up to 1 MiB each for split and dividend reports.');
-      }
+      const [named, splits, dividends] = encodeTotalReturnSources(sources);
       const encoded = replayCalendar(calendar, intervalSeconds, bars.length);
       putReplayObservationHistory(encoded, bars, knownAt, 'Session total returns',
         [encoder.encode(sources.currency), named, splits, dividends]);
       const out = output(api.mw_session_total_returns(encoded.length, intervalSeconds, named.length,
         splits.length, dividends.length));
-      const rowSize = 149;
+      const rowSize = TOTAL_RETURN_ROW_BYTES;
       if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
         throw new Error('Invalid session total-return response size.');
       }
-      const time = (offset: number) => {
-        const value = out.getBigInt64(offset, true);
-        return value === MISSING ? null : Number(value);
-      };
-      const close = (offset: number): SessionReturnClose | null => {
-        const at = time(offset);
-        return at === null ? null : { at, ticks: out.getBigInt64(offset + 8, true) };
-      };
-      const fixed = (offset: number) => {
-        const value = signed128(out, offset);
-        return value === -(1n << 127n) ? null : value;
-      };
+      return Array.from({ length: out.byteLength / rowSize }, (_, index) => readSessionTotalReturn(out, rowSize * index));
+    },
+    compareSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark) {
+      if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
+      if (!Number.isSafeInteger(knownAt)) throw new Error('The observation cutoff must be integer UTC seconds.');
+      const encoded = replayCalendar(calendar, intervalSeconds, Math.max(series.bars.length, benchmark.bars.length));
+      const legs = [series, benchmark].map(leg => {
+        const fields = encodeTotalReturnSources(leg);
+        const length = 12 + leg.bars.length * 48 + fields.reduce((size, field) => size + field.length, 0);
+        return { fields, length, bars: leg.bars };
+      });
+      const start = 11 + encoded.length;
+      const length = start + legs[0].length + legs[1].length;
+      const ptr = api.mw_total_return_comparison_input(length);
+      if (!ptr) throw new Error('The calculation engine could not allocate comparison input.');
+      const dest = new DataView(api.memory.buffer, ptr, length);
+      const bytes = new Uint8Array(dest.buffer, dest.byteOffset, dest.byteLength);
+      bytes.set(encoder.encode(currency));
+      dest.setBigInt64(3, BigInt(knownAt), true);
+      bytes.set(encoded, 11);
+      let offset = start;
+      for (const { fields, bars, length } of legs) {
+        let tail = offset + 12;
+        for (const [index, field] of fields.entries()) {
+          dest.setUint32(offset + index * 4, field.length, true);
+          bytes.set(field, tail);
+          tail += field.length;
+        }
+        for (const [index, bar] of bars.entries()) putBar(dest, tail + index * 48, bar, 'Total-return comparison');
+        offset += length;
+      }
+      const out = output(api.mw_compare_session_total_returns(encoded.length, intervalSeconds, legs[0].length));
+      const rowSize = 2 * TOTAL_RETURN_ROW_BYTES + 16;
+      if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
+        throw new Error('Invalid session total-return comparison response size.');
+      }
       return Array.from({ length: out.byteLength / rowSize }, (_, index) => {
         const offset = rowSize * index;
-        const status = totalReturnStatuses[out.getUint8(offset + 148)];
-        if (!status) throw new Error('Invalid session total-return row status.');
+        const active = signed128(out, offset + 2 * TOTAL_RETURN_ROW_BYTES);
         return {
-          tradingDate: Number(out.getBigInt64(offset, true)), closedAt: Number(out.getBigInt64(offset + 8, true)),
-          prior: close(offset + 16), current: close(offset + 32),
-          splitNumerator: BigInt.asUintN(128, signed128(out, offset + 48)),
-          splitDenominator: BigInt.asUintN(128, signed128(out, offset + 64)),
-          splitReportAt: time(offset + 80), dividendReportAt: time(offset + 88),
-          cashTicks: fixed(offset + 96), percent: fixed(offset + 112), indexTicks: fixed(offset + 128),
-          splitCount: out.getUint16(offset + 144, true), dividendCount: out.getUint16(offset + 146, true), status,
+          series: readSessionTotalReturn(out, offset),
+          benchmark: readSessionTotalReturn(out, offset + TOTAL_RETURN_ROW_BYTES),
+          activePercent: active === -(1n << 127n) ? null : active,
         };
       });
     },

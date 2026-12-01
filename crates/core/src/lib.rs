@@ -106,6 +106,7 @@ mod walk_forward;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 mod weighted_volume;
+mod wide_unsigned;
 mod wilder;
 
 pub use acceleration_bands::acceleration_bands;
@@ -311,7 +312,9 @@ pub use screen::{
 pub use sector::{Classification, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup};
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};
 pub use session_total_return::{
-    session_total_returns, SessionTotalReturn, SessionTotalReturnQuery, TotalReturnStatus,
+    compare_session_total_returns, session_total_returns, SessionTotalReturn,
+    SessionTotalReturnComparison, SessionTotalReturnQuery, SessionTotalReturnSeries,
+    TotalReturnStatus,
 };
 pub use session_weekday_returns::{
     session_weekday_returns, SessionReturnClose, SessionReturnPoint, SessionWeekday,
