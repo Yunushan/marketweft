@@ -123,6 +123,12 @@ Call the read-only `dividend_ledger` tool with `instrument`, `dividends_csv` and
 
 Balances and signed movements are exact decimal strings in millionths. Unknown entitlements and unavailable withholding fields are `null`. Repeating the input and cutoff reproduces the same earlier page after a later currency revision or holdings correction. [Ledger data and examples](cash-dividends.md#reported-withholding) · [Shared service fields](local-rest-research.md#dividend-ledger)
 
+## Session total returns
+
+Call the read-only `session_total_returns` tool with authorized `calendar_csv`, raw `bars_csv`, canonical `instrument`, uppercase quote `currency`, `interval_seconds` and an exact UTC `known_at`. Pass optional `splits_csv` and `dividends_csv` to include corporate actions. The tool accepts up to 1 MiB per calendar, split or dividend CSV and 8 MiB of OHLCV, subject to the server's frame limit.
+
+Optional `offset` and `limit` page the completed sessions. The default is 200 rows and the maximum is 1,000. Reuse the same inputs and `next_offset` to resume. Each page preserves the linked index as calculated from the start of the session history. Exact values, including both parts of the split factor, are decimal strings. The local trading date is `YYYY-MM-DD`. Missing close, cash, return or index evidence is null. [Calculation and cutoff fixtures](historical-replay.md#point-in-time-session-total-returns)
+
 ## Session returns by weekday
 
 Call the read-only `session_weekday_returns` tool with authorized `calendar_csv`, raw `bars_csv`, `interval_seconds` and an exact UTC `known_at`. Optional `offset` and `limit` page the completed session rows. The default is 200 rows and the maximum is 1,000. Reuse the same inputs with the returned `next_offset`.

@@ -56,6 +56,8 @@ pub const MAX_TRADE_PRINTS_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 128;
 pub const MAX_PRICE_PROFILE_REQUEST_BYTES: usize = MAX_INPUT_BYTES + 256;
 pub const MAX_TRADE_MARKOUTS_REQUEST_BYTES: usize = 2 * MAX_INPUT_BYTES + 256;
 pub const MAX_DIVIDEND_LEDGER_REQUEST_BYTES: usize = 2 * MAX_CASH_DIVIDEND_CSV_BYTES + 256;
+pub const MAX_SESSION_TOTAL_RETURN_REQUEST_BYTES: usize =
+    MAX_CALENDAR_CSV_BYTES + 1024 * 1024 + MAX_CASH_DIVIDEND_CSV_BYTES + MAX_INPUT_BYTES + 256;
 pub const MAX_SESSION_WEEKDAY_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
 pub const MAX_SESSION_VOLUME_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
 pub const MAX_CANDLE_PATTERN_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 128;
@@ -283,6 +285,96 @@ pub fn dividend_ledger_request(bytes: &[u8]) -> Result<String, String> {
         "marketweft-dividend-ledger\t{PROTOCOL_VERSION}\t{count}\nD\t{instrument}\t{cutoff}\t{mode}\t{fixed}\n"
     );
     write_ledger_rows(&mut result, &events[..count], true);
+    Ok(result)
+}
+
+/// Reconstruct gross total-return evidence from bounded replay inputs.
+pub fn session_total_returns_request(bytes: &[u8]) -> Result<String, String> {
+    const TAG: &str = "marketweft-session-total-returns";
+    if bytes.len() > MAX_SESSION_TOTAL_RETURN_REQUEST_BYTES {
+        return Err("Session total returns request exceeds its byte limit.".into());
+    }
+    let request =
+        std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 session total-return request.")?;
+    let (header, payload) = request
+        .split_once('\n')
+        .ok_or("Missing session total-return request header.")?;
+    let fields: Vec<_> = header.splitn(10, '\t').collect();
+    let [TAG, "1", calendar_len, split_len, dividend_len, interval, identity, currency, known] =
+        fields.as_slice()
+    else {
+        return Err("Invalid session total-return protocol or version.".into());
+    };
+    let length = |value: &str| {
+        value
+            .parse::<usize>()
+            .map_err(|_| "Supply UTF-8 CSV byte lengths.")
+    };
+    let (calendar, payload) = payload.split_at_checked(length(calendar_len)?).ok_or(
+        "The session calendar byte length is outside the payload or splits a UTF-8 character.",
+    )?;
+    let (splits, payload) = payload
+        .split_at_checked(length(split_len)?)
+        .ok_or("The split CSV byte length is outside the payload or splits a UTF-8 character.")?;
+    let (dividends, bars) = payload.split_at_checked(length(dividend_len)?).ok_or(
+        "The dividend CSV byte length is outside the payload or splits a UTF-8 character.",
+    )?;
+    let interval = interval
+        .parse::<u32>()
+        .map_err(|_| "Use a positive whole-second bar interval.")?;
+    let (venue, symbol) = identity
+        .split_once(':')
+        .ok_or("Use a canonical VENUE:SYMBOL instrument.")?;
+    let instrument = Instrument::new(venue, symbol)?;
+    if instrument.to_string() != *identity {
+        return Err("Use a canonical VENUE:SYMBOL instrument.".into());
+    }
+    let known = exact_utc(known).ok_or("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")?;
+    let rows = crate::session_total_returns(
+        &crate::parse_sessions(calendar)?,
+        &parse_csv(bars)?,
+        crate::SessionTotalReturnQuery {
+            instrument: &instrument,
+            currency,
+            interval_seconds: interval,
+            known_through: known,
+            splits_csv: (!splits.is_empty()).then_some(splits),
+            dividends_csv: (!dividends.is_empty()).then_some(dividends),
+        },
+    )?;
+    let mut result = format!(
+        "{TAG}\t{PROTOCOL_VERSION}\t{}\nS\t{instrument}\t{currency}\t{interval}\t{known}\n",
+        rows.len()
+    );
+    for row in rows {
+        write!(result, "R\t{}\t{}", row.trading_date, row.closed_at).unwrap();
+        for close in [row.prior, row.current] {
+            if let Some(value) = close {
+                write!(result, "\t{}\t{}", value.at, value.ticks).unwrap();
+            } else {
+                result.push_str("\t\t");
+            }
+        }
+        write!(
+            result,
+            "\t{}\t{}\t{}\t{}",
+            row.split_numerator, row.split_denominator, row.split_count, row.dividend_count,
+        )
+        .unwrap();
+        for value in [
+            row.split_report_at.map(i128::from),
+            row.dividend_report_at.map(i128::from),
+            row.cash_ticks,
+            row.percent,
+            row.index_ticks,
+        ] {
+            result.push('\t');
+            if let Some(value) = value {
+                write!(result, "{value}").unwrap();
+            }
+        }
+        writeln!(result, "\t{}", row.status.as_str()).unwrap();
+    }
     Ok(result)
 }
 

@@ -40,6 +40,20 @@ pub enum TotalReturnStatus {
     CurrencyMismatch,
 }
 
+impl TotalReturnStatus {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Baseline => "baseline",
+            Self::Complete => "complete",
+            Self::MissingClose => "missing-close",
+            Self::MissingPrior => "missing-prior",
+            Self::NonpositiveClose => "nonpositive-close",
+            Self::NonpositivePrior => "nonpositive-prior",
+            Self::CurrencyMismatch => "currency-mismatch",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SessionTotalReturn {
     pub trading_date: i64,

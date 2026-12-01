@@ -33,6 +33,7 @@ __all__ = [
     "ScreenPrice", "ScreenReport", "ScreenResult", "ScreenRow",
     "SectorHeatmap", "SectorHeatmapComparison", "SectorHeatmapGroup", "SectorHeatmapListing",
     "SessionReturnClose", "SessionReturnPoint", "SessionWeekday", "SessionWeekdayDistribution",
+    "SessionTotalReturnPoint", "SessionTotalReturnSnapshot",
     "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
 ]
@@ -78,6 +79,11 @@ _PRICE_PROFILE_PROTOCOL = "marketweft-recorded-price-profile"
 _TRADE_MARKOUTS_PROTOCOL = "marketweft-recorded-trade-markouts"
 _DIVIDEND_LEDGER_PROTOCOL = "marketweft-dividend-ledger"
 _SESSION_RELATIVE_VOLUME_PROTOCOL = "marketweft-session-relative-volume"
+_SESSION_TOTAL_RETURN_PROTOCOL = "marketweft-session-total-returns"
+_TOTAL_RETURN_STATUSES = (
+    "baseline", "complete", "missing-close", "missing-prior",
+    "nonpositive-close", "nonpositive-prior", "currency-mismatch",
+)
 _SESSION_WEEKDAY_RETURNS_PROTOCOL = "marketweft-session-weekday-returns"
 _MAX_WEEKDAY_SESSIONS = 10_000
 _MAX_SESSION_CALENDAR_BYTES = 1024 * 1024
@@ -552,6 +558,33 @@ class SessionRelativeVolumeSnapshot:
 class SessionReturnClose:
     at: int
     ticks: int
+
+
+@dataclass(frozen=True)
+class SessionTotalReturnPoint:
+    trading_date: date
+    closed_at: int
+    prior: SessionReturnClose | None
+    current: SessionReturnClose | None
+    split_numerator: int
+    split_denominator: int
+    split_count: int
+    dividend_count: int
+    split_report_at: int | None
+    dividend_report_at: int | None
+    cash_ticks: int | None
+    percent: int | None
+    index_ticks: int | None
+    status: str
+
+
+@dataclass(frozen=True)
+class SessionTotalReturnSnapshot:
+    instrument: str
+    currency: str
+    interval_seconds: int
+    known_at: int
+    sessions: tuple[SessionTotalReturnPoint, ...]
 
 
 @dataclass(frozen=True)
@@ -1426,6 +1459,85 @@ def _session_return_close(at: str, ticks: str) -> SessionReturnClose | None:
     if not _MIN_UTC_SECOND <= observed <= _MAX_UTC_SECOND or abs(price) > _MAX_PRICE_TICKS:
         raise ResearchError("Session return close evidence exceeds its bounds.")
     return SessionReturnClose(observed, price)
+
+
+def _positive_u128(text: str) -> int:
+    if not _WIDE.fullmatch(text):
+        raise ResearchError("Invalid split factor in research response.")
+    value = int(text)
+    if not 1 <= value < 1 << 128:
+        raise ResearchError("Split factor exceeds the supported unsigned 128-bit range.")
+    return value
+
+
+def _session_total_returns(
+    output: bytes, instrument: str, currency: str, cutoff: int, interval: int,
+) -> SessionTotalReturnSnapshot:
+    count, lines = _response(output, _SESSION_TOTAL_RETURN_PROTOCOL)
+    count = _whole(count)
+    if not 0 <= count <= _MAX_WEEKDAY_SESSIONS or len(lines) != count + 1:
+        raise ResearchError("Invalid session total-return row count.")
+    if lines[0].split("\t") != ["S", instrument, currency, str(interval), str(cutoff)]:
+        raise ResearchError("Session total-return settings differ from the request.")
+
+    previous_time, previous_close = _MIN_UTC_SECOND - 1, None
+    baseline_seen, index_linked = False, False
+    sessions = []
+    for line in lines[1:]:
+        fields = line.split("\t")
+        if len(fields) != 17 or fields[0] != "R" or fields[16] not in _TOTAL_RETURN_STATUSES:
+            raise ResearchError("Invalid session total-return row.")
+        midnight, closed_at = map(_whole, fields[1:3])
+        if (not _MIN_UTC_SECOND <= midnight <= _MAX_UTC_SECOND or midnight % 86_400
+                or not previous_time < closed_at <= cutoff):
+            raise ResearchError("Invalid total-return trading date or observation cutoff.")
+        trading_date = date.fromordinal(_EPOCH_ORDINAL + midnight // 86_400)
+        prior = _session_return_close(*fields[3:5])
+        current = _session_return_close(*fields[5:7])
+        if prior != previous_close or (current is not None and current.at != closed_at):
+            raise ResearchError("Total-return evidence does not match the scheduled closes.")
+        numerator, denominator = map(_positive_u128, fields[7:9])
+        split_count, dividend_count = map(_whole, fields[9:11])
+        split_report_at, dividend_report_at = (_whole(value) if value else None for value in fields[11:13])
+        for total, observed in ((split_count, split_report_at), (dividend_count, dividend_report_at)):
+            if (not 0 <= total <= 1000 or (total == 0) != (observed is None)
+                    or observed is not None and not _MIN_UTC_SECOND <= observed <= cutoff):
+                raise ResearchError("Invalid total-return corporate action evidence.")
+        cash, percent, index = (_i128(value) if value else None for value in fields[13:16])
+        if (math.gcd(numerator, denominator) != 1 or not split_count and (numerator, denominator) != (1, 1)
+                or not dividend_count and cash != 0 or cash is not None and cash < 0):
+            raise ResearchError("Invalid split factor or gross cash evidence.")
+
+        if current is None:
+            expected_status = "missing-close"
+        elif current.ticks <= 0:
+            expected_status = "nonpositive-close"
+        elif not baseline_seen:
+            expected_status = "baseline"
+        elif prior is None:
+            expected_status = "missing-prior"
+        elif prior.ticks <= 0:
+            expected_status = "nonpositive-prior"
+        else:
+            expected_status = "currency-mismatch" if cash is None else "complete"
+        if fields[16] != expected_status or (percent is not None) != (expected_status == "complete"):
+            raise ResearchError("Total-return status does not match its available evidence.")
+        if percent is not None and percent < -100_000_000:
+            raise ResearchError("A gross session return is outside its supported range.")
+        if expected_status == "baseline":
+            if index != 100_000_000:
+                raise ResearchError("The linked total-return index must start at 100.")
+            baseline_seen = index_linked = True
+        else:
+            index_linked = index_linked and expected_status == "complete"
+            if index_linked != (index is not None) or index is not None and index < 0:
+                raise ResearchError("Invalid linked total-return index after a session gap.")
+        sessions.append(SessionTotalReturnPoint(
+            trading_date, closed_at, prior, current, numerator, denominator, split_count,
+            dividend_count, split_report_at, dividend_report_at, cash, percent, index, expected_status,
+        ))
+        previous_time, previous_close = closed_at, current
+    return SessionTotalReturnSnapshot(instrument, currency, interval, cutoff, tuple(sessions))
 
 
 def _session_weekday_returns(output: bytes, cutoff: int, interval: int) -> SessionWeekdayReturns:
@@ -2769,6 +2881,38 @@ class ResearchEngine:
                             str(interval_seconds), str(lookback_sessions), known_at))
         output = self._invoke(header.encode("ascii") + b"\n" + calendar + bars, "session-relative-volume")
         return _session_relative_volume(output, cutoff, interval_seconds, lookback_sessions)
+
+    def session_total_returns(
+        self, calendar_csv: str, bars_csv: str, *, instrument: str, currency: str,
+        interval_seconds: int, known_at: str, splits_csv: str | None = None, dividends_csv: str | None = None,
+    ) -> SessionTotalReturnSnapshot:
+        """Reconstruct linked gross session returns from raw prices and observed corporate actions."""
+        if not isinstance(calendar_csv, str) or not isinstance(bars_csv, str):
+            raise TypeError("Supply the session calendar and OHLCV CSV contents as text.")
+        if any(value is not None and not isinstance(value, str) for value in (splits_csv, dividends_csv)):
+            raise TypeError("Supply the optional split and dividend CSV contents as text.")
+        if not isinstance(instrument, str) or not _INSTRUMENT.fullmatch(instrument):
+            raise ValueError("Use a canonical VENUE:SYMBOL for total returns.")
+        if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
+            raise ValueError("Use a three-letter uppercase quote currency.")
+        if type(interval_seconds) is not int or not 1 <= interval_seconds <= 86_400:
+            raise ValueError("Use a bar interval of 1–86,400 whole seconds.")
+        if not isinstance(known_at, str) or not _UTC.fullmatch(known_at):
+            raise ValueError("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")
+        try:
+            cutoff = _epoch_second(datetime.fromisoformat(known_at[:-1]))
+        except ValueError as error:
+            raise ValueError("Use a valid UTC observation cutoff.") from error
+        calendar, splits, dividends, bars = (
+            value.encode("utf-8") for value in (calendar_csv, splits_csv or "", dividends_csv or "", bars_csv)
+        )
+        if max(len(calendar), len(splits), len(dividends)) > _MAX_SESSION_CALENDAR_BYTES or len(bars) > _MAX_CSV:
+            raise ValueError("Use up to 1 MiB per calendar, split or dividend CSV and 8 MiB of OHLCV.")
+        header = "\t".join((_SESSION_TOTAL_RETURN_PROTOCOL, "1", *map(str, (len(calendar), len(splits), len(dividends))),
+                            str(interval_seconds), instrument, currency, known_at))
+        output = self._invoke(header.encode("ascii") + b"\n" + calendar + splits + dividends + bars,
+                              "session-total-returns")
+        return _session_total_returns(output, instrument, currency, cutoff, interval_seconds)
 
     def session_weekday_returns(
         self, calendar_csv: str, bars_csv: str, *, interval_seconds: int, known_at: str,

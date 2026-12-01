@@ -5,7 +5,7 @@ Evaluate local OHLCV formulas with the native MarketWeft Rust engine. The Python
 Download the wheel from `python-research-sdk-attempt-N` and the engine executable for your OS and architecture from a matching `python-research-engine-*` artifact. Extract both archives. On Linux and macOS, run `chmod +x marketweft-research` after extraction. [GitHub Actions](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml).
 
 ```sh
-python -m pip install --no-index --no-deps ./marketweft_research-0.54.0-py3-none-any.whl
+python -m pip install --no-index --no-deps ./marketweft_research-0.55.0-py3-none-any.whl
 ```
 
 To use a source checkout, build the engine and install the Python client with Python 3.10 or later.
@@ -59,6 +59,24 @@ Use `compare_universe_ranks` with a shared baseline and separate effective and k
 Use `ResearchEngine.sector_heatmap` for one snapshot or `compare_sector_heatmaps` for two independent cutoff pairs. Send the same membership, price and sector CSV reports used by the terminal plus an exact UTC baseline. Results keep each sector’s breadth, weight coverage and original classification timestamps. [Sector heatmap inputs and wire format](../../docs/sector-heatmap.md#native-and-python-sector-heatmaps)
 
 Use the read-only `sector_heatmap_as_of` MCP tool for structured pages with full sector and universe aggregates. [MCP sector heatmaps](../../docs/local-mcp-research.md#sector-heatmaps)
+
+## Session total returns
+
+```python
+from pathlib import Path
+
+def sample(kind):
+    return Path(f"total-return-{kind}.csv").read_text(encoding="utf-8")
+
+report = engine.session_total_returns(
+    sample("sessions"), sample("bars"), instrument="DEMO:TOTAL", currency="USD",
+    interval_seconds=60, known_at="2025-06-04T14:00:15Z",
+    splits_csv=sample("splits"), dividends_csv=sample("dividends"),
+)
+print(report.sessions[-1].index_ticks)  # 101500000
+```
+
+The result carries both raw closes, the exact split factor, the latest report times, gross ex-date cash per prior share, the session percentage and its linked index. Missing values are `None`. The portable browser package contains the four example CSVs. [Native process format](../../docs/historical-replay.md#native-and-python-session-total-returns) · [Read-only MCP tool](../../docs/local-mcp-research.md#session-total-returns)
 
 ## Session returns by weekday
 

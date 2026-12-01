@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.368.0 · Headless session total-return research
+
+- The native process protocol reproduces the original and revised reports, supports omitted action files and rejects invalid lengths, encoding, identities and cutoffs.
+- The installed Python wheel on Python 3.10 and 3.12 and the official MCP client reproduce exact returns and gaps, preserve the linked index across page boundaries and reject inconsistent evidence.
+
 ## 0.367.0 · Point-in-time session total returns
 
 - Rust, Wasm and TypeScript verify initial, original and revised cutoffs for a 2-for-1 split and ex-date dividend. Native tests also separate distributions on either side of a split, withdrawals, foreign cash and off-grid split times.

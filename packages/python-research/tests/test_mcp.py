@@ -75,7 +75,7 @@ class McpTest(unittest.TestCase):
                           mcp.LISTING_DOWNSIDE_RISK_TOOL_NAME, mcp.RECORDED_TRADE_PRINTS_TOOL_NAME,
                           mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
                           mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.SESSION_WEEKDAY_RETURNS_TOOL_NAME,
-                          mcp.BREADTH_SERIES_TOOL_NAME,
+                          mcp.SESSION_TOTAL_RETURN_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
                           mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, mcp.RETURN_DISTRIBUTION_TOOL_NAME,
                           mcp.CANDLE_PATTERN_TOOL_NAME, mcp.SECTOR_HEATMAP_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
@@ -971,6 +971,53 @@ class McpTest(unittest.TestCase):
         self.assertTrue(all(row["relative_ticks"] is None for row in tail["rows"]))
         self.assertEqual(replies["invalid"]["error"]["code"], -32602)
         self.assertEqual(replies["rewind"]["result"]["structuredContent"], first)
+
+    def test_total_return_mcp_preserves_vintage_and_continuous_index_across_pages(self):
+        fixtures = ROOT / "crates/core/tests/fixtures"
+        args = {
+            f"{key}_csv": (fixtures / f"synthetic-total-return-{kind}.csv").read_text(encoding="utf-8")
+            for key, kind in (("calendar", "sessions"), ("bars", "bars"), ("splits", "splits"), ("dividends", "dividends"))
+        }
+        args |= dict(instrument="DEMO:TOTAL", currency="USD", interval_seconds=60, limit=2,
+                     known_at="2025-06-09T14:02:00Z")
+
+        def query(request_id, **changes):
+            return rpc("tools/call", request_id, {
+                "name": mcp.SESSION_TOTAL_RETURN_TOOL_NAME, "arguments": args | changes,
+            })
+
+        original = "2025-06-03T14:01:30Z"
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", "init", INITIALIZE), rpc("notifications/initialized"),
+                       rpc("tools/list", "tools"), query("original", known_at=original),
+                       query("first"), query("second", offset=2), query("last", offset=4),
+                       query("wrong", dividends_csv=None), query("rewind", known_at=original)),
+            capture_output=True, check=True, timeout=15,
+        )
+        replies = {item["id"]: item for item in map(json.loads, process.stdout.splitlines())}
+        tool = next(item for item in replies["tools"]["result"]["tools"]
+                    if item["name"] == mcp.SESSION_TOTAL_RETURN_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+
+        def page(key):
+            result = replies[key]["result"]
+            self.assertEqual(json.loads(result["content"][0]["text"]), result["structuredContent"])
+            return result["structuredContent"]
+
+        self.assertEqual(page("original")["rows"][1]["percent"], "1000000")
+        first, second, last = page("first"), page("second"), page("last")
+        self.assertEqual((first["next_offset"], second["next_offset"], last["next_offset"]), (2, 4, None))
+        revised = first["rows"][1]
+        self.assertEqual((revised["split_numerator"], revised["cash_ticks"], revised["index_ticks"]),
+                         ("2", "3500000", "101500000"))
+        self.assertEqual(second["rows"][0]["index_ticks"], "113928571")
+        self.assertEqual(second["rows"][1]["status"], "missing-close")
+        self.assertEqual(last["rows"][1]["percent"], "5000000")
+        self.assertIsNone(last["rows"][1]["index_ticks"])
+        self.assertEqual(page("rewind"), page("original"))
+        self.assertEqual(replies["wrong"]["error"]["code"], -32602)
 
     def test_session_weekday_returns_pages_keep_the_whole_cutoff_and_close_evidence(self):
         fixtures = ROOT / "crates/core/tests/fixtures"

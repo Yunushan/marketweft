@@ -15,12 +15,12 @@ from . import (
 from . import (
     _MAX_CONCENTRATION_POSITIONS, _MAX_CSV, _MAX_EQUITY_TARGET_ROWS, _MAX_FINANCIAL_CSV, _MAX_FX_CURRENCIES, _MAX_MACRO_CSV, _MAX_MACRO_REPORTS,
     _MAX_MONTHLY_YEARS, _MAX_OPTION_CSV, _MAX_OPTION_DIVIDEND_CSV, _MAX_OPTION_ROWS, _MAX_PRICE_TICKS, _OPTION_STATUSES,
-    _CANDLE_CONTEXT, _MAX_CANDLE_PATTERN_HITS, _MAX_SESSION_CALENDAR_BYTES, _PORTFOLIO_START, _WIDE,
+    _CANDLE_CONTEXT, _MAX_CANDLE_PATTERN_HITS, _MAX_SESSION_CALENDAR_BYTES, _PORTFOLIO_START, _TOTAL_RETURN_STATUSES, _WIDE,
 )
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.30.0"
+SERVER_VERSION = "0.31.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -46,6 +46,7 @@ RECORDED_PRICE_PROFILE_TOOL_NAME = "recorded_price_profile"
 RECORDED_TRADE_MARKOUTS_TOOL_NAME = "recorded_trade_markouts"
 DIVIDEND_LEDGER_TOOL_NAME = "dividend_ledger"
 SESSION_RELATIVE_VOLUME_TOOL_NAME = "session_relative_volume"
+SESSION_TOTAL_RETURN_TOOL_NAME = "session_total_returns"
 SESSION_WEEKDAY_RETURNS_TOOL_NAME = "session_weekday_returns"
 PORTFOLIO_FX_TOOL_NAME = "portfolio_fx_as_of"
 EQUITY_CONCENTRATION_TOOL_NAME = "equity_concentration_as_of"
@@ -790,9 +791,9 @@ PORTFOLIO_ALLOCATION_TOOL = {
 _NOTIONAL_TARGET = {"type": "integer", "minimum": 1, "maximum": _MAX_PRICE_TICKS}
 _CAPTURE_SEQUENCE = {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}
 _NOTIONAL_BAR_COUNT = {"type": "integer", "minimum": 0, "maximum": 100_000}
-_NOTIONAL_INSTRUMENT = {"type": "string", "pattern": "^[A-Z0-9._/-]{1,32}:[A-Z0-9._/-]{1,32}$"}
+_CANONICAL_INSTRUMENT = {"type": "string", "pattern": "^[A-Z0-9._/-]{1,32}:[A-Z0-9._/-]{1,32}$"}
 NOTIONAL_BARS_INPUT = _object_schema({
-    "instrument": _NOTIONAL_INSTRUMENT,
+    "instrument": _CANONICAL_INSTRUMENT,
     "trades_csv": INPUT_SCHEMA["properties"]["history_csv"],
     "target_notional_ticks": _NOTIONAL_TARGET,
     "known_at": _UTC_SCHEMA,
@@ -800,7 +801,7 @@ NOTIONAL_BARS_INPUT = _object_schema({
     "limit": INPUT_SCHEMA["properties"]["limit"],
 }, optional=("known_at", "offset", "limit"))
 NOTIONAL_BARS_OUTPUT = _object_schema({
-    "instrument": _NOTIONAL_INSTRUMENT,
+    "instrument": _CANONICAL_INSTRUMENT,
     "target_notional_ticks": _NOTIONAL_TARGET,
     "known_at": {**_UTC_SCHEMA, "type": ["string", "null"]},
     "total_bars": _NOTIONAL_BAR_COUNT,
@@ -875,7 +876,7 @@ RECORDED_TRADE_PRINTS_INPUT = _object_schema({
     for name in ("instrument", "trades_csv", "known_at", "offset", "limit")
 }, optional=("known_at", "offset", "limit"))
 RECORDED_TRADE_PRINTS_OUTPUT = _object_schema({
-    "instrument": _NOTIONAL_INSTRUMENT,
+    "instrument": _CANONICAL_INSTRUMENT,
     "known_at": {**_UTC_SCHEMA, "type": ["string", "null"]},
     "total_prints": _NOTIONAL_BAR_COUNT,
     "offset": _NOTIONAL_BAR_COUNT,
@@ -964,13 +965,13 @@ _PROFILE_AREA_FIELDS = ("point_of_control_from", "point_of_control_to", "value_f
 _PROFILE_VOLUME_FIELDS = ("buy", "sell", "unknown")
 _PROFILE_AREA = _object_schema(dict.fromkeys(_PROFILE_AREA_FIELDS, _TICKS_SCHEMA), nullable=True)
 RECORDED_PRICE_PROFILE_INPUT = _object_schema({
-    "instrument": _NOTIONAL_INSTRUMENT,
+    "instrument": _CANONICAL_INSTRUMENT,
     "trades_csv": NOTIONAL_BARS_INPUT["properties"]["trades_csv"],
     **_TRADE_WINDOW, **_PROFILE_SETTINGS,
     "offset": _NOTIONAL_BAR_COUNT, "limit": INPUT_SCHEMA["properties"]["limit"],
 }, optional=("offset", "limit"))
 RECORDED_PRICE_PROFILE_OUTPUT = _object_schema({
-    "instrument": _NOTIONAL_INSTRUMENT, **_TRADE_WINDOW, **_PROFILE_SETTINGS,
+    "instrument": _CANONICAL_INSTRUMENT, **_TRADE_WINDOW, **_PROFILE_SETTINGS,
     "observed_brackets": _NOTIONAL_BAR_COUNT, "total_levels": _NOTIONAL_BAR_COUNT,
     "offset": _NOTIONAL_BAR_COUNT, "next_offset": {**_NOTIONAL_BAR_COUNT, "type": ["integer", "null"]},
     "volume": _PROFILE_AREA, "time_opportunities": _PROFILE_AREA,
@@ -1005,13 +1006,13 @@ _MARKOUT_QUOTE = {**_object_schema({
 }), "type": ["object", "null"]}
 _MARKOUT_INPUT_TEXT = ("instrument", "trades_csv", "depth_csv", "from_at", "through_at", "known_at")
 RECORDED_TRADE_MARKOUTS_INPUT = _object_schema({
-    "instrument": _NOTIONAL_INSTRUMENT,
+    "instrument": _CANONICAL_INSTRUMENT,
     **dict.fromkeys(("trades_csv", "depth_csv"), NOTIONAL_BARS_INPUT["properties"]["trades_csv"]),
     **_TRADE_WINDOW, **_MARKOUT_PARAMETERS,
     "offset": _NOTIONAL_BAR_COUNT, "limit": INPUT_SCHEMA["properties"]["limit"],
 }, optional=("offset", "limit"))
 RECORDED_TRADE_MARKOUTS_OUTPUT = _object_schema({
-    "instrument": _NOTIONAL_INSTRUMENT, **_TRADE_WINDOW, **_MARKOUT_PARAMETERS,
+    "instrument": _CANONICAL_INSTRUMENT, **_TRADE_WINDOW, **_MARKOUT_PARAMETERS,
     "total_rows": _NOTIONAL_BAR_COUNT, "offset": _NOTIONAL_BAR_COUNT,
     "next_offset": {**_NOTIONAL_BAR_COUNT, "type": ["integer", "null"]},
     "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
@@ -1040,7 +1041,7 @@ _DIVIDEND_EVENT_COUNT = {"type": "integer", "minimum": 0, "maximum": 50_000}
 _DIVIDEND_NULLABLE_SHARES = {**_DIVIDEND_SHARES, "type": ["integer", "null"]}
 DIVIDEND_LEDGER_INPUT = {
     **_object_schema({
-        "instrument": _NOTIONAL_INSTRUMENT,
+        "instrument": _CANONICAL_INSTRUMENT,
         "dividends_csv": _DIVIDEND_CSV,
         "positions_csv": _DIVIDEND_CSV,
         "shares": _DIVIDEND_SHARES,
@@ -1051,7 +1052,7 @@ DIVIDEND_LEDGER_INPUT = {
     "oneOf": [{"required": ["shares"]}, {"required": ["positions_csv"]}],
 }
 DIVIDEND_LEDGER_OUTPUT = _object_schema({
-    "instrument": _NOTIONAL_INSTRUMENT,
+    "instrument": _CANONICAL_INSTRUMENT,
     "known_at": {**_UTC_SCHEMA, "type": ["string", "null"]},
     "fixed_shares": _DIVIDEND_NULLABLE_SHARES,
     "total_events": _DIVIDEND_EVENT_COUNT,
@@ -1122,24 +1123,24 @@ SESSION_RELATIVE_VOLUME_TOOL = {
 }
 
 
-_WEEKDAY_COUNT = {"type": "integer", "minimum": 0, "maximum": 10_000}
+_SESSION_COUNT = {"type": "integer", "minimum": 0, "maximum": 10_000}
 _ISO_WEEKDAY = {"type": "integer", "minimum": 1, "maximum": 7}
 _WEEKDAY_DISTRIBUTION_FIELDS = ("minimum", "lower_quartile", "median", "upper_quartile", "maximum")
 _SESSION_CLOSE = _object_schema({"observed_at": _TIME_SCHEMA, "ticks": _TICKS_SCHEMA}, nullable=True)
 SESSION_WEEKDAY_RETURNS_INPUT = _object_schema({
     **{key: SESSION_RELATIVE_VOLUME_INPUT["properties"][key]
        for key in (*_SESSION_CALENDAR_FIELDS, "interval_seconds", "limit")},
-    "offset": _WEEKDAY_COUNT,
+    "offset": _SESSION_COUNT,
 }, optional=("offset", "limit"))
 SESSION_WEEKDAY_RETURNS_OUTPUT = _object_schema({
     "known_at": _UTC_SCHEMA,
     "interval_seconds": _SESSION_VOLUME_INTERVAL,
-    "total_rows": _WEEKDAY_COUNT,
-    "offset": _WEEKDAY_COUNT,
-    "next_offset": {**_WEEKDAY_COUNT, "type": ["integer", "null"]},
+    "total_rows": _SESSION_COUNT,
+    "offset": _SESSION_COUNT,
+    "next_offset": {**_SESSION_COUNT, "type": ["integer", "null"]},
     "weekdays": {"type": "array", "minItems": 7, "maxItems": 7, "items": _object_schema({
         "weekday": _ISO_WEEKDAY,
-        **dict.fromkeys(("observed", "unavailable", "pending", "positive", "negative", "unchanged"), _WEEKDAY_COUNT),
+        **dict.fromkeys(("observed", "unavailable", "pending", "positive", "negative", "unchanged"), _SESSION_COUNT),
         "distribution": _object_schema(dict.fromkeys(_WEEKDAY_DISTRIBUTION_FIELDS, _TICKS_SCHEMA), nullable=True),
     })},
     "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
@@ -1158,6 +1159,44 @@ SESSION_WEEKDAY_RETURNS_TOOL = {
     "annotations": TOOL["annotations"],
     "inputSchema": SESSION_WEEKDAY_RETURNS_INPUT,
     "outputSchema": SESSION_WEEKDAY_RETURNS_OUTPUT,
+}
+
+
+_TOTAL_RETURN_TEXT = (*_SESSION_CALENDAR_FIELDS, "instrument", "currency")
+_TOTAL_RETURN_REPORTS = ("splits_csv", "dividends_csv")
+_TOTAL_RETURN_EXACT = ("split_numerator", "split_denominator", "cash_ticks", "percent", "index_ticks")
+SESSION_TOTAL_RETURN_INPUT = _object_schema({
+    **SESSION_WEEKDAY_RETURNS_INPUT["properties"],
+    "instrument": _CANONICAL_INSTRUMENT,
+    "currency": _CURRENCY_SCHEMA,
+    **dict.fromkeys(_TOTAL_RETURN_REPORTS, {"type": "string", "maxLength": _MAX_SESSION_CALENDAR_BYTES}),
+}, optional=("offset", "limit", *_TOTAL_RETURN_REPORTS))
+SESSION_TOTAL_RETURN_OUTPUT = _object_schema({
+    "instrument": _CANONICAL_INSTRUMENT,
+    "currency": _CURRENCY_SCHEMA,
+    "known_at": _UTC_SCHEMA,
+    "interval_seconds": _SESSION_VOLUME_INTERVAL,
+    "total_rows": _SESSION_COUNT,
+    "offset": _SESSION_COUNT,
+    "next_offset": {**_SESSION_COUNT, "type": ["integer", "null"]},
+    "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
+        "trading_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "closed_at": _TIME_SCHEMA,
+        "prior": _SESSION_CLOSE,
+        "current": _SESSION_CLOSE,
+        **dict.fromkeys(("split_numerator", "split_denominator"), {"type": "string", "pattern": "^[1-9][0-9]{0,38}$"}),
+        **dict.fromkeys(("split_count", "dividend_count"), {"type": "integer", "minimum": 0, "maximum": 1000}),
+        **dict.fromkeys(("split_report_at", "dividend_report_at"), {"type": ["integer", "null"]}),
+        **dict.fromkeys(("cash_ticks", "percent", "index_ticks"), _OPTIONAL_TICKS_SCHEMA),
+        "status": {"type": "string", "enum": _TOTAL_RETURN_STATUSES},
+    })},
+})
+SESSION_TOTAL_RETURN_TOOL = {
+    "name": SESSION_TOTAL_RETURN_TOOL_NAME,
+    "description": "Read a page of gross session total returns from an observation cutoff and authorized source CSVs.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": SESSION_TOTAL_RETURN_INPUT,
+    "outputSchema": SESSION_TOTAL_RETURN_OUTPUT,
 }
 
 
@@ -1299,7 +1338,7 @@ class ResearchServer:
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
-                              SESSION_WEEKDAY_RETURNS_TOOL,
+                              SESSION_WEEKDAY_RETURNS_TOOL, SESSION_TOTAL_RETURN_TOOL,
                               BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL,
                               CANDLE_PATTERN_TOOL, SECTOR_HEATMAP_TOOL]}
         if method == "tools/call":
@@ -1341,6 +1380,8 @@ class ResearchServer:
                 return self._dividend_ledger(arguments)
             if name == SESSION_RELATIVE_VOLUME_TOOL_NAME:
                 return self._session_relative_volume(arguments)
+            if name == SESSION_TOTAL_RETURN_TOOL_NAME:
+                return self._session_total_returns(arguments)
             if name == SESSION_WEEKDAY_RETURNS_TOOL_NAME:
                 return self._session_weekday_returns(arguments)
             if name == RECORDED_PRICE_PROFILE_TOOL_NAME:
@@ -1679,6 +1720,35 @@ class ResearchServer:
             "next_offset": end if end < len(report.rows) else None,
             "rows": [_fixed_fields(row, "volume_ticks", "baseline_sum_ticks", "average_ticks", "relative_ticks")
                      for row in page],
+        })
+
+    def _session_total_returns(self, arguments) -> dict:
+        schema = SESSION_TOTAL_RETURN_INPUT
+        if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
+                or set(schema["required"]) - arguments.keys()):
+            raise RequestError(-32602, "Supply the documented session total-return arguments.")
+        fields = {name: arguments[name] for name in (*_TOTAL_RETURN_TEXT, *_TOTAL_RETURN_REPORTS) if name in arguments}
+        if any(not isinstance(value, str) for value in fields.values()):
+            raise RequestError(-32602, "Supply report CSVs, instrument, currency and UTC cutoff as text.")
+        interval = _integer(arguments, "interval_seconds", 0, 1, 86_400)
+        offset = _integer(arguments, "offset", 0, 0, 10_000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.session_total_returns(**fields, interval_seconds=interval)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        rows = []
+        for row in report.sessions[offset:offset + limit]:
+            payload = _fixed_fields(row, *_TOTAL_RETURN_EXACT)
+            payload["trading_date"] = row.trading_date.isoformat()
+            for name, close in (("prior", row.prior), ("current", row.current)):
+                payload[name] = None if close is None else {"observed_at": close.at, "ticks": str(close.ticks)}
+            rows.append(payload)
+        end = offset + len(rows)
+        return _structured({
+            "instrument": report.instrument, "currency": report.currency, "known_at": fields["known_at"],
+            "interval_seconds": interval, "total_rows": len(report.sessions), "offset": offset,
+            "next_offset": end if end < len(report.sessions) else None, "rows": rows,
         })
 
     def _session_weekday_returns(self, arguments) -> dict:
