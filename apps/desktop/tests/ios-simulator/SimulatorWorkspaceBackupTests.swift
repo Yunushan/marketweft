@@ -6,12 +6,20 @@ final class SimulatorWorkspaceBackupTests: XCTestCase {
     private let quote = "IOSCSV OHLCV. Open 27.00, high 30.00, low 26.00, close 29.00, volume 800"
 
     @MainActor
-    private func openBackupPanel(in app: XCUIApplication) -> XCUIElement {
-        let web = app.webViews.firstMatch
+    private func openBackupPanel(in web: XCUIElement) {
         let backup = web.buttons["Workspace backup"]
-        XCTAssertTrue(backup.waitForExistence(timeout: 30), app.debugDescription)
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"),
+            object: backup
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, web.debugDescription)
         backup.tap()
-        return web
+
+        let export = web.buttons["Export workspace"]
+        if !export.waitForExistence(timeout: 5), backup.isEnabled, backup.isHittable {
+            backup.tap()
+        }
+        XCTAssertTrue(export.waitForExistence(timeout: 15), "Workspace backup panel did not open. \(web.debugDescription)")
     }
 
     @MainActor
@@ -27,10 +35,9 @@ final class SimulatorWorkspaceBackupTests: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: identifier)
         app.launch()
         defer { app.terminate() }
-        let web = openBackupPanel(in: app)
-        let export = web.buttons["Export workspace"]
-        XCTAssertTrue(export.waitForExistence(timeout: 15), web.debugDescription)
-        export.tap()
+        let web = app.webViews.firstMatch
+        openBackupPanel(in: web)
+        web.buttons["Export workspace"].tap()
         XCTAssertTrue(web.staticTexts["Workspace backup prepared for download."].waitForExistence(timeout: 20), web.debugDescription)
 
         let format = ISO8601DateFormatter()
@@ -50,10 +57,9 @@ final class SimulatorWorkspaceBackupTests: XCTestCase {
         defer { app.terminate() }
         let web = app.webViews.firstMatch
         let readout = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", quote)).firstMatch
-        let backup = web.buttons["Workspace backup"]
-        XCTAssertTrue(backup.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(web.buttons["Workspace backup"].waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertFalse(readout.exists, app.debugDescription)
-        backup.tap()
+        openBackupPanel(in: web)
 
         chooseSimulatorFile(in: app, input: "Backup file", folders: ["MarketWeft Test Files"], filename: "preserved-workspace.marketweft.json")
         showVerifiedPreview(in: web)

@@ -4,6 +4,7 @@
 
 - Native Rust verifies the eight exact fitted prices and prediction widths, zero-width exact fits, a prediction width above twice the supported price bound and a 100,000-close window.
 - Wasm, TypeScript and offline Chromium reproduce the center width of 2.450931 and endpoint widths of 2.743107. Chromium verifies drawing geometry, both UTC anchors, source-bar rollup and workspace version 126 restoration.
+- The iOS export and restore checks wait for an enabled, tappable Workspace backup button and verify the panel opens before attempting any file operation.
 
 ## 0.369.0 · Session total returns over the local research service
 
