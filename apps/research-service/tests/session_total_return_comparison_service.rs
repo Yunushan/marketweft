@@ -1,0 +1,248 @@
+mod support;
+
+use axum::{body::Body, http::StatusCode};
+use futures_util::{SinkExt, StreamExt};
+use http_body_util::BodyExt;
+use hyper::{client::conn::http1, Request};
+use hyper_util::rt::TokioIo;
+use marketweft_research_service::proto::{
+    research_client::ResearchClient, SessionTotalReturnComparisonQuery,
+};
+use serde_json::{json, Value};
+use support::{ResearchProcess, Settings, FORMULA_TOKEN, IO_DEADLINE, SCREEN_TOKEN};
+use tokio::{net::TcpStream, time::timeout};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{client::IntoClientRequest, Error, Message},
+};
+use tonic::{transport::Endpoint, Code};
+
+const ROUTE: &str = "/v1/session-total-returns/compare";
+const ORIGINAL: &str = "2025-06-03T14:01:30Z";
+const PRIMARY_REVISION: &str = "2025-06-04T14:00:15Z";
+const BENCHMARK_REVISION: &str = "2025-06-04T14:01:00Z";
+const COMPLETE: &str = "2025-06-09T14:02:00Z";
+
+fn query(known_at: &str) -> Value {
+    json!({
+        "calendar_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-total-return-sessions.csv"),
+        "currency": "USD",
+        "interval_seconds": 60,
+        "known_at": known_at,
+        "series": {
+            "instrument": "DEMO:TOTAL",
+            "bars_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-total-return-bars.csv"),
+            "splits_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-total-return-splits.csv"),
+            "dividends_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-total-return-dividends.csv"),
+        },
+        "benchmark": {
+            "instrument": "DEMO:BENCHMARK",
+            "bars_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-total-return-benchmark-bars.csv"),
+            "dividends_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-total-return-benchmark-dividends.csv"),
+        },
+    })
+}
+
+async fn rest(
+    server: &ResearchProcess,
+    token: Option<&str>,
+    query: &Value,
+) -> (StatusCode, Vec<u8>) {
+    timeout(IO_DEADLINE, async {
+        let address = server.origin.strip_prefix("http://").unwrap();
+        let socket = TcpStream::connect(address).await.unwrap();
+        let (mut sender, connection) = http1::handshake(TokioIo::new(socket)).await.unwrap();
+        tokio::spawn(connection);
+        let mut request = Request::post(ROUTE)
+            .header("host", address)
+            .header("content-type", "application/json");
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        let response = sender
+            .send_request(request.body(Body::from(query.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, body.to_vec())
+    })
+    .await
+    .unwrap()
+}
+
+async fn authorized_rest(server: &ResearchProcess, query: &Value) -> (Value, Vec<u8>) {
+    let (status, body) = rest(server, Some(SCREEN_TOKEN), query).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    (serde_json::from_slice(&body).unwrap(), body)
+}
+
+fn grpc(query: &Value, token: Option<&str>) -> tonic::Request<SessionTotalReturnComparisonQuery> {
+    let mut request = tonic::Request::new(serde_json::from_value(query.clone()).unwrap());
+    if let Some(token) = token {
+        request
+            .metadata_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    }
+    request
+}
+
+fn stream_request(server: &ResearchProcess, token: &str) -> Request<()> {
+    let address = server.origin.replace("http://", "ws://");
+    let mut request = format!("{address}{ROUTE}/stream")
+        .into_client_request()
+        .unwrap();
+    request
+        .headers_mut()
+        .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    request
+}
+
+#[tokio::test]
+async fn rest_reconstructs_independent_observations_and_rejects_ambiguous_inputs() {
+    let server = ResearchProcess::start(Settings::default());
+    let request = query(ORIGINAL);
+    assert_eq!(
+        rest(&server, None, &request).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        rest(&server, Some(FORMULA_TOKEN), &request).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (empty, _) = authorized_rest(&server, &query("2025-06-02T14:01:59Z")).await;
+    assert_eq!(empty["total_rows"], 0);
+    assert_eq!(empty["rows"], json!([]));
+    let (early, _) = authorized_rest(&server, &query("2025-06-03T14:01:29Z")).await;
+    assert_eq!(early["total_rows"], 1);
+    let (original, original_bytes) = authorized_rest(&server, &request).await;
+    assert_eq!(original["series_instrument"], "DEMO:TOTAL");
+    assert_eq!(original["benchmark_instrument"], "DEMO:BENCHMARK");
+    assert_eq!(original["total_rows"], 2);
+    assert!(original["rows"][0]["active_percent"].is_null());
+    let row = &original["rows"][1];
+    assert_eq!(row["series"]["split_numerator"], "2");
+    assert_eq!(row["series"]["cash_ticks"], "3000000");
+    assert_eq!(row["series"]["index_ticks"], "101000000");
+    assert_eq!(row["benchmark"]["cash_ticks"], "500000");
+    assert_eq!(row["benchmark"]["index_ticks"], "100750000");
+    assert_eq!(row["active_percent"], "250000");
+
+    let (series, _) = authorized_rest(&server, &query(PRIMARY_REVISION)).await;
+    assert_eq!(series["rows"][1]["series"]["cash_ticks"], "3500000");
+    assert_eq!(series["rows"][1]["benchmark"], row["benchmark"]);
+    assert_eq!(series["rows"][1]["active_percent"], "750000");
+    let (benchmark, _) = authorized_rest(&server, &query(BENCHMARK_REVISION)).await;
+    assert_eq!(benchmark["rows"][1]["series"], series["rows"][1]["series"]);
+    assert_eq!(benchmark["rows"][1]["benchmark"]["cash_ticks"], "2500000");
+    assert_eq!(benchmark["rows"][1]["active_percent"], "-250000");
+    assert_eq!(authorized_rest(&server, &request).await.1, original_bytes);
+
+    let mut missing = request.clone();
+    missing.as_object_mut().unwrap().remove("benchmark");
+    let mut duplicate = request.clone();
+    duplicate["benchmark"]["instrument"] = json!("DEMO:TOTAL");
+    let mut unexpected = request.clone();
+    unexpected["benchmark"]["bars_path"] = json!("data.csv");
+    let mut null_action = request.clone();
+    null_action["series"]["splits_csv"] = Value::Null;
+    let mut invalid_limit = request.clone();
+    invalid_limit["limit"] = json!(1001);
+    let mut invalid_offset = request.clone();
+    invalid_offset["offset"] = json!(10001);
+    for (invalid, status) in [
+        (missing, StatusCode::BAD_REQUEST),
+        (duplicate, StatusCode::UNPROCESSABLE_ENTITY),
+        (unexpected, StatusCode::BAD_REQUEST),
+        (null_action, StatusCode::BAD_REQUEST),
+        (invalid_limit, StatusCode::BAD_REQUEST),
+        (invalid_offset, StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(rest(&server, Some(SCREEN_TOKEN), &invalid).await.0, status);
+    }
+}
+
+#[tokio::test]
+async fn websocket_and_grpc_resume_the_same_pages_as_rest() {
+    let server = ResearchProcess::start(Settings::default());
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut client = ResearchClient::new(channel);
+    let mut settings = query(COMPLETE);
+    settings["limit"] = json!(2);
+    assert_eq!(
+        client
+            .compare_session_total_returns(grpc(&settings, None))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::Unauthenticated
+    );
+    assert_eq!(
+        client
+            .compare_session_total_returns(grpc(&settings, Some(FORMULA_TOKEN)))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::PermissionDenied
+    );
+    assert!(matches!(
+        connect_async(stream_request(&server, FORMULA_TOKEN)).await,
+        Err(Error::Http(response)) if response.status() == StatusCode::FORBIDDEN
+    ));
+
+    let mut pages = Vec::new();
+    for offset in [0, 2, 4] {
+        settings["offset"] = json!(offset);
+        let (rest, _) = authorized_rest(&server, &settings).await;
+        let typed = client
+            .compare_session_total_returns(grpc(&settings, Some(SCREEN_TOKEN)))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(serde_json::to_value(typed).unwrap(), rest);
+        pages.push(rest);
+    }
+    assert_eq!(pages[0]["next_offset"], 2);
+    assert_eq!(pages[1]["next_offset"], 4);
+    assert!(pages[2]["next_offset"].is_null());
+    assert_eq!(pages[0]["rows"][1]["active_percent"], "-250000");
+    assert_eq!(pages[1]["rows"][0]["series"]["index_ticks"], "113928571");
+    assert!(pages[1]["rows"][0]["benchmark"]["index_ticks"].is_string());
+    assert_eq!(pages[1]["rows"][1]["series"]["status"], "missing-close");
+    assert!(pages[1]["rows"][1]["active_percent"].is_null());
+    assert_eq!(pages[2]["rows"][0]["benchmark"]["status"], "missing-close");
+    assert!(pages[2]["rows"][0]["active_percent"].is_null());
+    assert_eq!(pages[2]["rows"][1]["series"]["percent"], "5000000");
+    assert_eq!(pages[2]["rows"][1]["benchmark"]["status"], "missing-prior");
+    assert!(pages[2]["rows"][1]["active_percent"].is_null());
+
+    settings["offset"] = pages[0]["next_offset"].clone();
+    let (mut resumed, _) = connect_async(stream_request(&server, SCREEN_TOKEN))
+        .await
+        .unwrap();
+    resumed
+        .send(Message::Text(settings.to_string().into()))
+        .await
+        .unwrap();
+    for page in &pages[1..] {
+        let frame = timeout(IO_DEADLINE, resumed.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let response: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+        assert_eq!(response, json!({"type": "page", "page": page}));
+    }
+    let end = timeout(IO_DEADLINE, resumed.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(matches!(end, Message::Close(_)));
+}

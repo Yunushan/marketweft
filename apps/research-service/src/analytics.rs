@@ -23,9 +23,11 @@ use crate::{
         ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
         SectorClassification, SectorHeatmapGroup, SectorHeatmapListing, SectorHeatmapPage,
         SectorHeatmapQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
-        SessionRelativeVolumeRow, SessionTotalReturnRow, SessionTotalReturnsPage,
-        SessionTotalReturnsQuery, SessionWeekdayDistribution, SessionWeekdayReturnRow,
-        SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, SessionWeekdaySummary,
+        SessionRelativeVolumeRow, SessionTotalReturnComparisonPage,
+        SessionTotalReturnComparisonQuery, SessionTotalReturnComparisonRow, SessionTotalReturnRow,
+        SessionTotalReturnsPage, SessionTotalReturnsQuery, SessionWeekdayDistribution,
+        SessionWeekdayReturnRow, SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery,
+        SessionWeekdaySummary,
     },
     ApiError,
 };
@@ -39,10 +41,10 @@ use marketweft_core::{
     ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose, OptionAnalytics,
     OptionBook, OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery,
     PriceBook, PriceObservation, ProfileArea, ReportKind, ScenarioAllocation, ScenarioConfig,
-    ScreenComparisonLeg, ScreenCutoff, SessionReturnClose, SessionTotalReturnQuery,
-    StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction,
-    FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS, MAX_CANDLE_PATTERN_HITS,
-    MAX_MONTHLY_RETURN_YEARS,
+    ScreenComparisonLeg, ScreenCutoff, SessionReturnClose, SessionTotalReturn,
+    SessionTotalReturnQuery, SessionTotalReturnSeries, StampedDepthLevel, ThreeQuantiles,
+    TradeClassificationConfig, TradeTape, UniverseAction, FORMULA_VERSION, MAX_AMERICAN_STEPS,
+    MAX_BARS, MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -71,6 +73,7 @@ pub(crate) enum ResearchPage {
     DividendLedger(DividendLedgerPage),
     SessionRelativeVolume(SessionRelativeVolumePage),
     SessionTotalReturns(SessionTotalReturnsPage),
+    SessionTotalReturnComparison(SessionTotalReturnComparisonPage),
     SessionWeekdayReturns(SessionWeekdayReturnsPage),
     ListingDownsideRisk(ListingDownsideRiskPage),
     PortfolioAllocation(PortfolioAllocationResponse),
@@ -87,6 +90,27 @@ impl From<SessionReturnClose> for Close {
         Self {
             ticks: close.ticks.to_string(),
             observed_at: close.at,
+        }
+    }
+}
+
+impl From<&SessionTotalReturn> for SessionTotalReturnRow {
+    fn from(row: &SessionTotalReturn) -> Self {
+        Self {
+            trading_date: row.trading_date,
+            closed_at: row.closed_at,
+            prior: row.prior.map(Close::from),
+            current: row.current.map(Close::from),
+            split_numerator: row.split_numerator.to_string(),
+            split_denominator: row.split_denominator.to_string(),
+            split_count: u32::from(row.split_count),
+            dividend_count: u32::from(row.dividend_count),
+            split_report_at: row.split_report_at,
+            dividend_report_at: row.dividend_report_at,
+            cash_ticks: row.cash_ticks.map(|value| value.to_string()),
+            percent: row.percent.map(|value| value.to_string()),
+            index_ticks: row.index_ticks.map(|value| value.to_string()),
+            status: row.status.as_str().to_owned(),
         }
     }
 }
@@ -1301,26 +1325,8 @@ pub(crate) fn evaluate_session_total_returns(
     emit: &mut dyn FnMut(SessionTotalReturnsPage) -> bool,
 ) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, MAX_REPLAY_SESSIONS)?;
-    let known = parse_exact_utc(&query.known_at).ok_or_else(|| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "Use an exact UTC total-return observation cutoff.",
-        )
-    })?;
-    let identity_error = || {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "Use a canonical VENUE:SYMBOL total-return instrument.",
-        )
-    };
-    let (venue, symbol) = query
-        .instrument
-        .split_once(':')
-        .ok_or_else(identity_error)?;
-    let instrument = Instrument::new(venue, symbol).map_err(|_| identity_error())?;
-    if instrument.to_string() != query.instrument {
-        return Err(identity_error());
-    }
+    let known = total_return_cutoff(&query.known_at)?;
+    let instrument = total_return_instrument(&query.instrument)?;
     let sessions = parse_sessions(&query.calendar_csv).map_err(analytical_error)?;
     let bars = parse_csv(&query.bars_csv).map_err(analytical_error)?;
     let report = marketweft_core::session_total_returns(
@@ -1351,26 +1357,116 @@ pub(crate) fn evaluate_session_total_returns(
             next_offset,
             rows: report[range]
                 .iter()
-                .map(|row| SessionTotalReturnRow {
-                    trading_date: row.trading_date,
-                    closed_at: row.closed_at,
-                    prior: row.prior.map(Close::from),
-                    current: row.current.map(Close::from),
-                    split_numerator: row.split_numerator.to_string(),
-                    split_denominator: row.split_denominator.to_string(),
-                    split_count: u32::from(row.split_count),
-                    dividend_count: u32::from(row.dividend_count),
-                    split_report_at: row.split_report_at,
-                    dividend_report_at: row.dividend_report_at,
-                    cash_ticks: row.cash_ticks.map(|value| value.to_string()),
-                    percent: row.percent.map(|value| value.to_string()),
-                    index_ticks: row.index_ticks.map(|value| value.to_string()),
-                    status: row.status.as_str().to_owned(),
+                .map(SessionTotalReturnRow::from)
+                .collect(),
+        },
+    );
+    Ok(())
+}
+
+pub(crate) fn compare_session_total_returns(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_session_total_return_comparison(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SessionTotalReturnComparison(page))
+    })
+}
+
+pub(crate) fn evaluate_session_total_return_comparison(
+    query: SessionTotalReturnComparisonQuery,
+    emit: &mut dyn FnMut(SessionTotalReturnComparisonPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, MAX_REPLAY_SESSIONS)?;
+    let known = total_return_cutoff(&query.known_at)?;
+    let (Some(series), Some(benchmark)) = (query.series, query.benchmark) else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Provide both the series and benchmark total-return inputs.",
+        ));
+    };
+    let series_instrument = total_return_instrument(&series.instrument)?;
+    let benchmark_instrument = total_return_instrument(&benchmark.instrument)?;
+    let sessions = parse_sessions(&query.calendar_csv).map_err(analytical_error)?;
+    let series_bars = parse_csv(&series.bars_csv).map_err(analytical_error)?;
+    let benchmark_bars = parse_csv(&benchmark.bars_csv).map_err(analytical_error)?;
+    let report = marketweft_core::compare_session_total_returns(
+        &sessions,
+        query.interval_seconds,
+        known,
+        &query.currency,
+        SessionTotalReturnSeries {
+            instrument: &series_instrument,
+            bars: &series_bars,
+            splits_csv: series.splits_csv.as_deref().filter(|csv| !csv.is_empty()),
+            dividends_csv: series
+                .dividends_csv
+                .as_deref()
+                .filter(|csv| !csv.is_empty()),
+        },
+        SessionTotalReturnSeries {
+            instrument: &benchmark_instrument,
+            bars: &benchmark_bars,
+            splits_csv: benchmark
+                .splits_csv
+                .as_deref()
+                .filter(|csv| !csv.is_empty()),
+            dividends_csv: benchmark
+                .dividends_csv
+                .as_deref()
+                .filter(|csv| !csv.is_empty()),
+        },
+    )
+    .map_err(analytical_error)?;
+    pages(
+        offset,
+        limit,
+        report.len(),
+        emit,
+        |offset, range, next_offset| SessionTotalReturnComparisonPage {
+            series_instrument: series.instrument.clone(),
+            benchmark_instrument: benchmark.instrument.clone(),
+            currency: query.currency.clone(),
+            known_at: query.known_at.clone(),
+            interval_seconds: query.interval_seconds,
+            total_rows: report.len() as u32,
+            offset,
+            next_offset,
+            rows: report[range]
+                .iter()
+                .map(|row| SessionTotalReturnComparisonRow {
+                    series: Some(SessionTotalReturnRow::from(&row.series)),
+                    benchmark: Some(SessionTotalReturnRow::from(&row.benchmark)),
+                    active_percent: row.active_percent.map(|value| value.to_string()),
                 })
                 .collect(),
         },
     );
     Ok(())
+}
+
+fn total_return_cutoff(value: &str) -> Result<i64, ApiError> {
+    parse_exact_utc(value).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use an exact UTC total-return observation cutoff.",
+        )
+    })
+}
+
+fn total_return_instrument(value: &str) -> Result<Instrument, ApiError> {
+    let identity_error = || {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use a canonical VENUE:SYMBOL total-return instrument.",
+        )
+    };
+    let (venue, symbol) = value.split_once(':').ok_or_else(identity_error)?;
+    let instrument = Instrument::new(venue, symbol).map_err(|_| identity_error())?;
+    if instrument.to_string() != value {
+        return Err(identity_error());
+    }
+    Ok(instrument)
 }
 
 pub(crate) fn session_weekday_returns(

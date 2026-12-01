@@ -573,6 +573,14 @@ fn route_authority(
             "/v1/session-total-returns/stream",
             get(websocket::session_total_returns),
         )
+        .route(
+            "/v1/session-total-returns/compare",
+            post(compare_session_total_returns),
+        )
+        .route(
+            "/v1/session-total-returns/compare/stream",
+            get(websocket::compare_session_total_returns),
+        )
         .route("/v1/session-weekday-returns", post(session_weekday_returns))
         .route(
             "/v1/session-weekday-returns/stream",
@@ -933,6 +941,19 @@ async fn session_weekday_returns(
         request,
         Scope::Screen,
         analytics::session_weekday_returns,
+    )
+    .await
+}
+
+async fn compare_session_total_returns(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Screen,
+        analytics::compare_session_total_returns,
     )
     .await
 }

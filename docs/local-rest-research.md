@@ -178,6 +178,14 @@ Connect to `/v1/session-total-returns/stream` and send the same JSON request for
 
 Each page echoes the instrument, currency, cutoff and interval and gives the total completed row count. Rows expose the local trading date as midnight Unix seconds, the closing second, raw prices, split ratio and action counts, latest action observations, gross cash per prior share, return and linked index. Exact prices, factors, cash, percentages and index values are decimal strings. A missing value is null. Calculations link from the first positive close across page boundaries and report gaps in the index. [Replay method and fixtures](historical-replay.md#point-in-time-session-total-returns)
 
+## Benchmark-relative session total returns
+
+Send `POST /v1/session-total-returns/compare` with a screen-scoped bearer credential. Supply one authorized `calendar_csv`, uppercase quote `currency`, `interval_seconds`, and exact UTC `known_at`. Both `series` and `benchmark` require a distinct canonical `instrument` and its raw `bars_csv`. Each leg accepts its own optional `splits_csv` and `dividends_csv`. Allow up to 1 MiB per calendar or action CSV and 8 MiB per bars CSV within the shared 16 MiB encoded message limit.
+
+Connect to `/v1/session-total-returns/compare/stream` and send the same JSON request to receive successive pages. The typed unary RPC is `marketweft.research.v1.Research/CompareSessionTotalReturns` and accepts `SessionTotalReturnComparisonQuery`. Optional `offset` and `limit` select the start and page size. The default page holds 200 rows, the maximum page size is 1,000, and the maximum offset is 10,000. Retain both source histories and the original cutoff when resuming with `next_offset`.
+
+The report echoes both instruments, the currency, interval and cutoff on every page. Each completed session includes a `series` and `benchmark` evidence row in the same format as the single-instrument report. Each linked index starts from its own first positive close and preserves its state across pages. A row's `active_percent` is the exact difference between the two total returns rounded once to millionths of a percentage point and encoded as a signed decimal string. It is null when either return is unavailable. The synthetic fixture yields `"250000"`, `"750000"`, and `"-250000"` at the original cutoff and the two independent dividend revisions. [Replay and fixtures](historical-replay.md#benchmark-relative-session-total-returns) · [Read-only MCP](local-mcp-research.md#benchmark-relative-session-total-returns)
+
 ## Session returns by weekday
 
 Send `POST /v1/session-weekday-returns` with a screen-scoped bearer credential. Supply `calendar_csv`, `bars_csv`, `interval_seconds` and `known_at` as an exact UTC timestamp. The authorized calendar and raw OHLCV inputs are limited to 1 MiB and 8 MiB respectively. The default page holds 200 completed sessions and the maximum is 1,000.

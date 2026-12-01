@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.373.0 · Benchmark-relative total returns over the research service
+
+- The loopback service tests replay the early close, two independent dividend revisions, and a byte-identical rewind over REST. They verify screen scope and reject missing inputs, duplicate instruments, unexpected fields, null action sources and out-of-range pagination.
+- Tests compare typed gRPC responses with REST and resume WebSocket streaming at the returned offset. Both linked indexes retain their history across pages, and a missing close or prior on either leg leaves the active percentage unavailable.
+
 ## 0.372.0 · Headless benchmark total returns
 
 - Native wire tests verify both evidence rows, the exact negative active return and rejection of oversized, truncated, non-UTF-8 and ambiguous requests.

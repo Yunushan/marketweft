@@ -259,6 +259,21 @@ pub(crate) async fn session_weekday_returns(
     .await
 }
 
+pub(crate) async fn compare_session_total_returns(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::compare_session_total_returns,
+    )
+    .await
+}
+
 pub(crate) async fn listing_downside_risk(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,
