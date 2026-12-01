@@ -39,6 +39,7 @@ const regressionStyles = {
   'theil-sen-regression': { name: 'Theil–Sen Regression', width: 'Median absolute residual', center: '#85d4ac', band: '#5ba285' },
   'quadratic-regression-channel': { name: 'Quadratic Regression Channel', width: 'Maximum residual', center: '#d0a6e5', band: '#a681b8' },
   'regression-mean-error-band': { name: 'Regression Mean Error Band', width: 'Maximum standard error', center: '#e4bca0', band: '#af856e' },
+  'regression-prediction-error-band': { name: 'Regression Prediction Error Band', width: 'Maximum standard error', center: '#b2c873', band: '#879953' },
 } satisfies Record<RegressionDrawingKind, { name: string; width: string; center: string; band: string }>
 
 type View = { end: number; count: number }

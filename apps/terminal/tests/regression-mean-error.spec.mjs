@@ -2,12 +2,12 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from './fixtures.mjs'
 import { downloadWorkspace, openImport, selectBackup, submitImport } from './catalog-fixtures.mjs'
 
-const title = 'Regression Mean Error Band'
 const at = time => '2025-06-05T' + time + 'Z'
 
-test('mean error band uses exact anchors and narrows at the center through offline cutoff and rollup', async ({ page, context }) => {
+async function verifyErrorBand({ page, context }, { title, kind, colors, minimum, maximum, version }) {
+  const label = title.toLowerCase()
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8')
-  await page.addInitScript(() => {
+  await page.addInitScript(colors => {
     const proto = CanvasRenderingContext2D.prototype
     const { scale, beginPath, moveTo, lineTo, stroke } = proto
     const paths = new WeakMap()
@@ -28,11 +28,11 @@ test('mean error band uses exact anchors and narrows at the center through offli
       }
     }
     proto.stroke = function (...args) {
-      if (primary(this) && ['#e4bca0', '#af856e'].includes(this.strokeStyle))
+      if (primary(this) && colors.includes(this.strokeStyle))
         window.meanErrorPaths.push(paths.get(this))
       return stroke.apply(this, args)
     }
-  })
+  }, colors)
   await page.goto('/')
   await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
@@ -43,15 +43,15 @@ test('mean error band uses exact anchors and narrows at the center through offli
   const before = await downloadWorkspace(page)
   const form = pane.getByRole('form', { name: title, exact: true })
   const anchor = label => form.getByRole('group', { name: label, exact: true }).getByLabel('Time (UTC)', { exact: true })
-  const save = form.getByRole('button', { name: 'Save regression mean error band', exact: true })
-  await pane.getByRole('button', { name: 'New regression mean error band', exact: true }).click()
+  const save = form.getByRole('button', { name: 'Save ' + label, exact: true })
+  await pane.getByRole('button', { name: 'New ' + label, exact: true }).click()
   await anchor('Start').fill(at('14:00:00'))
   await anchor('End').fill(at('14:03:00'))
   await save.click()
   await expect(form.getByRole('alert')).toHaveText('Choose two exact UTC times from observed source bars.')
   await anchor('End').fill(at('14:01:00'))
   await save.click()
-  await expect(form.getByRole('alert')).toHaveText('Regression Mean Error Band needs at least three observed closes.')
+  await expect(form.getByRole('alert')).toHaveText(title + ' needs at least three observed closes.')
   await anchor('End').fill(at('14:02:00'))
   await save.click()
   await expect(form).toBeHidden()
@@ -61,11 +61,11 @@ test('mean error band uses exact anchors and narrows at the center through offli
   ])
   await expect.poll(() => page.evaluate(() => window.meanErrorPaths?.map(path => path.length))).toEqual([3])
 
-  await pane.getByRole('button', { name: /Edit Regression Mean Error Band/ }).click()
+  await pane.getByRole('button', { name: 'Edit ' + title }).click()
   await anchor('End').fill(at('14:08:00'))
   await save.click()
-  const late = ['Fitted start -4.583333', 'Fitted end 2.333333', 'Minimum standard error 0.833999',
-    'Maximum standard error 1.487659', 'Observations 8']
+  const late = ['Fitted start -4.583333', 'Fitted end 2.333333', 'Minimum standard error ' + minimum,
+    'Maximum standard error ' + maximum, 'Observations 8']
   await expect(legend.locator(':scope > span')).toHaveText(late)
   await expect.poll(() => page.evaluate(() => window.meanErrorPaths?.map(path => path.length))).toEqual([8, 8, 8])
   const [center, lower, upper] = await page.evaluate(() => window.meanErrorPaths)
@@ -96,10 +96,10 @@ test('mean error band uses exact anchors and narrows at the center through offli
   await expect(legend.locator(':scope > span')).toHaveText(late)
 
   const saved = await downloadWorkspace(page)
-  expect(saved.version).toBe(123)
+  expect(saved.version).toBe(version)
   expect(saved.manifest.series).toEqual(before.manifest.series)
   expect(saved.manifest.preferences.annotations['LOCAL:MEANERROR'][0]).toMatchObject({
-    kind: 'regression-mean-error-band', lower: Date.parse(at('14:00:00')) / 1000, upper: Date.parse(at('14:08:00')) / 1000,
+    kind, lower: Date.parse(at('14:00:00')) / 1000, upper: Date.parse(at('14:08:00')) / 1000,
   })
   for (const backup of [before, saved]) {
     await page.getByRole('button', { name: 'Workspace backup', exact: true }).click()
@@ -111,4 +111,18 @@ test('mean error band uses exact anchors and narrows at the center through offli
   }
   await page.reload()
   await expect(legend.locator(':scope > span')).toHaveText(late)
+}
+
+test('mean error band uses exact anchors and narrows at the center through offline cutoff and rollup', async ({ page, context }) => {
+  await verifyErrorBand({ page, context }, {
+    title: 'Regression Mean Error Band', kind: 'regression-mean-error-band', colors: ['#e4bca0', '#af856e'],
+    minimum: '0.833999', maximum: '1.487659', version: 123,
+  })
+})
+
+test('prediction error band reproduces exact widths through offline cutoff, rollup and restore', async ({ page, context }) => {
+  await verifyErrorBand({ page, context }, {
+    title: 'Regression Prediction Error Band', kind: 'regression-prediction-error-band', colors: ['#b2c873', '#879953'],
+    minimum: '2.450931', maximum: '2.743107', version: 126,
+  })
 })

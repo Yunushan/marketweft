@@ -470,8 +470,9 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
         const curve = core.quadraticRegressionChannel(annotation.lower, annotation.upper, sourceBars)
         fit = curve
         fittedTicks = curve?.fittedTicks
-      } else if (kind === 'regression-mean-error-band') {
-        const band = core.regressionMeanErrorBand(annotation.lower, annotation.upper, sourceBars)
+      } else if (kind === 'regression-mean-error-band' || kind === 'regression-prediction-error-band') {
+        const measure = kind === 'regression-mean-error-band' ? core.regressionMeanErrorBand : core.regressionPredictionErrorBand
+        const band = measure(annotation.lower, annotation.upper, sourceBars)
         fit = band
         fittedTicks = band?.fittedTicks
         errors = band?.standardErrorTicks
@@ -807,6 +808,8 @@ export function TimeframeChart({ core, activeSma, activeEma, studySettings, asse
             core.quadraticRegressionChannel(after.lower, after.upper, sourceBars)
           if (after?.kind === 'regression-mean-error-band')
             core.regressionMeanErrorBand(after.lower, after.upper, sourceBars)
+          if (after?.kind === 'regression-prediction-error-band')
+            core.regressionPredictionErrorBand(after.lower, after.upper, sourceBars)
           await drawingTools.saveAnnotation(before, after)
         } }}
         sma={sma} ema={ema} periods={periods} studies={studies}

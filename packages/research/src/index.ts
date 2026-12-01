@@ -16,6 +16,7 @@ export type {
   Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
   SessionTotalReturn, SessionTotalReturnSources,
+  RegressionPredictionErrorBand,
   AnnualReturnPoint, MonthlySeasonality, SeasonalReturnBox, DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, QuadraticRegressionChannel, RegressionChannel, RegressionMeanErrorBand, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint, SessionReturnClose, SessionReturnPoint, SessionWeekday, SessionWeekdayReturns,
   TimeUnderwaterPoint,
 } from './core.js'
@@ -114,6 +115,7 @@ export interface MarketResearch {
   raffRegressionChannel: MarketCore['raffRegressionChannel']
   theilSenRegression: MarketCore['theilSenRegression']
   regressionMeanErrorBand: MarketCore['regressionMeanErrorBand']
+  regressionPredictionErrorBand: MarketCore['regressionPredictionErrorBand']
   quadraticRegressionChannel: MarketCore['quadraticRegressionChannel']
   parabolicSar: MarketCore['parabolicSar']
   ichimokuLaggingSpan: MarketCore['ichimokuLaggingSpan']
@@ -222,6 +224,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     raffRegressionChannel: core.raffRegressionChannel,
     theilSenRegression: core.theilSenRegression,
     regressionMeanErrorBand: core.regressionMeanErrorBand,
+    regressionPredictionErrorBand: core.regressionPredictionErrorBand,
     quadraticRegressionChannel: core.quadraticRegressionChannel,
     parabolicSar: core.parabolicSar,
     ichimokuLaggingSpan: core.ichimokuLaggingSpan,

@@ -250,6 +250,17 @@ test('forecast oscillator preserves exact one-step percent errors and signed rep
   assert.throws(() => core.rollingForecastOscillator(1, bars));
 });
 
+test('prediction error includes the residual variance on both sides of the fitted line', async () => {
+  const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8');
+  const bars = core.parseCsv(source);
+  const run = (end, visible = bars) => core.regressionPredictionErrorBand(bars[0].time, bars[end].time, visible);
+  assert.equal(run(7, bars.slice(0, 7)), null);
+  assert.deepEqual(run(2).standardErrorTicks, [0n, 0n, 0n]);
+  const band = run(7);
+  assert.deepEqual(band.fittedTicks, core.regressionMeanErrorBand(bars[0].time, bars[7].time, bars).fittedTicks);
+  assert.deepEqual(band.standardErrorTicks, [2743107n, 2601125n, 2501998n, 2450931n, 2450931n, 2501998n, 2601125n, 2743107n]);
+});
+
 test('Mann–Kendall trend preserves tied variance, signed scores and exact observed prefixes', async () => {
   const source = await readFile(new URL('../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8');
   const bars = core.parseCsv(source);

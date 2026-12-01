@@ -270,9 +270,9 @@ fn rounded_regression_error(numerator: WideUnsigned, divisor: u128) -> i64 {
         return 0;
     }
     // Sample residual variance is at most 3 * MAX_TICKS² for n >= 3.
-    // The fitted-mean leverage cannot exceed one.
+    // Prediction variance multiplies it by at most two because leverage is at most one.
     let scaled = numerator.times(4);
-    largest_within(2 * MAX_TICKS as u64, |ticks| {
+    largest_within(3 * MAX_TICKS as u64, |ticks| {
         let threshold = u128::from(2 * ticks - 1);
         WideUnsigned::product(threshold * threshold, divisor) <= scaled
     }) as i64
@@ -499,6 +499,12 @@ pub struct RegressionMeanErrorBand {
     pub points: Vec<(i64, i64)>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RegressionPredictionErrorBand {
+    /// Fitted close and one prediction standard error at each observed index.
+    pub points: Vec<(i64, i64)>,
+}
+
 /// Fit an intercept and slope to exact observed closes. The band's half-width
 /// is one fitted-mean standard error, with each output rounded to price ticks.
 pub fn regression_mean_error_band(
@@ -506,11 +512,37 @@ pub fn regression_mean_error_band(
     end_at: i64,
     bars: &[Bar],
 ) -> Result<Option<RegressionMeanErrorBand>, String> {
+    Ok(regression_error_band(start_at, end_at, bars, false)?
+        .map(|points| RegressionMeanErrorBand { points }))
+}
+
+/// Include residual variation in the uncertainty of a single close. Each
+/// half-width is one prediction standard error, rounded once to price ticks.
+pub fn regression_prediction_error_band(
+    start_at: i64,
+    end_at: i64,
+    bars: &[Bar],
+) -> Result<Option<RegressionPredictionErrorBand>, String> {
+    Ok(regression_error_band(start_at, end_at, bars, true)?
+        .map(|points| RegressionPredictionErrorBand { points }))
+}
+
+fn regression_error_band(
+    start_at: i64,
+    end_at: i64,
+    bars: &[Bar],
+    include_residual_variance: bool,
+) -> Result<Option<Vec<(i64, i64)>>, String> {
     let Some(bars) = regression_window(start_at, end_at, bars)? else {
         return Ok(None);
     };
     if bars.len() < 3 {
-        return Err("Regression Mean Error Band needs at least three observed closes.".into());
+        let drawing = if include_residual_variance {
+            "Regression Prediction Error Band"
+        } else {
+            "Regression Mean Error Band"
+        };
+        return Err(format!("{drawing} needs at least three observed closes."));
     }
     let count = bars.len() as i128;
     let mut fit = CloseRegressionWindow {
@@ -532,16 +564,21 @@ pub fn regression_mean_error_band(
     let n = count as u128;
     let span_squared = n * n - 1;
     let divisor = n * n * (n - 2) * span_squared * span_squared;
+    let base = if include_residual_variance {
+        (n + 1) * span_squared
+    } else {
+        span_squared
+    };
     let points = (0..count)
         .map(|index| {
             let z = 2 * index - (count - 1);
-            // Multiply sample residual variance by 1/n + z²/sum(z²).
-            let leverage_numerator = span_squared + 3 * (z * z) as u128;
+            // The prediction also includes a full unit of residual variance.
+            let leverage_numerator = base + 3 * (z * z) as u128;
             let width = rounded_regression_error(residual.times(leverage_numerator), divisor);
             (fit.price_at(index), width)
         })
         .collect();
-    Ok(Some(RegressionMeanErrorBand { points }))
+    Ok(Some(points))
 }
 
 fn doubled_median(values: &mut [i128]) -> i128 {

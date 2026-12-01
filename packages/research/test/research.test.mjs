@@ -342,6 +342,18 @@ test('the public forecast oscillator preserves signed percentages and exact pref
   assert.equal(engine.rollingForecastOscillator(4, bars).at(-1), 60000000n)
 })
 
+test('the SDK prediction error band preserves the original fitted prices and exact prediction widths', async () => {
+  const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const bars = engine.parseBars(source)
+  const run = (end, visible = bars) => engine.regressionPredictionErrorBand(bars[0].time, bars[end].time, visible)
+  assert.equal(run(7, bars.slice(0, 7)), null)
+  assert.deepEqual(run(5, bars.slice(0, 6)), run(5))
+  const band = run(7)
+  assert.deepEqual([band.startTicks, band.endTicks, band.minStandardErrorTicks, band.maxStandardErrorTicks],
+    [-4583333n, 2333333n, 2450931n, 2743107n])
+})
+
 test('Mann–Kendall trend preserves tied variance, signed scores and exact observed prefixes', async () => {
   const source = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-regression-diagnostics.csv', import.meta.url), 'utf8')
   const engine = await createResearchEngine(wasm)

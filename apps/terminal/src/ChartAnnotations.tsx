@@ -118,6 +118,7 @@ function describeAnnotation(entry: ChartAnnotation): string {
     case 'theil-sen-regression':
     case 'quadratic-regression-channel':
     case 'regression-mean-error-band':
+    case 'regression-prediction-error-band':
     case 'cyclic-lines':
     case 'fibonacci-time-zones': {
       const coordinate = rangeCoordinate(entry.kind)

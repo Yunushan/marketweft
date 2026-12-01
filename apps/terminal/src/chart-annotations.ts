@@ -41,6 +41,7 @@ export type ChartAnnotation = { id: string } & (
   { kind: 'theil-sen-regression'; lower: number; upper: number } |
   { kind: 'quadratic-regression-channel'; lower: number; upper: number } |
   { kind: 'regression-mean-error-band'; lower: number; upper: number } |
+  { kind: 'regression-prediction-error-band'; lower: number; upper: number } |
   { kind: 'fibonacci-time-zones'; lower: number; upper: number } |
   { kind: 'cyclic-lines'; lower: number; upper: number }
 )
@@ -89,6 +90,7 @@ export const ANNOTATION_NAMES = {
   'theil-sen-regression': 'Theil–Sen Regression',
   'quadratic-regression-channel': 'Quadratic Regression Channel',
   'regression-mean-error-band': 'Regression Mean Error Band',
+  'regression-prediction-error-band': 'Regression Prediction Error Band',
 } as const
 
 export function sameEndpoint(first: DrawingEndpoint, second: DrawingEndpoint): boolean {
@@ -110,6 +112,7 @@ export function sameAnnotation(first: ChartAnnotation, second: ChartAnnotation):
     case 'theil-sen-regression':
     case 'quadratic-regression-channel':
     case 'regression-mean-error-band':
+    case 'regression-prediction-error-band':
     case 'fibonacci-time-zones':
     case 'cyclic-lines':
       return second.kind === first.kind && first.lower === second.lower && first.upper === second.upper
@@ -210,11 +213,12 @@ export function validateAnnotationGeometry(annotation: TwoPointAnnotation): void
 type RangeKind = Extract<ChartAnnotation, { lower: number }>['kind']
 
 export type RegressionDrawingKind = 'regression-channel' | 'raff-regression-channel' |
-  'theil-sen-regression' | 'quadratic-regression-channel' | 'regression-mean-error-band'
+  'theil-sen-regression' | 'quadratic-regression-channel' | 'regression-mean-error-band' | 'regression-prediction-error-band'
 
 export function isRegressionDrawing(kind: AnnotationKind): kind is RegressionDrawingKind {
   return kind === 'regression-channel' || kind === 'raff-regression-channel' ||
-    kind === 'theil-sen-regression' || kind === 'quadratic-regression-channel' || kind === 'regression-mean-error-band'
+    kind === 'theil-sen-regression' || kind === 'quadratic-regression-channel' || kind === 'regression-mean-error-band' ||
+    kind === 'regression-prediction-error-band'
 }
 
 export function isRegressionAnnotation(annotation: ChartAnnotation):

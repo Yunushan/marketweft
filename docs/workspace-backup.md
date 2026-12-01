@@ -10,6 +10,8 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 
 ## Format versions
 
+Regression Prediction Error Band uses version 126. Each `regression-prediction-error-band` entry stores its two observed UTC anchor seconds in `lower` and `upper`. The source closes reproduce the fit and the prediction half-widths.
+
 Forecast Oscillator uses version 125. Each pane stores its own `forecast_oscillator` setting with `enabled` and `period`.
 
 Mann–Kendall Trend Z-score uses version 124. Each pane stores its own `mann_kendall_trend` setting with `enabled` and `period`.
