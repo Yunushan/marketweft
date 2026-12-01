@@ -5781,8 +5781,8 @@ fn decode_total_return_series(mut input: &[u8]) -> Result<TotalReturnInput<'_>, 
         .ok_or("Missing total-return series lengths.")?;
     input = rest;
     let mut fields = [""; 3];
-    for (field, length) in fields.iter_mut().zip(lengths.chunks_exact(4)) {
-        let length = u32::from_le_bytes(length.try_into().unwrap()) as usize;
+    for (field, length) in fields.iter_mut().zip(lengths.as_chunks::<4>().0) {
+        let length = u32::from_le_bytes(*length) as usize;
         let (value, rest) = input
             .split_at_checked(length)
             .ok_or("Invalid total-return series length.")?;
