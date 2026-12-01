@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.369.0 · Session total returns over the local research service
+
+- REST, WebSocket and gRPC use the same Rust calculation and return exact decimal strings, available close and revision evidence, and a shared status.
+- The optimized Linux binary reproduces the original and revised vintages and preserves gaps across REST and resumed WebSocket pages. gRPC matches the same page. Tests also verify screen access, currency mismatch, price-only replay and malformed requests.
+
 ## 0.368.0 · Headless session total-return research
 
 - The native process protocol reproduces the original and revised reports, supports omitted action files and rejects invalid lengths, encoding, identities and cutoffs.

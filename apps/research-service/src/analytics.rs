@@ -23,7 +23,8 @@ use crate::{
         ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
         SectorClassification, SectorHeatmapGroup, SectorHeatmapListing, SectorHeatmapPage,
         SectorHeatmapQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
-        SessionRelativeVolumeRow, SessionWeekdayDistribution, SessionWeekdayReturnRow,
+        SessionRelativeVolumeRow, SessionTotalReturnRow, SessionTotalReturnsPage,
+        SessionTotalReturnsQuery, SessionWeekdayDistribution, SessionWeekdayReturnRow,
         SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, SessionWeekdaySummary,
     },
     ApiError,
@@ -38,16 +39,17 @@ use marketweft_core::{
     ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose, OptionAnalytics,
     OptionBook, OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery,
     PriceBook, PriceObservation, ProfileArea, ReportKind, ScenarioAllocation, ScenarioConfig,
-    ScreenComparisonLeg, ScreenCutoff, SessionReturnClose, StampedDepthLevel, ThreeQuantiles,
-    TradeClassificationConfig, TradeTape, UniverseAction, FORMULA_VERSION, MAX_AMERICAN_STEPS,
-    MAX_BARS, MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
+    ScreenComparisonLeg, ScreenCutoff, SessionReturnClose, SessionTotalReturnQuery,
+    StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction,
+    FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS, MAX_CANDLE_PATTERN_HITS,
+    MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::ops::Range;
 
 const MAX_RESULTS: u64 = 1000;
-const MAX_WEEKDAY_SESSIONS: u64 = 10_000;
+const MAX_REPLAY_SESSIONS: u64 = 10_000;
 const MAX_FX_CURRENCIES: usize = 26_usize.pow(3);
 
 #[derive(Serialize)]
@@ -68,6 +70,7 @@ pub(crate) enum ResearchPage {
     RecordedTradeMarkouts(RecordedTradeMarkoutsPage),
     DividendLedger(DividendLedgerPage),
     SessionRelativeVolume(SessionRelativeVolumePage),
+    SessionTotalReturns(SessionTotalReturnsPage),
     SessionWeekdayReturns(SessionWeekdayReturnsPage),
     ListingDownsideRisk(ListingDownsideRiskPage),
     PortfolioAllocation(PortfolioAllocationResponse),
@@ -77,6 +80,15 @@ pub(crate) enum ResearchPage {
     EquityTargetDrift(EquityTargetDriftPage),
     Options(OptionPage),
     AmericanOption(AmericanOptionResponse),
+}
+
+impl From<SessionReturnClose> for Close {
+    fn from(close: SessionReturnClose) -> Self {
+        Self {
+            ticks: close.ticks.to_string(),
+            observed_at: close.at,
+        }
+    }
 }
 
 impl From<MonthlyClose> for MonthlyReturnsClose {
@@ -1275,6 +1287,92 @@ pub(crate) fn evaluate_session_volume(
     Ok(())
 }
 
+pub(crate) fn session_total_returns(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_session_total_returns(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SessionTotalReturns(page))
+    })
+}
+
+pub(crate) fn evaluate_session_total_returns(
+    query: SessionTotalReturnsQuery,
+    emit: &mut dyn FnMut(SessionTotalReturnsPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, MAX_REPLAY_SESSIONS)?;
+    let known = parse_exact_utc(&query.known_at).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use an exact UTC total-return observation cutoff.",
+        )
+    })?;
+    let identity_error = || {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use a canonical VENUE:SYMBOL total-return instrument.",
+        )
+    };
+    let (venue, symbol) = query
+        .instrument
+        .split_once(':')
+        .ok_or_else(identity_error)?;
+    let instrument = Instrument::new(venue, symbol).map_err(|_| identity_error())?;
+    if instrument.to_string() != query.instrument {
+        return Err(identity_error());
+    }
+    let sessions = parse_sessions(&query.calendar_csv).map_err(analytical_error)?;
+    let bars = parse_csv(&query.bars_csv).map_err(analytical_error)?;
+    let report = marketweft_core::session_total_returns(
+        &sessions,
+        &bars,
+        SessionTotalReturnQuery {
+            instrument: &instrument,
+            currency: &query.currency,
+            interval_seconds: query.interval_seconds,
+            known_through: known,
+            splits_csv: query.splits_csv.as_deref().filter(|csv| !csv.is_empty()),
+            dividends_csv: query.dividends_csv.as_deref().filter(|csv| !csv.is_empty()),
+        },
+    )
+    .map_err(analytical_error)?;
+    pages(
+        offset,
+        limit,
+        report.len(),
+        emit,
+        |offset, range, next_offset| SessionTotalReturnsPage {
+            instrument: query.instrument.clone(),
+            currency: query.currency.clone(),
+            known_at: query.known_at.clone(),
+            interval_seconds: query.interval_seconds,
+            total_rows: report.len() as u32,
+            offset,
+            next_offset,
+            rows: report[range]
+                .iter()
+                .map(|row| SessionTotalReturnRow {
+                    trading_date: row.trading_date,
+                    closed_at: row.closed_at,
+                    prior: row.prior.map(Close::from),
+                    current: row.current.map(Close::from),
+                    split_numerator: row.split_numerator.to_string(),
+                    split_denominator: row.split_denominator.to_string(),
+                    split_count: u32::from(row.split_count),
+                    dividend_count: u32::from(row.dividend_count),
+                    split_report_at: row.split_report_at,
+                    dividend_report_at: row.dividend_report_at,
+                    cash_ticks: row.cash_ticks.map(|value| value.to_string()),
+                    percent: row.percent.map(|value| value.to_string()),
+                    index_ticks: row.index_ticks.map(|value| value.to_string()),
+                    status: row.status.as_str().to_owned(),
+                })
+                .collect(),
+        },
+    );
+    Ok(())
+}
+
 pub(crate) fn session_weekday_returns(
     bytes: &[u8],
     emit: &mut dyn FnMut(ResearchPage) -> bool,
@@ -1288,7 +1386,7 @@ pub(crate) fn evaluate_session_weekday_returns(
     query: SessionWeekdayReturnsQuery,
     emit: &mut dyn FnMut(SessionWeekdayReturnsPage) -> bool,
 ) -> Result<(), ApiError> {
-    let (offset, limit) = pagination(query.offset, query.limit, MAX_WEEKDAY_SESSIONS)?;
+    let (offset, limit) = pagination(query.offset, query.limit, MAX_REPLAY_SESSIONS)?;
     let known = parse_exact_utc(&query.known_at).ok_or_else(|| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -1321,10 +1419,6 @@ pub(crate) fn evaluate_session_weekday_returns(
             }),
         })
         .collect();
-    let close = |value: SessionReturnClose| Close {
-        ticks: value.ticks.to_string(),
-        observed_at: value.at,
-    };
     pages(
         offset,
         limit,
@@ -1344,8 +1438,8 @@ pub(crate) fn evaluate_session_weekday_returns(
                     closed_at: row.closed_at,
                     weekday: u32::from(row.weekday),
                     early_close: row.early_close,
-                    prior: row.prior.map(close),
-                    current: row.current.map(close),
+                    prior: row.prior.map(Close::from),
+                    current: row.current.map(Close::from),
                     percent: row.percent.map(|value| value.to_string()),
                 })
                 .collect(),

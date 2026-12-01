@@ -568,6 +568,11 @@ fn route_authority(
             "/v1/session-relative-volume/stream",
             get(websocket::session_volume),
         )
+        .route("/v1/session-total-returns", post(session_total_returns))
+        .route(
+            "/v1/session-total-returns/stream",
+            get(websocket::session_total_returns),
+        )
         .route("/v1/session-weekday-returns", post(session_weekday_returns))
         .route(
             "/v1/session-weekday-returns/stream",
@@ -904,6 +909,19 @@ async fn session_volume(
     request: Request,
 ) -> Result<Json<ResearchPage>, ApiError> {
     execute(state, request, Scope::Screen, analytics::session_volume).await
+}
+
+async fn session_total_returns(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Screen,
+        analytics::session_total_returns,
+    )
+    .await
 }
 
 async fn session_weekday_returns(

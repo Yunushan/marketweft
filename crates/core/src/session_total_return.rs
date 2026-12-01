@@ -41,7 +41,8 @@ pub enum TotalReturnStatus {
 }
 
 impl TotalReturnStatus {
-    pub(crate) fn as_str(self) -> &'static str {
+    /// Stable research protocol status name.
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Baseline => "baseline",
             Self::Complete => "complete",

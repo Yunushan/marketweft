@@ -19,6 +19,7 @@ service Research {
   rpc GetRecordedTradeMarkouts(RecordedTradeMarkoutsQuery) returns (RecordedTradeMarkoutsPage);
   rpc GetDividendLedger(DividendLedgerQuery) returns (DividendLedgerPage);
   rpc GetSessionRelativeVolume(SessionRelativeVolumeQuery) returns (SessionRelativeVolumePage);
+  rpc GetSessionTotalReturns(SessionTotalReturnsQuery) returns (SessionTotalReturnsPage);
   rpc GetSessionWeekdayReturns(SessionWeekdayReturnsQuery) returns (SessionWeekdayReturnsPage);
   rpc GetListingDownsideRisk(ListingDownsideRiskQuery) returns (ListingDownsideRiskPage);
   rpc GetPortfolioAllocation(PortfolioAllocationQuery) returns (PortfolioAllocationResponse);
@@ -271,6 +272,47 @@ message SessionRelativeVolumePage {
   uint32 offset = 5;
   optional uint32 next_offset = 6;
   repeated SessionRelativeVolumeRow rows = 7;
+}
+
+message SessionTotalReturnsQuery {
+  string calendar_csv = 1;
+  string bars_csv = 2;
+  string instrument = 3;
+  string currency = 4;
+  uint32 interval_seconds = 5;
+  string known_at = 6;
+  optional string splits_csv = 7;
+  optional string dividends_csv = 8;
+  optional uint64 offset = 9;
+  optional uint64 limit = 10;
+}
+
+message SessionTotalReturnRow {
+  int64 trading_date = 1;
+  int64 closed_at = 2;
+  Close prior = 3;
+  Close current = 4;
+  string split_numerator = 5;
+  string split_denominator = 6;
+  uint32 split_count = 7;
+  uint32 dividend_count = 8;
+  optional int64 split_report_at = 9;
+  optional int64 dividend_report_at = 10;
+  optional string cash_ticks = 11;
+  optional string percent = 12;
+  optional string index_ticks = 13;
+  string status = 14;
+}
+
+message SessionTotalReturnsPage {
+  string instrument = 1;
+  string currency = 2;
+  string known_at = 3;
+  uint32 interval_seconds = 4;
+  uint32 total_rows = 5;
+  uint32 offset = 6;
+  optional uint32 next_offset = 7;
+  repeated SessionTotalReturnRow rows = 8;
 }
 
 message SessionWeekdayReturnsQuery {

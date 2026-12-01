@@ -170,6 +170,14 @@ The page includes `total_events`, `offset`, `next_offset`, and the ordered `even
 
 Connect to `/v1/dividends/ledger/stream` for the same page shape. Reconnect using the last accepted page's `next_offset` with the same reports and cutoff. The unary gRPC method `marketweft.research.v1.Research/GetDividendLedger` returns one matching page. The transports share screen authorization, admission and audit. [Protobuf schema](../apps/research-service/proto/research.proto) · [Read-only MCP](local-mcp-research.md#dividend-ledger)
 
+## Session total returns
+
+Send `POST /v1/session-total-returns` with a screen-scoped bearer credential. Supply authorized `calendar_csv`, raw `bars_csv`, canonical `instrument`, uppercase quote `currency`, `interval_seconds` and an exact UTC `known_at`. Pass optional `splits_csv` and `dividends_csv` to include corporate actions. The calendar and action files accept up to 1 MiB each and OHLCV accepts up to 8 MiB.
+
+Connect to `/v1/session-total-returns/stream` and send the same JSON request for successive pages. The typed unary RPC is `marketweft.research.v1.Research/GetSessionTotalReturns` and accepts `SessionTotalReturnsQuery`. Use `offset` and `limit` to select a page. The default page holds 200 rows and the maximum is 1,000. Use the original sources and cutoff with `next_offset` to resume.
+
+Each page echoes the instrument, currency, cutoff and interval and gives the total completed row count. Rows expose the local trading date as midnight Unix seconds, the closing second, raw prices, split ratio and action counts, latest action observations, gross cash per prior share, return and linked index. Exact prices, factors, cash, percentages and index values are decimal strings. A missing value is null. Calculations link from the first positive close across page boundaries and report gaps in the index. [Replay method and fixtures](historical-replay.md#point-in-time-session-total-returns)
+
 ## Session returns by weekday
 
 Send `POST /v1/session-weekday-returns` with a screen-scoped bearer credential. Supply `calendar_csv`, `bars_csv`, `interval_seconds` and `known_at` as an exact UTC timestamp. The authorized calendar and raw OHLCV inputs are limited to 1 MiB and 8 MiB respectively. The default page holds 200 completed sessions and the maximum is 1,000.
