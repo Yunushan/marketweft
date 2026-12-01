@@ -4,6 +4,7 @@
 
 - REST, WebSocket and gRPC use the same Rust calculation and return exact decimal strings, available close and revision evidence, and a shared status.
 - The optimized Linux binary reproduces the original and revised vintages and preserves gaps across REST and resumed WebSocket pages. gRPC matches the same page. Tests also verify screen access, currency mismatch, price-only replay and malformed requests.
+- The iOS simulator harness uses a 45-second readiness window for its loopback server. A Linux loopback check admits a 17-second startup, reports a subprocess exit, rejects an unexpected HTTP body and confirms connection refusal after shutdown.
 
 ## 0.368.0 · Headless session total-return research
 

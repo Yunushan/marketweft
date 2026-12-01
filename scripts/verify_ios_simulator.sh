@@ -89,10 +89,12 @@ mkdir "$work/canary"
 printf 'MarketWeft simulator network canary\n' >"$work/canary/index.html"
 
 start_canary() {
-    local family=$1 attempt
+    local family=$1
     local port_file="$work/canary-$family.port"
     local log="$work/canary-$family.log"
-    local content
+    local deadline=$((SECONDS + 45))
+    local content exit_status
+    local stage='waiting for the bound port'
     python3 - "$work/canary" "$port_file" >"$log" 2>&1 <<'PYTHON' &
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -109,20 +111,29 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
     server.serve_forever()
 PYTHON
     canary_pid=$!
-    for attempt in {1..15}; do
+    while (( SECONDS < deadline )); do
+        if ! kill -0 "$canary_pid" 2>/dev/null; then
+            exit_status=0
+            wait "$canary_pid" || exit_status=$?
+            canary_pid=
+            printf 'The %s simulator loopback canary exited before readiness (status %s).\n' \
+                "$family" "$exit_status" >&2
+            cat "$log" >&2
+            return 1
+        fi
         if [[ -s "$port_file" ]]; then
+            stage='waiting for the expected HTTP response'
             IFS= read -r canary_port <"$port_file"
             if [[ "$canary_port" =~ ^[0-9]{1,5}$ ]] &&
-                content=$(curl --noproxy 127.0.0.1 --silent --show-error --fail --max-time 1 \
+                content=$(curl --noproxy 127.0.0.1 --silent --fail --connect-timeout 1 --max-time 2 \
                 "http://127.0.0.1:$canary_port/") && [[ "$content" == 'MarketWeft simulator network canary' ]]; then
                 printf '%s simulator canary is ready on port %s.\n' "$family" "$canary_port"
-                return
+                return 0
             fi
         fi
-        if ! kill -0 "$canary_pid" 2>/dev/null; then break; fi
         sleep 1
     done
-    printf 'The %s simulator loopback canary did not become ready.\n' "$family" >&2
+    printf 'The %s simulator loopback canary timed out after 45 seconds (%s).\n' "$family" "$stage" >&2
     cat "$log" >&2
     return 1
 }
