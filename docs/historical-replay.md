@@ -43,7 +43,7 @@ An opening is visible immediately. The event time of a candle is its slot start.
 
 Exchange closure and data gaps are different events. A gap within a covered session changes the replay clock while preserving the previous prices and bar count. The moving averages count observed closes across sessions and gaps. They retain their six-place fixed-point rounding and warm-up rules. Chart spacing is by observed bar index, so inspect the event clock for wall-time gaps.
 
-Replay reads the history in memory and leaves the IndexedDB workspace and portable backup schema intact. The app keeps the replay cursor and calendar selection for the current view. Keep the exact calendar, source CSV, bar interval and app revision together for a repeatable analysis. The caller supplies the exchange schedule, time-zone resolution, and relevant data rights. Add separate CSVs for point-in-time stock splits and cash dividends. Dividend events can extend the replay after the last market session without revealing additional candles. Open Universe replay for a separate membership history with independent effective and knowledge cutoffs. Provider latency for candles, intrabar observations and order simulation remain roadmap items. [Universe membership](universe-membership.md) · [Stock splits](corporate-actions.md) · [Cash dividends](cash-dividends.md) · [Backlog](../ROADMAP.md).
+Replay reads the history in memory and leaves the IndexedDB workspace and portable backup schema intact. The app keeps the replay cursor and calendar selection for the current view. Keep the exact calendar, source CSV, bar interval and app revision together for a repeatable analysis. The caller supplies the exchange schedule, time-zone resolution, and relevant data rights. Add separate CSVs for point-in-time stock splits and cash dividends. Dividend events can extend the replay after the last market session without revealing additional candles. Open Universe replay for a separate membership history with independent effective and knowledge cutoffs. Recorded provider arrival times can drive [total-return price observation replay](#price-observation-history-for-total-returns). The candle chart follows scheduled slots. Intrabar observations and order simulation remain roadmap items. [Universe membership](universe-membership.md) · [Stock splits](corporate-actions.md) · [Cash dividends](cash-dividends.md) · [Backlog](../ROADMAP.md).
 
 ## Point-in-time session total returns
 
@@ -80,6 +80,24 @@ The TypeScript SDK exposes `compareSessionTotalReturns(calendar, intervalSeconds
 Run `marketweft-research session-total-return-comparison` for the same calculation. The native input begins with one UTF-8, tab-delimited header. It contains the tag `marketweft-session-total-return-comparison`, version `1`, calendar byte length, bar interval seconds, exact UTC cutoff and quote currency. Next give the series instrument and its split, dividend and OHLCV byte lengths, followed by the benchmark instrument and its three byte lengths in the same order. Append the calendar and both sets of CSVs after the newline, with no added separators. A zero length omits an optional action file. Use at most 1 MiB for each calendar or action CSV and 8 MiB of OHLCV per leg.
 
 The response begins with the tag, version and paired row count. The settings line is `S` followed by the two instruments, currency, interval and cutoff in Unix seconds. Each session has two `R` rows in the same format as the single-instrument report, followed by an `A` row containing the active percentage in signed millionths. An empty active field means one leg had no return. [Python SDK](../packages/python-research/README.md#benchmark-relative-session-total-returns) · [Read-only MCP comparison](local-mcp-research.md#benchmark-relative-session-total-returns) · [Scoped REST, WebSocket and gRPC](local-rest-research.md#benchmark-relative-session-total-returns)
+
+### Price observation history for total returns
+
+In **Session total returns**, open **Price observation history**. Apply an authorized provider CSV for the series, the benchmark, or both. The series file must match the active instrument. You can pair a benchmark provider file with the authorized raw primary history. Benchmark split and dividend CSVs are optional. Confirm display and analysis permission before applying the files. Downloading the evidence requires redistribution permission for every selected price source. These inputs stay in the open replay. [Provider CSV format](provider-revisions.md)
+
+Enter an exact UTC **Price observation cutoff** to replay the price and action reports known at that time, including reports that arrived after the final scheduled session. A row appears at the scheduled close, and only the exact final bar can supply its price. An earlier bar does not fill a missing or withdrawn final bar. Each leg can reach a different result at the same cutoff. The table shows when its final bar was reported or withdrawn. The exported CSV records effective bar time, provider observation time and action for both the current and prior close.
+
+Use **Load price observation demo** from the total-return sample and enter these June 3, 2025 observation cutoffs.
+
+| Cutoff UTC | Active return | Evidence |
+| --- | ---: | --- |
+| 14:01:30 | Unavailable | The shortened session has closed. Only the benchmark final bar is known. |
+| 14:01:40 | +0.25 pp | The first series close becomes known. |
+| 14:01:50 | +1.25 pp | The series provider corrects its close from 49 to 49.5. |
+| 14:02:00 | Unavailable | The benchmark provider withdraws its final bar. |
+| 14:02:10 | +0.75 pp | The benchmark provider supplies a replacement close of 202. |
+
+Return to 14:01:40 for the original evidence. The TypeScript SDK accepts provider or raw prices independently for each leg and returns the same observation timestamps. [SDK methods](../packages/research/README.md#session-total-returns-with-price-observations)
 
 ## Session returns by weekday
 

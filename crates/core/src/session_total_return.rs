@@ -4,7 +4,7 @@ use crate::{
     history::valid_second,
     session_weekday_returns::session_final_bars,
     wide_unsigned::WideUnsigned,
-    Bar, Dividend, Instrument, Session, SessionReturnClose, Split, SCALE,
+    Bar, Dividend, Instrument, ProviderHistory, Session, SessionReturnClose, Split, SCALE,
 };
 
 const PERCENT_SCALE: u128 = 100 * SCALE as u128;
@@ -34,6 +34,30 @@ pub struct SessionTotalReturnSeries<'a> {
     pub bars: &'a [Bar],
     pub splits_csv: Option<&'a str>,
     pub dividends_csv: Option<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+pub enum SessionTotalReturnPriceSource<'a> {
+    Raw(&'a [Bar]),
+    Provider(&'a ProviderHistory),
+}
+
+pub struct ObservedSessionTotalReturnSeries<'a> {
+    pub instrument: &'a Instrument,
+    pub prices: SessionTotalReturnPriceSource<'a>,
+    pub splits_csv: Option<&'a str>,
+    pub dividends_csv: Option<&'a str>,
+}
+
+impl<'a> From<SessionTotalReturnSeries<'a>> for ObservedSessionTotalReturnSeries<'a> {
+    fn from(series: SessionTotalReturnSeries<'a>) -> Self {
+        Self {
+            instrument: series.instrument,
+            prices: SessionTotalReturnPriceSource::Raw(series.bars),
+            splits_csv: series.splits_csv,
+            dividends_csv: series.dividends_csv,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -92,6 +116,27 @@ pub struct SessionTotalReturnComparison {
     pub active_percent: Option<i128>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SessionCloseObservation {
+    pub bar_at: i64,
+    pub observed_at: i64,
+    pub withdrawn: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ObservedSessionTotalReturn {
+    pub row: SessionTotalReturn,
+    pub prior_price_observation: Option<SessionCloseObservation>,
+    pub current_price_observation: Option<SessionCloseObservation>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ObservedSessionTotalReturnComparison {
+    pub series: ObservedSessionTotalReturn,
+    pub benchmark: ObservedSessionTotalReturn,
+    pub active_percent: Option<i128>,
+}
+
 enum Event<'a> {
     Split(&'a Split),
     Cash(&'a Dividend),
@@ -113,7 +158,21 @@ pub fn session_total_returns(
     bars: &[Bar],
     query: SessionTotalReturnQuery<'_>,
 ) -> Result<Vec<SessionTotalReturn>, String> {
-    Ok(observe_total_returns(sessions, bars, query)?
+    Ok(
+        observed_session_total_returns(sessions, SessionTotalReturnPriceSource::Raw(bars), query)?
+            .into_iter()
+            .map(|row| row.row)
+            .collect(),
+    )
+}
+
+/// Use provider prices known by the cutoff and retain the evidence for each exact final bar.
+pub fn observed_session_total_returns(
+    sessions: &[Session],
+    prices: SessionTotalReturnPriceSource<'_>,
+    query: SessionTotalReturnQuery<'_>,
+) -> Result<Vec<ObservedSessionTotalReturn>, String> {
+    Ok(observe_total_returns(sessions, prices, query)?
         .into_iter()
         .map(|(row, _)| row)
         .collect())
@@ -129,13 +188,39 @@ pub fn compare_session_total_returns(
     series: SessionTotalReturnSeries<'_>,
     benchmark: SessionTotalReturnSeries<'_>,
 ) -> Result<Vec<SessionTotalReturnComparison>, String> {
+    Ok(compare_observed_session_total_returns(
+        sessions,
+        interval_seconds,
+        known_through,
+        currency,
+        series.into(),
+        benchmark.into(),
+    )?
+    .into_iter()
+    .map(|row| SessionTotalReturnComparison {
+        series: row.series.row,
+        benchmark: row.benchmark.row,
+        active_percent: row.active_percent,
+    })
+    .collect())
+}
+
+/// Compare two independently observed price and corporate-action histories.
+pub fn compare_observed_session_total_returns(
+    sessions: &[Session],
+    interval_seconds: u32,
+    known_through: i64,
+    currency: &str,
+    series: ObservedSessionTotalReturnSeries<'_>,
+    benchmark: ObservedSessionTotalReturnSeries<'_>,
+) -> Result<Vec<ObservedSessionTotalReturnComparison>, String> {
     if series.instrument == benchmark.instrument {
         return Err("Choose two different instruments for the total-return comparison.".into());
     }
-    let observe = |input: SessionTotalReturnSeries<'_>| {
+    let observe = |input: ObservedSessionTotalReturnSeries<'_>| {
         observe_total_returns(
             sessions,
-            input.bars,
+            input.prices,
             SessionTotalReturnQuery {
                 instrument: input.instrument,
                 currency,
@@ -156,7 +241,7 @@ pub fn compare_session_total_returns(
                 .zip(benchmark_gross)
                 .map(|(a, b)| active_percentage(a, b).ok_or(PRECISION_ERROR))
                 .transpose()?;
-            Ok(SessionTotalReturnComparison {
+            Ok(ObservedSessionTotalReturnComparison {
                 series,
                 benchmark,
                 active_percent,
@@ -167,9 +252,9 @@ pub fn compare_session_total_returns(
 
 fn observe_total_returns(
     sessions: &[Session],
-    bars: &[Bar],
+    prices: SessionTotalReturnPriceSource<'_>,
     query: SessionTotalReturnQuery<'_>,
-) -> Result<Vec<(SessionTotalReturn, Option<Ratio>)>, String> {
+) -> Result<Vec<(ObservedSessionTotalReturn, Option<Ratio>)>, String> {
     let SessionTotalReturnQuery {
         instrument,
         currency,
@@ -210,7 +295,24 @@ fn observe_total_returns(
     }
     events.sort_by_key(Event::key);
 
-    let known_bars = session_final_bars(sessions, bars, interval_seconds, known_through)?;
+    let known_bars = match prices {
+        SessionTotalReturnPriceSource::Raw(bars) => {
+            session_final_bars(sessions, bars, interval_seconds, known_through)?
+        }
+        SessionTotalReturnPriceSource::Provider(history) => {
+            if history.instrument() != instrument {
+                return Err(
+                    "Provider price observations must match the total-return instrument.".into(),
+                );
+            }
+            let bars: Vec<_> = history
+                .as_of(known_through, known_through)?
+                .into_iter()
+                .map(|price| price.bar)
+                .collect();
+            session_final_bars(sessions, &bars, interval_seconds, known_through)?
+        }
+    };
     let interval = i64::from(interval_seconds);
     for split in &splits {
         let t = split.effective_at;
@@ -226,6 +328,7 @@ fn observe_total_returns(
     }
     let mut rows = Vec::new();
     let mut prior: Option<SessionReturnClose> = None;
+    let mut prior_price_observation = None;
     let mut base_seen = false;
     let mut index = None;
     let mut remaining = events.as_slice();
@@ -246,6 +349,16 @@ fn observe_total_returns(
             return Err("Use a trading date within the supported calendar.".into());
         }
         let last_start = session.open + (session.close - session.open - 1) / interval * interval;
+        let current_price_observation = match prices {
+            SessionTotalReturnPriceSource::Raw(_) => None,
+            SessionTotalReturnPriceSource::Provider(history) => history
+                .latest_observation(last_start, known_through)
+                .map(|report| SessionCloseObservation {
+                    bar_at: last_start,
+                    observed_at: report.observed_at,
+                    withdrawn: report.bar.is_none(),
+                }),
+        };
         let (actions, rest) =
             remaining.split_at(remaining.partition_point(|event| event.key().0 <= last_start));
         remaining = rest;
@@ -299,29 +412,37 @@ fn observe_total_returns(
             })
             .transpose()?;
         rows.push((
-            SessionTotalReturn {
-                trading_date,
-                closed_at: session.close,
-                prior,
-                current,
-                split_numerator: adjustment.split.numerator,
-                split_denominator: adjustment.split.denominator,
-                split_count: adjustment.split_count,
-                dividend_count: adjustment.dividend_count,
-                split_report_at: adjustment.split_report_at,
-                dividend_report_at: adjustment.dividend_report_at,
-                cash_ticks: if adjustment.currency_mismatch {
-                    None
-                } else {
-                    Some(i128::try_from(rounded(adjustment.cash)).map_err(|_| PRECISION_ERROR)?)
+            ObservedSessionTotalReturn {
+                prior_price_observation,
+                current_price_observation,
+                row: SessionTotalReturn {
+                    trading_date,
+                    closed_at: session.close,
+                    prior,
+                    current,
+                    split_numerator: adjustment.split.numerator,
+                    split_denominator: adjustment.split.denominator,
+                    split_count: adjustment.split_count,
+                    dividend_count: adjustment.dividend_count,
+                    split_report_at: adjustment.split_report_at,
+                    dividend_report_at: adjustment.dividend_report_at,
+                    cash_ticks: if adjustment.currency_mismatch {
+                        None
+                    } else {
+                        Some(
+                            i128::try_from(rounded(adjustment.cash))
+                                .map_err(|_| PRECISION_ERROR)?,
+                        )
+                    },
+                    percent,
+                    index_ticks: display_index,
+                    status,
                 },
-                percent,
-                index_ticks: display_index,
-                status,
             },
             gross_ratio,
         ));
         prior = current;
+        prior_price_observation = current_price_observation;
     }
     Ok(rows)
 }

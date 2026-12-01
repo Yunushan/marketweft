@@ -312,8 +312,11 @@ pub use screen::{
 pub use sector::{Classification, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup};
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};
 pub use session_total_return::{
-    compare_session_total_returns, session_total_returns, SessionTotalReturn,
-    SessionTotalReturnComparison, SessionTotalReturnQuery, SessionTotalReturnSeries,
+    compare_observed_session_total_returns, compare_session_total_returns,
+    observed_session_total_returns, session_total_returns, ObservedSessionTotalReturn,
+    ObservedSessionTotalReturnComparison, ObservedSessionTotalReturnSeries,
+    SessionCloseObservation, SessionTotalReturn, SessionTotalReturnComparison,
+    SessionTotalReturnPriceSource, SessionTotalReturnQuery, SessionTotalReturnSeries,
     TotalReturnStatus,
 };
 pub use session_weekday_returns::{

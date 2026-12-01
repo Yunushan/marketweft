@@ -2867,6 +2867,40 @@ test('benchmark session returns apply independent reports at the shared cutoff',
   assert.throws(() => run('2025-06-03T14:01:30Z', series), /different instruments/);
 });
 
+test('provider prices preserve the final-bar time and the independently reported evidence', async () => {
+  const fixture = name => readFile(new URL('../crates/core/tests/fixtures/synthetic-total-return-' + name + '.csv', import.meta.url), 'utf8');
+  const [calendar, seriesCsv, benchmarkCsv, splitsCsv, dividendsCsv, benchmarkCash] =
+    await Promise.all(['sessions', 'provider-series', 'provider-benchmark', 'splits', 'dividends', 'benchmark-dividends'].map(fixture));
+  const series = { instrument: 'DEMO:TOTAL', prices: { kind: 'provider', csv: seriesCsv }, splitsCsv, dividendsCsv };
+  const benchmark = { instrument: 'DEMO:BENCHMARK', prices: { kind: 'provider', csv: benchmarkCsv }, dividendsCsv: benchmarkCash };
+  const at = text => Date.parse(text) / 1000;
+  const run = seconds => core.compareObservedSessionTotalReturns(calendar, 60,
+    at('2025-06-03T' + seconds + 'Z'), 'USD', series, benchmark);
+  assert.deepEqual(core.providerHistoryIdentity(seriesCsv), { instrument: 'DEMO:TOTAL', provider: 'synthetic-series' });
+  assert.equal(run('14:01:29').length, 1);
+  const late = run('14:01:30')[1];
+  assert.equal(late.series.status, 'missing-close');
+  assert.equal(late.series.currentPriceObservation, null);
+  assert.equal(late.benchmark.current.at, at('2025-06-03T14:01:30Z'));
+  assert.equal(late.benchmark.currentPriceObservation.observedAt, at('2025-06-03T14:01:20Z'));
+  const original = run('14:01:40');
+  assert.equal(original[1].activePercent, 250000n);
+  assert.deepEqual(original[1].series.currentPriceObservation, {
+    barAt: at('2025-06-03T14:01:00Z'), observedAt: at('2025-06-03T14:01:40Z'), action: 'upsert',
+  });
+  assert.equal(run('14:01:50')[1].activePercent, 1250000n);
+  const withdrawn = run('14:02:00')[1];
+  assert.deepEqual([withdrawn.benchmark.current, withdrawn.benchmark.status, withdrawn.activePercent],
+    [null, 'missing-close', null]);
+  assert.equal(withdrawn.benchmark.currentPriceObservation.action, 'withdraw');
+  assert.equal(run('14:02:10')[1].activePercent, 750000n);
+  assert.deepEqual(run('14:01:40'), original);
+  const single = core.observedSessionTotalReturns(calendar, 60, at('2025-06-03T14:01:40Z'), 'USD', series);
+  assert.deepEqual(single[1], original[1].series);
+  assert.throws(() => core.observedSessionTotalReturns(calendar, 60, at('2025-06-03T14:01:40Z'), 'USD',
+    { ...series, instrument: 'DEMO:OTHER' }), /must match/);
+});
+
 test('session weekday returns retain DST, missing final bars and venue trading dates', async () => {
   const fixture = name => readFile(new URL('../crates/core/tests/fixtures/synthetic-weekday-' + name + '.csv', import.meta.url), 'utf8');
   const [calendar, source] = await Promise.all([fixture('sessions'), fixture('bars')]);

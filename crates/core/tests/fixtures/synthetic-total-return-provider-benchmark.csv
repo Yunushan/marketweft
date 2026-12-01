@@ -1,0 +1,6 @@
+provider,venue,symbol,bar_at,observed_at,action,open,high,low,close,volume
+synthetic-benchmark,DEMO,BENCHMARK,2025-06-02T14:01:00Z,2025-06-02T14:02:00Z,upsert,200,200,200,200,20
+synthetic-benchmark,DEMO,BENCHMARK,2025-06-03T14:01:00Z,2025-06-03T14:01:20Z,upsert,201,201,201,201,20
+synthetic-benchmark,DEMO,BENCHMARK,2025-06-03T14:01:00Z,2025-06-03T14:02:00Z,withdraw,,,,,
+synthetic-benchmark,DEMO,BENCHMARK,2025-06-03T14:01:00Z,2025-06-03T14:02:10Z,upsert,202,202,202,202,20
+synthetic-benchmark,DEMO,BENCHMARK,2025-06-04T14:01:00Z,2025-06-04T14:02:00Z,upsert,202,202,202,202,20

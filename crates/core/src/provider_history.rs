@@ -130,6 +130,25 @@ impl ProviderHistory {
         &self.instrument
     }
 
+    pub(crate) fn latest_observation(
+        &self,
+        bar_at: i64,
+        known_at: i64,
+    ) -> Option<ProviderObservation> {
+        let (&observed_at, &revision) = self
+            .by_effective
+            .get(&bar_at)?
+            .range(..=known_at)
+            .next_back()?;
+        Some(ProviderObservation {
+            observed_at,
+            bar: match revision {
+                Revision::Upsert(bar) => Some(bar),
+                Revision::Withdraw => None,
+            },
+        })
+    }
+
     /// Select the latest observation available per bar by the independent cutoffs.
     pub fn as_of(&self, effective_at: i64, known_at: i64) -> Result<Vec<ProviderBar>, String> {
         if !valid_second(effective_at) || !valid_second(known_at) {

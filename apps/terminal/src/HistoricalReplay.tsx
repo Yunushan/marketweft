@@ -71,6 +71,7 @@ const openingOffset = (minutes: number) => {
 }
 
 type ReplayRun = {
+  sequence: number
   asset: Asset
   calendarName: string
   calendar: string
@@ -185,9 +186,10 @@ export function HistoricalReplay({
     setPlaying(false)
     setBasis('raw')
     const sourceHistory = histories.find(history => history.id === asset.id)
-    setActive({ asset, calendarName, calendar, seconds, sourceHistory, events, counts, splits, dividends,
+    setActive(previous => ({ sequence: (previous?.sequence ?? 0) + 1,
+      asset, calendarName, calendar, seconds, sourceHistory, events, counts, splits, dividends,
       splitsCsv: inputs?.splits, dividendsCsv: cash?.csv, initialQuoteCurrency: inputs?.quoteCurrency,
-      demoBenchmark: inputs?.demoBenchmark })
+      demoBenchmark: inputs?.demoBenchmark }))
   }
 
   function splitDemo(actions: string) {
@@ -908,11 +910,13 @@ export function HistoricalReplay({
               sourceRights={histories.find(history => history.id === active.asset.id)?.descriptor.sourceRights}
             />
             <SessionTotalReturnsReplay
+              key={active.sequence}
               core={core}
               series={active.asset.id}
               calendar={active.calendar}
               interval={active.seconds}
               bars={rawBars}
+              allBars={active.asset.bars}
               cutoff={clock}
               splitsCsv={active.splitsCsv}
               dividendsCsv={active.dividendsCsv}

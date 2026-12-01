@@ -16,6 +16,8 @@ export type {
   Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
   SessionTotalReturn, SessionTotalReturnComparison, SessionTotalReturnLeg, SessionTotalReturnSources,
+  ObservedSessionTotalReturn, ObservedSessionTotalReturnComparison, ObservedSessionTotalReturnLeg,
+  SessionCloseObservation, SessionTotalReturnPriceSource,
   RegressionPredictionErrorBand,
   AnnualReturnPoint, MonthlySeasonality, SeasonalReturnBox, DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, QuadraticRegressionChannel, RegressionChannel, RegressionMeanErrorBand, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint, SessionReturnClose, SessionReturnPoint, SessionWeekday, SessionWeekdayReturns,
   TimeUnderwaterPoint,
@@ -128,6 +130,8 @@ export interface MarketResearch {
   replayCandlePatterns: MarketCore['replayCandlePatterns']
   sessionTotalReturns: MarketCore['sessionTotalReturns']
   compareSessionTotalReturns: MarketCore['compareSessionTotalReturns']
+  observedSessionTotalReturns: MarketCore['observedSessionTotalReturns']
+  compareObservedSessionTotalReturns: MarketCore['compareObservedSessionTotalReturns']
   sessionWeekdayReturns: MarketCore['sessionWeekdayReturns']
   sessionRelativeVolume: MarketCore['sessionRelativeVolume']
   observedTimeUnderwater: MarketCore['observedTimeUnderwater']
@@ -238,6 +242,8 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     replayCandlePatterns: core.replayCandlePatterns,
     sessionTotalReturns: core.sessionTotalReturns,
     compareSessionTotalReturns: core.compareSessionTotalReturns,
+    observedSessionTotalReturns: core.observedSessionTotalReturns,
+    compareObservedSessionTotalReturns: core.compareObservedSessionTotalReturns,
     sessionWeekdayReturns: core.sessionWeekdayReturns,
     sessionRelativeVolume: core.sessionRelativeVolume,
     observedTimeUnderwater: core.observedTimeUnderwater,

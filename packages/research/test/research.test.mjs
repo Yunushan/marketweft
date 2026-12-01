@@ -621,6 +621,24 @@ test('the benchmark SDK reports an active return rounded from exact underlying r
   assert.equal(run(benchmark, series)[1].activePercent, -1n);
 });
 
+test('the public research SDK compares a raw history with a corrected provider close', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-total-return-' + name + '.csv', import.meta.url), 'utf8');
+  const [calendar, source, provider, splitsCsv, dividendsCsv, benchmarkCash] =
+    await Promise.all(['sessions', 'bars', 'provider-benchmark', 'splits', 'dividends', 'benchmark-dividends'].map(fixture));
+  const engine = await createResearchEngine(wasm);
+  const primary = { instrument: 'DEMO:TOTAL', prices: { kind: 'raw', bars: engine.parseBars(source) }, splitsCsv, dividendsCsv };
+  const benchmark = { instrument: 'DEMO:BENCHMARK', prices: { kind: 'provider', csv: provider }, dividendsCsv: benchmarkCash };
+  const at = text => Date.parse('2025-06-03T' + text + 'Z') / 1000;
+  const run = cutoff => engine.compareObservedSessionTotalReturns(calendar, 60, at(cutoff), 'USD', primary, benchmark);
+  assert.equal(run('14:01:30')[1].activePercent, 250000n);
+  const withdrawn = run('14:02:00')[1];
+  assert.equal(withdrawn.activePercent, null);
+  assert.equal(withdrawn.series.currentPriceObservation, null);
+  assert.equal(withdrawn.benchmark.currentPriceObservation.action, 'withdraw');
+  assert.equal(run('14:02:10')[1].activePercent, -250000n);
+  assert.deepEqual(engine.observedSessionTotalReturns(calendar, 60, at('14:02:00'), 'USD', primary)[1], withdrawn.series);
+});
+
 test('session weekday returns retain DST, missing final bars and venue trading dates', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-weekday-' + name + '.csv', import.meta.url), 'utf8')
   const [calendar, source] = await Promise.all([fixture('sessions'), fixture('bars')])

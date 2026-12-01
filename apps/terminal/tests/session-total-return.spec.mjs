@@ -183,3 +183,80 @@ test('an imported benchmark requires its own calculation and redistribution righ
   await expect(panel.getByRole('table', { name: 'Session total returns against benchmark', exact: true })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Download benchmark comparison CSV', exact: true })).toBeDisabled()
 })
+
+async function openPriceObservations(page) {
+  await page.getByRole('button', { name: 'Historical replay', exact: true }).click()
+  await page.getByRole('button', { name: 'Start total-return demo', exact: true }).click()
+  await openTotalReturns(page)
+  const summary = page.locator('summary').filter({ hasText: /^Price observation history$/ })
+  await summary.click()
+  return page.locator('details').filter({ has: summary }).last()
+}
+
+test('offline total returns use provider price arrivals, corrections, withdrawals and replacements', async ({ page, context }) => {
+  await startOffline(page, context)
+  const panel = await openPriceObservations(page)
+  await panel.getByRole('button', { name: 'Load price observation demo', exact: true }).click()
+  const table = panel.getByRole('table', { name: 'Total returns from price observations', exact: true })
+  const cells = table.getByRole('row', { name: /^2025-06-03/ }).getByRole('cell')
+  const rewind = async time => {
+    await panel.getByRole('textbox', { name: 'Price observation cutoff (UTC)', exact: true }).fill('2025-06-03T' + time + 'Z')
+    await panel.getByRole('button', { name: 'Apply observation cutoff', exact: true }).click()
+  }
+  const download = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      panel.getByRole('button', { name: 'Download price observation return CSV', exact: true }).click(),
+    ])
+    expect(file.suggestedFilename()).toBe('session-total-return-price-observations.csv')
+    return readFile(await file.path(), 'utf8')
+  }
+  await expect(cells).toHaveText(['Unavailable', 'No report', '0.75%', 'Reported 2025-06-03T14:01:20Z', 'Unavailable'])
+  await rewind('14:01:29')
+  await expect(cells).toHaveCount(0)
+  await rewind('14:01:40')
+  await expect(cells.nth(4)).toHaveText('0.25 pp')
+  const original = await download()
+  await rewind('14:01:50')
+  await expect(cells.nth(4)).toHaveText('1.25 pp')
+  await expect(cells.nth(1)).toHaveText('Reported 2025-06-03T14:01:50Z')
+  await rewind('14:02:00')
+  await expect(cells.nth(4)).toHaveText('Unavailable')
+  await expect(cells.nth(3)).toHaveText('Withdrawn 2025-06-03T14:02:00Z')
+  const [header, , withdrawn] = (await download()).trimEnd().split('\r\n').map(line => line.split(','))
+  const read = name => withdrawn[header.indexOf(name)]
+  expect(read('benchmark_current_price_bar_at_utc')).toBe('2025-06-03T14:01:00Z')
+  expect(read('benchmark_current_price_action')).toBe('withdraw')
+  expect(read('benchmark_current_close_at_utc')).toBe('')
+  await rewind('14:02:10')
+  await expect(cells.nth(4)).toHaveText('0.75 pp')
+  await rewind('14:01:40')
+  expect(await download()).toBe(original)
+})
+
+test('uploaded provider tapes validate identity and require a redistribution grant for each leg', async ({ page, context }) => {
+  const fixture = name => new URL('../../../crates/core/tests/fixtures/synthetic-total-return-' + name + '.csv', import.meta.url)
+  const file = async name => ({ name: name + '.csv', mimeType: 'text/csv', buffer: await readFile(fixture(name)) })
+  await startOffline(page, context)
+  const panel = await openPriceObservations(page)
+  const series = panel.getByLabel('Series price observations CSV', { exact: true })
+  const benchmark = panel.getByLabel('Benchmark price observations CSV', { exact: true })
+  const submit = panel.getByRole('button', { name: 'Apply price observation files', exact: true })
+  await series.setInputFiles(await file('provider-benchmark'))
+  await panel.getByRole('checkbox', { name: /I have permission/ }).check()
+  await panel.getByRole('textbox', { name: 'Price observation cutoff (UTC)', exact: true }).fill('2025-06-03T14:02:10Z')
+  await submit.click()
+  await expect(panel.getByRole('alert')).toHaveText('The series provider history must match the primary instrument.')
+  await series.setInputFiles(await file('provider-series'))
+  await benchmark.setInputFiles(await file('provider-benchmark'))
+  await panel.getByLabel('Benchmark observation dividends CSV', { exact: true }).setInputFiles(await file('benchmark-dividends'))
+  await panel.getByRole('checkbox', { name: 'I may redistribute the series price reports.', exact: true }).check()
+  await submit.click()
+  const row = panel.getByRole('table', { name: 'Total returns from price observations' }).getByRole('row', { name: /^2025-06-03/ })
+  await expect(row.getByRole('cell').nth(4)).toHaveText('0.75 pp')
+  const exportButton = panel.getByRole('button', { name: 'Download price observation return CSV', exact: true })
+  await expect(exportButton).toBeDisabled()
+  await panel.getByRole('checkbox', { name: 'I may redistribute the benchmark price reports.', exact: true }).check()
+  await submit.click()
+  await expect(exportButton).toBeEnabled()
+})

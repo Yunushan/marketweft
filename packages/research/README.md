@@ -200,3 +200,9 @@ Use `ulcerIndex(period, bars)` to return the root-mean-square percentage drawdow
 ## Recorded price profiles
 
 Use `recordedPriceProfile(instrument, tradesCsv, query, valueAreaBasisPoints)` to retrieve signed volume-at-price bins and distinct time-price opportunities. Set `from`, `through`, `known`, `bucketSeconds` and `priceWidth` inside the query. Exact price ticks and area weights are `bigint`, and an empty profile has `null` volume and time-price areas. [Recorded price profile examples](../../docs/price-profiles.md#research-interfaces).
+
+## Session total returns with price observations
+
+Use `engine.observedSessionTotalReturns(calendarCsv, intervalSeconds, knownAt, currency, series)` for one history. Call `engine.compareObservedSessionTotalReturns(calendarCsv, intervalSeconds, knownAt, currency, series, benchmark)` for both histories and a signed `activePercent` in bigint millionths of a percentage point. Each leg takes a canonical `instrument`, optional `splitsCsv` and `dividendsCsv`, and `prices` as either `{ kind: 'provider', csv }` or `{ kind: 'raw', bars }`.
+
+`knownAt` is inclusive and uses integer UTC seconds. Each row preserves the scheduled close. `priorPriceObservation` and `currentPriceObservation` carry the bar time, provider observation time and `upsert` or `withdraw` action. Raw prices and unreported provider bars have null observation evidence. With withdrawn evidence, the close and its dependent return are unavailable. A provider CSV accepts up to 8 MiB. [Replay cutoffs and fixture](../../docs/historical-replay.md#price-observation-history-for-total-returns)

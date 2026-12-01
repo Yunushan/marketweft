@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.374.0 · Provider price observations in session total returns
+
+- Rust and Wasm verify the exact shortened close, a late first price, independent corrections, provider withdrawals, replacement prices and cutoffs that reproduce the original evidence. A reported final bar stays unavailable until its scheduled close. Raw prices remain supported in both legs.
+- The TypeScript SDK verifies a mixed raw and provider comparison. Offline Chromium verifies both bundled and uploaded tapes, the signed active percentages, exact provider timestamps, byte-identical rewind and separate redistribution permission for each leg.
+
 ## 0.373.0 · Benchmark-relative total returns over the research service
 
 - The loopback service tests replay the early close, two independent dividend revisions, and a byte-identical rewind over REST. They verify screen scope and reject missing inputs, duplicate instruments, unexpected fields, null action sources and out-of-range pagination.

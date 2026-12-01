@@ -120,6 +120,10 @@ dividend report revises that level to 101.5. Rewind for the original evidence.
 Open Compare with a benchmark and choose Load benchmark demo for a second
 gross-return history. The June 3 active return changes from 0.25 percentage
 points to -0.25 after both revisions. The benchmark CSVs are also included.
+Open Price observation history and load the price observation demo. On June 3,
+the series close arrives at 14:01:40 UTC. Active return moves from 0.25 to 1.25
+percentage points at 14:01:50, becomes unavailable at 14:02:00, then returns
+at 0.75 at 14:02:10. Both provider CSVs are included for manual import.
 Import weekday-bars.csv with automated use and redistribution granted, then
 replay it with weekday-sessions.csv and a 60-second interval. Open Session
 returns by weekday. The March 10 shortened close adds 30 percent at 13:31:30
@@ -400,7 +404,8 @@ def main():
     fixture = ROOT / "crates/core/tests/fixtures"
     files["replay-sessions.csv"] = (fixture / "nyse-2025-replay-sessions.csv").read_bytes()
     files["replay-ohlcv.csv"] = (fixture / "nyse-2025-replay-ohlcv.csv").read_bytes()
-    for name in ("sessions", "bars", "splits", "dividends", "benchmark-bars", "benchmark-dividends"):
+    for name in ("sessions", "bars", "splits", "dividends", "benchmark-bars", "benchmark-dividends",
+                 "provider-series", "provider-benchmark"):
         files[f"total-return-{name}.csv"] = (fixture / f"synthetic-total-return-{name}.csv").read_bytes()
     files["weekday-bars.csv"] = (fixture / "synthetic-weekday-bars.csv").read_bytes()
     files["weekday-sessions.csv"] = (fixture / "synthetic-weekday-sessions.csv").read_bytes()

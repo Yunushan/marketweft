@@ -1,0 +1,6 @@
+provider,venue,symbol,bar_at,observed_at,action,open,high,low,close,volume
+synthetic-series,DEMO,TOTAL,2025-06-02T14:01:00Z,2025-06-02T14:02:00Z,upsert,100,100,100,100,20
+synthetic-series,DEMO,TOTAL,2025-06-03T14:00:00Z,2025-06-03T14:01:00Z,upsert,48,48,48,48,20
+synthetic-series,DEMO,TOTAL,2025-06-03T14:01:00Z,2025-06-03T14:01:40Z,upsert,49,49,49,49,20
+synthetic-series,DEMO,TOTAL,2025-06-03T14:01:00Z,2025-06-03T14:01:50Z,upsert,49.5,49.5,49.5,49.5,20
+synthetic-series,DEMO,TOTAL,2025-06-04T14:01:00Z,2025-06-04T14:02:00Z,upsert,55,55,55,55,20

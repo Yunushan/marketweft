@@ -23,6 +23,8 @@ The built-in demo shows these independent cutoff behaviors on June 2, 2025.
 
 Each application of the cutoffs reads the same observation history, so moving backward reproduces the earlier values. Uploaded observations stay in the current replay session.
 
+The same CSV format supplies final-bar reports to session total-return replay. The report keeps the scheduled close separate from the provider observation time. [Price observation history for total returns](historical-replay.md#price-observation-history-for-total-returns)
+
 ## Withdraw and replace a bar
 
 To record a withdrawal, use the CSV header with `action` immediately after `observed_at`. An `upsert` supplies all five OHLCV values. A `withdraw` leaves all five values empty and removes the bar at that observation cutoff.

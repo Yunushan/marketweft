@@ -395,6 +395,7 @@ const totalReturnStatuses = [
   'nonpositive-prior', 'currency-mismatch',
 ] as const;
 const TOTAL_RETURN_ROW_BYTES = 149;
+const OBSERVED_TOTAL_RETURN_ROW_BYTES = TOTAL_RETURN_ROW_BYTES + 34;
 
 export type SessionTotalReturn = {
   tradingDate: number;
@@ -427,6 +428,30 @@ export type SessionTotalReturnComparison = {
   series: SessionTotalReturn;
   benchmark: SessionTotalReturn;
   activePercent: bigint | null;
+};
+
+export type SessionTotalReturnPriceSource =
+  | { kind: 'raw'; bars: readonly Bar[] }
+  | { kind: 'provider'; csv: string };
+
+export type ObservedSessionTotalReturnLeg = Omit<SessionTotalReturnSources, 'currency'> & {
+  prices: SessionTotalReturnPriceSource;
+};
+
+export type SessionCloseObservation = {
+  barAt: number;
+  observedAt: number;
+  action: 'upsert' | 'withdraw';
+};
+
+export type ObservedSessionTotalReturn = SessionTotalReturn & {
+  priorPriceObservation: SessionCloseObservation | null;
+  currentPriceObservation: SessionCloseObservation | null;
+};
+
+export type ObservedSessionTotalReturnComparison = SessionTotalReturnComparison & {
+  series: ObservedSessionTotalReturn;
+  benchmark: ObservedSessionTotalReturn;
 };
 
 export interface SessionWeekdayReturns {
@@ -1814,6 +1839,10 @@ export interface MarketCore {
     sources: SessionTotalReturnSources): SessionTotalReturn[];
   compareSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
     series: SessionTotalReturnLeg, benchmark: SessionTotalReturnLeg): SessionTotalReturnComparison[];
+  observedSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
+    series: ObservedSessionTotalReturnLeg): ObservedSessionTotalReturn[];
+  compareObservedSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
+    series: ObservedSessionTotalReturnLeg, benchmark: ObservedSessionTotalReturnLeg): ObservedSessionTotalReturnComparison[];
   sessionWeekdayReturns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number): SessionWeekdayReturns;
   sessionRelativeVolume(calendar: string, intervalSeconds: number, bars: readonly Bar[],
     lookbackSessions: number, knownAt: number): SessionRelativeVolumePoint[];
@@ -1824,6 +1853,7 @@ export interface MarketCore {
   universeIndex(csv: string): { name: string; checkpoints: number[] };
   universeAsOf(csv: string, effectiveAt: string, knownAt: string): UniverseListing[];
   providerHistoryAsOf(csv: string, effectiveAt: string, knownAt: string): ProviderHistorySnapshot;
+  providerHistoryIdentity(csv: string): Pick<ProviderHistorySnapshot, 'provider' | 'instrument'>;
   providerBarObservations(csv: string, barAt: string, effectiveAt: string, knownAt: string): ProviderBarObservation[];
   delistingAsOf(membership: string, terms: string, listing: string, shares: number,
     effectiveAt: string, knownAt: string): DelistingValuation;
@@ -2076,6 +2106,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_session_total_returns(calendarBytes: number, intervalSeconds: number, instrumentBytes: number,
     splitsBytes: number, dividendsBytes: number): number;
   mw_compare_session_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number): number;
+  mw_observed_session_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number,
+    providerLegs: number): number;
   mw_session_weekday_returns(calendarBytes: number, intervalSeconds: number): number;
   mw_session_relative_volume(calendarBytes: number, intervalSeconds: number, lookbackSessions: number): number;
   mw_split_book(): number;
@@ -2087,6 +2119,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_universe_index(): number;
   mw_universe_as_of(): number;
   mw_provider_history_as_of(): number;
+  mw_provider_history_identity(): number;
   mw_provider_bar_observations(barAt: bigint): number;
   mw_delisting_as_of(membershipBytes: number, shares: number): number;
   mw_portfolio_as_of(membershipBytes: number, holdingsBytes: number, priceBytes: number): number;
@@ -2898,6 +2931,72 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       throw new Error('Use up to 1 MiB each for split and dividend reports.');
     }
     return [named, splits, dividends] as const;
+  }
+
+  function readObservedTotalReturn(out: DataView, offset: number): ObservedSessionTotalReturn {
+    const evidence = (position: number): SessionCloseObservation | null => {
+      const action = out.getUint8(position + 16);
+      if (action === 0) return null;
+      if (action !== 1 && action !== 2) throw new Error('Invalid provider close observation.');
+      return {
+        barAt: Number(out.getBigInt64(position, true)),
+        observedAt: Number(out.getBigInt64(position + 8, true)),
+        action: action === 1 ? 'upsert' : 'withdraw',
+      };
+    };
+    return {
+      ...readSessionTotalReturn(out, offset),
+      priorPriceObservation: evidence(offset + TOTAL_RETURN_ROW_BYTES),
+      currentPriceObservation: evidence(offset + TOTAL_RETURN_ROW_BYTES + 17),
+    };
+  }
+
+  function putTotalReturnLegs(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
+    inputs: readonly ObservedSessionTotalReturnLeg[]) {
+    if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
+    if (!Number.isSafeInteger(knownAt)) throw new Error('The observation cutoff must be integer UTC seconds.');
+    const encoded = replayCalendar(calendar, intervalSeconds,
+      Math.max(...inputs.map(input => input.prices.kind === 'raw' ? input.prices.bars.length : 0)));
+    const legs = inputs.map(leg => {
+      const fields = encodeTotalReturnSources(leg);
+      const prices = leg.prices;
+      let history: Uint8Array | undefined;
+      if (prices.kind === 'provider') {
+        if (prices.csv.length > 8 * 1024 * 1024) throw new Error('Provider history CSV exceeds 8 MiB.');
+        history = encoder.encode(prices.csv);
+        if (history.length > 8 * 1024 * 1024) throw new Error('Provider history CSV exceeds 8 MiB.');
+      }
+      const historyLength = history?.length ?? (prices.kind === 'raw' ? prices.bars.length * 48 : 0);
+      const length = 12 + historyLength + fields.reduce((size, field) => size + field.length, 0);
+      return { fields, length, prices, history };
+    });
+    const start = 11 + encoded.length;
+    const length = start + legs.reduce((size, leg) => size + leg.length, 0);
+    const ptr = api.mw_total_return_comparison_input(length);
+    if (!ptr) throw new Error('The calculation engine could not allocate total-return input.');
+    const dest = new DataView(api.memory.buffer, ptr, length);
+    const bytes = new Uint8Array(dest.buffer, dest.byteOffset, dest.byteLength);
+    bytes.set(encoder.encode(currency));
+    dest.setBigInt64(3, BigInt(knownAt), true);
+    bytes.set(encoded, 11);
+    let offset = start;
+    let providerLegs = 0;
+    for (const [index, { fields, length, prices, history }] of legs.entries()) {
+      let tail = offset + 12;
+      for (const [fieldIndex, field] of fields.entries()) {
+        dest.setUint32(offset + fieldIndex * 4, field.length, true);
+        bytes.set(field, tail);
+        tail += field.length;
+      }
+      if (prices.kind === 'raw') {
+        for (const [barIndex, bar] of prices.bars.entries()) putBar(dest, tail + barIndex * 48, bar, 'Session total returns');
+      } else if (history) {
+        bytes.set(history, tail);
+        providerLegs |= 1 << index;
+      }
+      offset += length;
+    }
+    return { calendarBytes: encoded.length, seriesBytes: legs[0].length, providerLegs };
   }
 
   function replayCalendar(calendar: string, intervalSeconds: number, count: number) {
@@ -4361,35 +4460,9 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       return Array.from({ length: out.byteLength / rowSize }, (_, index) => readSessionTotalReturn(out, rowSize * index));
     },
     compareSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark) {
-      if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
-      if (!Number.isSafeInteger(knownAt)) throw new Error('The observation cutoff must be integer UTC seconds.');
-      const encoded = replayCalendar(calendar, intervalSeconds, Math.max(series.bars.length, benchmark.bars.length));
-      const legs = [series, benchmark].map(leg => {
-        const fields = encodeTotalReturnSources(leg);
-        const length = 12 + leg.bars.length * 48 + fields.reduce((size, field) => size + field.length, 0);
-        return { fields, length, bars: leg.bars };
-      });
-      const start = 11 + encoded.length;
-      const length = start + legs[0].length + legs[1].length;
-      const ptr = api.mw_total_return_comparison_input(length);
-      if (!ptr) throw new Error('The calculation engine could not allocate comparison input.');
-      const dest = new DataView(api.memory.buffer, ptr, length);
-      const bytes = new Uint8Array(dest.buffer, dest.byteOffset, dest.byteLength);
-      bytes.set(encoder.encode(currency));
-      dest.setBigInt64(3, BigInt(knownAt), true);
-      bytes.set(encoded, 11);
-      let offset = start;
-      for (const { fields, bars, length } of legs) {
-        let tail = offset + 12;
-        for (const [index, field] of fields.entries()) {
-          dest.setUint32(offset + index * 4, field.length, true);
-          bytes.set(field, tail);
-          tail += field.length;
-        }
-        for (const [index, bar] of bars.entries()) putBar(dest, tail + index * 48, bar, 'Total-return comparison');
-        offset += length;
-      }
-      const out = output(api.mw_compare_session_total_returns(encoded.length, intervalSeconds, legs[0].length));
+      const { calendarBytes, seriesBytes } = putTotalReturnLegs(calendar, intervalSeconds, knownAt, currency,
+        [series, benchmark].map(leg => ({ ...leg, prices: { kind: 'raw', bars: leg.bars } })));
+      const out = output(api.mw_compare_session_total_returns(calendarBytes, intervalSeconds, seriesBytes));
       const rowSize = 2 * TOTAL_RETURN_ROW_BYTES + 16;
       if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
         throw new Error('Invalid session total-return comparison response size.');
@@ -4400,6 +4473,34 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         return {
           series: readSessionTotalReturn(out, offset),
           benchmark: readSessionTotalReturn(out, offset + TOTAL_RETURN_ROW_BYTES),
+          activePercent: active === -(1n << 127n) ? null : active,
+        };
+      });
+    },
+    observedSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series) {
+      const { calendarBytes, seriesBytes, providerLegs } =
+        putTotalReturnLegs(calendar, intervalSeconds, knownAt, currency, [series]);
+      const out = output(api.mw_observed_session_total_returns(calendarBytes, intervalSeconds, seriesBytes, providerLegs));
+      const rowSize = OBSERVED_TOTAL_RETURN_ROW_BYTES;
+      if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
+        throw new Error('Invalid observed session total-return response size.');
+      }
+      return Array.from({ length: out.byteLength / rowSize }, (_, index) => readObservedTotalReturn(out, rowSize * index));
+    },
+    compareObservedSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark) {
+      const { calendarBytes, seriesBytes, providerLegs } =
+        putTotalReturnLegs(calendar, intervalSeconds, knownAt, currency, [series, benchmark]);
+      const out = output(api.mw_observed_session_total_returns(calendarBytes, intervalSeconds, seriesBytes, providerLegs));
+      const rowSize = 2 * OBSERVED_TOTAL_RETURN_ROW_BYTES + 16;
+      if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
+        throw new Error('Invalid observed benchmark total-return response size.');
+      }
+      return Array.from({ length: out.byteLength / rowSize }, (_, index) => {
+        const offset = rowSize * index;
+        const active = signed128(out, offset + 2 * OBSERVED_TOTAL_RETURN_ROW_BYTES);
+        return {
+          series: readObservedTotalReturn(out, offset),
+          benchmark: readObservedTotalReturn(out, offset + OBSERVED_TOTAL_RETURN_ROW_BYTES),
           activePercent: active === -(1n << 127n) ? null : active,
         };
       });
@@ -4512,6 +4613,11 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         return { listingId, instrument, status: universeStatuses[Number(status)], changeId,
           effectiveAt: Number(effectiveAt), observedAt: Number(observedAt) };
       });
+    },
+    providerHistoryIdentity(csv) {
+      textInput(csv);
+      const [provider, instrument] = decoder.decode(output(api.mw_provider_history_identity())).split('\t');
+      return { provider, instrument };
     },
     providerHistoryAsOf(csv, effectiveAt, knownAt) {
       if ([effectiveAt, knownAt].some(value => value.length !== 20 || /[\n\r]/.test(value))) {

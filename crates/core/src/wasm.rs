@@ -86,7 +86,7 @@ pub extern "C" fn mw_trade_classification_input(len: usize) -> *mut u8 {
 
 #[no_mangle]
 pub extern "C" fn mw_total_return_comparison_input(len: usize) -> *mut u8 {
-    allocate_input(len, 2 * MAX_BARS * 48 + 5 * 1024 * 1024 + 256)
+    allocate_input(len, 2 * MAX_INPUT_BYTES + 5 * 1024 * 1024 + 256)
 }
 
 fn allocate_input(len: usize, limit: usize) -> *mut u8 {
@@ -325,6 +325,14 @@ pub extern "C" fn mw_universe_as_of() -> u32 {
             .unwrap();
         }
         Ok(text.into_bytes())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_provider_history_identity() -> u32 {
+    process(|input| {
+        let book = crate::ProviderHistory::parse(utf8(input)?)?;
+        Ok(format!("{}\t{}", book.provider(), book.instrument()).into_bytes())
     })
 }
 
@@ -5759,23 +5767,38 @@ fn encode_session_total_return(bytes: &mut Vec<u8>, row: crate::SessionTotalRetu
 
 struct TotalReturnInput<'a> {
     instrument: Instrument,
-    bars: Vec<Bar>,
+    prices: TotalReturnInputPrices,
     splits_csv: Option<&'a str>,
     dividends_csv: Option<&'a str>,
 }
 
+enum TotalReturnInputPrices {
+    Raw(Vec<Bar>),
+    Provider(crate::ProviderHistory),
+}
+
 impl TotalReturnInput<'_> {
-    fn as_series(&self) -> crate::SessionTotalReturnSeries<'_> {
-        crate::SessionTotalReturnSeries {
+    fn as_series(&self) -> crate::ObservedSessionTotalReturnSeries<'_> {
+        crate::ObservedSessionTotalReturnSeries {
             instrument: &self.instrument,
-            bars: &self.bars,
+            prices: match &self.prices {
+                TotalReturnInputPrices::Raw(bars) => {
+                    crate::SessionTotalReturnPriceSource::Raw(bars)
+                }
+                TotalReturnInputPrices::Provider(history) => {
+                    crate::SessionTotalReturnPriceSource::Provider(history)
+                }
+            },
             splits_csv: self.splits_csv,
             dividends_csv: self.dividends_csv,
         }
     }
 }
 
-fn decode_total_return_series(mut input: &[u8]) -> Result<TotalReturnInput<'_>, String> {
+fn decode_total_return_series(
+    mut input: &[u8],
+    provider: bool,
+) -> Result<TotalReturnInput<'_>, String> {
     let (lengths, rest) = input
         .split_first_chunk::<12>()
         .ok_or("Missing total-return series lengths.")?;
@@ -5799,9 +5822,47 @@ fn decode_total_return_series(mut input: &[u8]) -> Result<TotalReturnInput<'_>, 
     }
     Ok(TotalReturnInput {
         instrument,
-        bars: decode_bars(input)?,
+        prices: if provider {
+            TotalReturnInputPrices::Provider(crate::ProviderHistory::parse(utf8(input)?)?)
+        } else {
+            TotalReturnInputPrices::Raw(decode_bars(input)?)
+        },
         splits_csv: (!splits.is_empty()).then_some(splits),
         dividends_csv: (!dividends.is_empty()).then_some(dividends),
+    })
+}
+
+struct TotalReturnFrame<'a> {
+    currency: &'a str,
+    known: i64,
+    sessions: Vec<crate::Session>,
+    series: &'a [u8],
+    benchmark: &'a [u8],
+}
+
+fn decode_total_return_frame(
+    input: &[u8],
+    calendar_bytes: usize,
+    series_bytes: usize,
+) -> Result<TotalReturnFrame<'_>, String> {
+    let (currency, input) = input
+        .split_first_chunk::<3>()
+        .ok_or("Missing quote currency.")?;
+    let (clock, input) = input
+        .split_first_chunk::<8>()
+        .ok_or("Missing observation time.")?;
+    let (calendar, input) = input
+        .split_at_checked(calendar_bytes)
+        .ok_or("Invalid calendar length.")?;
+    let (series, benchmark) = input
+        .split_at_checked(series_bytes)
+        .ok_or("Invalid comparison series length.")?;
+    Ok(TotalReturnFrame {
+        currency: utf8(currency)?,
+        known: i64::from_le_bytes(*clock),
+        sessions: parse_sessions(utf8(calendar)?)?,
+        series,
+        benchmark,
     })
 }
 
@@ -5812,32 +5873,89 @@ pub extern "C" fn mw_compare_session_total_returns(
     series_bytes: usize,
 ) -> u32 {
     process(|input| {
-        let (currency, input) = input
-            .split_first_chunk::<3>()
-            .ok_or("Missing quote currency.")?;
-        let (clock, input) = input
-            .split_first_chunk::<8>()
-            .ok_or("Missing observation time.")?;
-        let (calendar, input) = input
-            .split_at_checked(calendar_bytes)
-            .ok_or("Invalid calendar length.")?;
-        let (series, benchmark) = input
-            .split_at_checked(series_bytes)
-            .ok_or("Invalid comparison series length.")?;
-        let series = decode_total_return_series(series)?;
-        let benchmark = decode_total_return_series(benchmark)?;
-        let rows = crate::compare_session_total_returns(
-            &parse_sessions(utf8(calendar)?)?,
+        let frame = decode_total_return_frame(input, calendar_bytes, series_bytes)?;
+        let series = decode_total_return_series(frame.series, false)?;
+        let benchmark = decode_total_return_series(frame.benchmark, false)?;
+        let rows = crate::compare_observed_session_total_returns(
+            &frame.sessions,
             interval,
-            i64::from_le_bytes(*clock),
-            utf8(currency)?,
+            frame.known,
+            frame.currency,
             series.as_series(),
             benchmark.as_series(),
         )?;
         let mut bytes = Vec::with_capacity(rows.len() * 314);
         for row in rows {
-            encode_session_total_return(&mut bytes, row.series);
-            encode_session_total_return(&mut bytes, row.benchmark);
+            encode_session_total_return(&mut bytes, row.series.row);
+            encode_session_total_return(&mut bytes, row.benchmark.row);
+            bytes.extend_from_slice(&row.active_percent.unwrap_or(i128::MIN).to_le_bytes());
+        }
+        Ok(bytes)
+    })
+}
+
+fn encode_observed_total_return(bytes: &mut Vec<u8>, row: crate::ObservedSessionTotalReturn) {
+    encode_session_total_return(bytes, row.row);
+    for observation in [row.prior_price_observation, row.current_price_observation] {
+        let (bar_at, reported, kind) = observation.map_or((0, 0, 0), |value| {
+            (
+                value.bar_at,
+                value.observed_at,
+                if value.withdrawn { 2 } else { 1 },
+            )
+        });
+        bytes.extend_from_slice(&bar_at.to_le_bytes());
+        bytes.extend_from_slice(&reported.to_le_bytes());
+        bytes.push(kind);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn mw_observed_session_total_returns(
+    calendar_bytes: usize,
+    interval: u32,
+    series_bytes: usize,
+    provider_legs: u32,
+) -> u32 {
+    process(|input| {
+        let frame = decode_total_return_frame(input, calendar_bytes, series_bytes)?;
+        if provider_legs > 3 || (frame.benchmark.is_empty() && provider_legs & 2 != 0) {
+            return Err("Invalid total-return price sources.".into());
+        }
+        let series = decode_total_return_series(frame.series, provider_legs & 1 != 0)?;
+        let series = series.as_series();
+        if frame.benchmark.is_empty() {
+            let rows = crate::observed_session_total_returns(
+                &frame.sessions,
+                series.prices,
+                crate::SessionTotalReturnQuery {
+                    instrument: series.instrument,
+                    currency: frame.currency,
+                    interval_seconds: interval,
+                    known_through: frame.known,
+                    splits_csv: series.splits_csv,
+                    dividends_csv: series.dividends_csv,
+                },
+            )?;
+            let mut bytes = Vec::with_capacity(rows.len() * 183);
+            for row in rows {
+                encode_observed_total_return(&mut bytes, row);
+            }
+            return Ok(bytes);
+        }
+        let benchmark = decode_total_return_series(frame.benchmark, provider_legs & 2 != 0)?;
+        let rows = crate::compare_observed_session_total_returns(
+            &frame.sessions,
+            interval,
+            frame.known,
+            frame.currency,
+            series,
+            benchmark.as_series(),
+        )?;
+        let mut bytes = Vec::with_capacity(rows.len() * 382);
+        for row in rows {
+            encode_observed_total_return(&mut bytes, row.series);
+            encode_observed_total_return(&mut bytes, row.benchmark);
             bytes.extend_from_slice(&row.active_percent.unwrap_or(i128::MIN).to_le_bytes());
         }
         Ok(bytes)
