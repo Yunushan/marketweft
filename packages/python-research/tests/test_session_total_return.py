@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from marketweft_research import ResearchEngine, ResearchError
+from marketweft_research import ResearchEngine, ResearchError, SessionTotalReturnLeg
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -14,6 +14,10 @@ FIXTURES = ROOT / "crates/core/tests/fixtures"
 CALENDAR, BARS, SPLITS, DIVIDENDS = (
     (FIXTURES / f"synthetic-total-return-{kind}.csv").read_text(encoding="utf-8")
     for kind in ("sessions", "bars", "splits", "dividends")
+)
+BENCHMARK_BARS, BENCHMARK_DIVIDENDS = (
+    (FIXTURES / f"synthetic-total-return-benchmark-{kind}.csv").read_text(encoding="utf-8")
+    for kind in ("bars", "dividends")
 )
 
 
@@ -25,6 +29,49 @@ class SessionTotalReturnTests(unittest.TestCase):
         options = dict(instrument="DEMO:TOTAL", currency="USD", interval_seconds=60,
                        splits_csv=SPLITS, dividends_csv=DIVIDENDS)
         return self.engine.session_total_returns(CALENDAR, BARS, known_at=cutoff, **(options | changes))
+
+    def comparison(self, cutoff, **changes):
+        options = dict(
+            series=SessionTotalReturnLeg("DEMO:TOTAL", BARS, SPLITS, DIVIDENDS),
+            benchmark=SessionTotalReturnLeg("DEMO:BENCHMARK", BENCHMARK_BARS, dividends_csv=BENCHMARK_DIVIDENDS),
+            currency="USD", interval_seconds=60,
+        )
+        return self.engine.compare_session_total_returns(CALENDAR, known_at=cutoff, **(options | changes))
+
+    def test_benchmark_sdk_returns_both_vintages_and_independent_session_gaps(self):
+        cutoff = "2025-06-03T14:01:30Z"
+        original = self.comparison(cutoff)
+        row = original.sessions[1]
+        self.assertEqual((row.series.percent, row.benchmark.percent, row.active_percent),
+                         (1_000_000, 750_000, 250_000))
+        self.assertEqual(self.comparison("2025-06-04T14:00:15Z").sessions[1].active_percent, 750_000)
+        self.assertEqual(self.comparison("2025-06-04T14:01:00Z").sessions[1].active_percent, -250_000)
+        rows = self.comparison("2025-06-09T14:02:00Z").sessions
+        self.assertEqual((rows[-1].series.percent, rows[-1].benchmark.status, rows[-1].active_percent),
+                         (5_000_000, "missing-prior", None))
+        self.assertEqual(self.comparison(cutoff), original)
+
+    def test_benchmark_sdk_rejects_inconsistent_native_active_return_and_invalid_sources(self):
+        cutoff = "2025-06-03T14:01:30Z"
+        with self.assertRaises(ValueError):
+            self.comparison(cutoff, benchmark=SessionTotalReturnLeg("DEMO:TOTAL", BARS))
+        with self.assertRaises(TypeError):
+            self.comparison(cutoff, benchmark={"instrument": "DEMO:BENCHMARK"})
+        with self.assertRaisesRegex(ValueError, "8 MiB"):
+            self.comparison(cutoff, benchmark=SessionTotalReturnLeg("DEMO:BENCHMARK", "x" * (8 * 1024 * 1024 + 1)))
+        invoke = self.engine._invoke
+        for old, new, reason in (
+            (b"A\t250000\n", b"A\t250002\n", "differs from the leg evidence"),
+            (b"A\t\n", b"A\t0\n", "requires both leg returns"),
+        ):
+            with self.subTest(reason=reason):
+                def corrupt(*args):
+                    output = invoke(*args)
+                    self.assertIn(old, output)
+                    return output.replace(old, new, 1)
+                with patch.object(self.engine, "_invoke", side_effect=corrupt):
+                    with self.assertRaisesRegex(ResearchError, reason):
+                        self.comparison(cutoff)
 
     def test_exact_short_close_and_late_revision_rewind(self):
         initial = self.report("2025-06-03T14:01:29Z")

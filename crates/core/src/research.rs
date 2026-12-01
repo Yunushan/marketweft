@@ -58,6 +58,9 @@ pub const MAX_TRADE_MARKOUTS_REQUEST_BYTES: usize = 2 * MAX_INPUT_BYTES + 256;
 pub const MAX_DIVIDEND_LEDGER_REQUEST_BYTES: usize = 2 * MAX_CASH_DIVIDEND_CSV_BYTES + 256;
 pub const MAX_SESSION_TOTAL_RETURN_REQUEST_BYTES: usize =
     MAX_CALENDAR_CSV_BYTES + 1024 * 1024 + MAX_CASH_DIVIDEND_CSV_BYTES + MAX_INPUT_BYTES + 256;
+pub const MAX_SESSION_TOTAL_RETURN_COMPARISON_BYTES: usize = MAX_CALENDAR_CSV_BYTES
+    + 2 * (1024 * 1024 + MAX_CASH_DIVIDEND_CSV_BYTES + MAX_INPUT_BYTES)
+    + 512;
 pub const MAX_SESSION_WEEKDAY_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
 pub const MAX_SESSION_VOLUME_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
 pub const MAX_CANDLE_PATTERN_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 128;
@@ -347,35 +350,138 @@ pub fn session_total_returns_request(bytes: &[u8]) -> Result<String, String> {
         rows.len()
     );
     for row in rows {
-        write!(result, "R\t{}\t{}", row.trading_date, row.closed_at).unwrap();
-        for close in [row.prior, row.current] {
-            if let Some(value) = close {
-                write!(result, "\t{}\t{}", value.at, value.ticks).unwrap();
-            } else {
-                result.push_str("\t\t");
-            }
-        }
-        write!(
-            result,
-            "\t{}\t{}\t{}\t{}",
-            row.split_numerator, row.split_denominator, row.split_count, row.dividend_count,
-        )
-        .unwrap();
-        for value in [
-            row.split_report_at.map(i128::from),
-            row.dividend_report_at.map(i128::from),
-            row.cash_ticks,
-            row.percent,
-            row.index_ticks,
-        ] {
-            result.push('\t');
-            if let Some(value) = value {
-                write!(result, "{value}").unwrap();
-            }
-        }
-        writeln!(result, "\t{}", row.status.as_str()).unwrap();
+        write_session_total_return_row(&mut result, row);
     }
     Ok(result)
+}
+
+fn write_session_total_return_row(result: &mut String, row: crate::SessionTotalReturn) {
+    write!(result, "R\t{}\t{}", row.trading_date, row.closed_at).unwrap();
+    for close in [row.prior, row.current] {
+        if let Some(value) = close {
+            write!(result, "\t{}\t{}", value.at, value.ticks).unwrap();
+        } else {
+            result.push_str("\t\t");
+        }
+    }
+    write!(
+        result,
+        "\t{}\t{}\t{}\t{}",
+        row.split_numerator, row.split_denominator, row.split_count, row.dividend_count,
+    )
+    .unwrap();
+    for value in [
+        row.split_report_at.map(i128::from),
+        row.dividend_report_at.map(i128::from),
+        row.cash_ticks,
+        row.percent,
+        row.index_ticks,
+    ] {
+        result.push('\t');
+        if let Some(value) = value {
+            write!(result, "{value}").unwrap();
+        }
+    }
+    writeln!(result, "\t{}", row.status.as_str()).unwrap();
+}
+
+/// Compare two bounded raw histories under the same calendar and observation cutoff.
+pub fn session_total_return_comparison_request(bytes: &[u8]) -> Result<String, String> {
+    const TAG: &str = "marketweft-session-total-return-comparison";
+    if bytes.len() > MAX_SESSION_TOTAL_RETURN_COMPARISON_BYTES {
+        return Err("Total-return comparison exceeds its byte limit.".into());
+    }
+    let request =
+        std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 total-return comparison request.")?;
+    let (header, mut payload) = request
+        .split_once('\n')
+        .ok_or("Missing total-return comparison request header.")?;
+    let fields: Vec<_> = header.splitn(15, '\t').collect();
+    let [TAG, "1", calendar_bytes, interval, known, currency, series, series_splits, series_dividends, series_bars, benchmark, benchmark_splits, benchmark_dividends, benchmark_bars] =
+        fields.as_slice()
+    else {
+        return Err("Invalid total-return comparison protocol or version.".into());
+    };
+    let interval = interval
+        .parse::<u32>()
+        .map_err(|_| "Use a positive whole-second bar interval.")?;
+    let known = exact_utc(known).ok_or("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")?;
+    let instrument = |name: &str| {
+        let (venue, symbol) = name
+            .split_once(':')
+            .ok_or("Use a canonical VENUE:SYMBOL instrument.")?;
+        let id = Instrument::new(venue, symbol)?;
+        if id.to_string() != name {
+            return Err("Use a canonical VENUE:SYMBOL instrument.".into());
+        }
+        Ok::<_, String>(id)
+    };
+    let series_id = instrument(series)?;
+    let benchmark_id = instrument(benchmark)?;
+    let calendar = take_comparison_csv(&mut payload, calendar_bytes, MAX_CALENDAR_CSV_BYTES)?;
+    let series_splits = take_comparison_csv(&mut payload, series_splits, 1024 * 1024)?;
+    let series_dividends =
+        take_comparison_csv(&mut payload, series_dividends, MAX_CASH_DIVIDEND_CSV_BYTES)?;
+    let series_bars = take_comparison_csv(&mut payload, series_bars, MAX_INPUT_BYTES)?;
+    let benchmark_splits = take_comparison_csv(&mut payload, benchmark_splits, 1024 * 1024)?;
+    let benchmark_dividends = take_comparison_csv(
+        &mut payload,
+        benchmark_dividends,
+        MAX_CASH_DIVIDEND_CSV_BYTES,
+    )?;
+    let benchmark_bars = take_comparison_csv(&mut payload, benchmark_bars, MAX_INPUT_BYTES)?;
+    if !payload.is_empty() {
+        return Err("The comparison request has trailing data.".into());
+    }
+    let rows = crate::compare_session_total_returns(
+        &crate::parse_sessions(calendar)?,
+        interval,
+        known,
+        currency,
+        crate::SessionTotalReturnSeries {
+            instrument: &series_id,
+            bars: &parse_csv(series_bars)?,
+            splits_csv: (!series_splits.is_empty()).then_some(series_splits),
+            dividends_csv: (!series_dividends.is_empty()).then_some(series_dividends),
+        },
+        crate::SessionTotalReturnSeries {
+            instrument: &benchmark_id,
+            bars: &parse_csv(benchmark_bars)?,
+            splits_csv: (!benchmark_splits.is_empty()).then_some(benchmark_splits),
+            dividends_csv: (!benchmark_dividends.is_empty()).then_some(benchmark_dividends),
+        },
+    )?;
+    let mut result = format!(
+        "{TAG}\t{PROTOCOL_VERSION}\t{}\nS\t{series_id}\t{benchmark_id}\t{currency}\t{interval}\t{known}\n",
+        rows.len()
+    );
+    for row in rows {
+        write_session_total_return_row(&mut result, row.series);
+        write_session_total_return_row(&mut result, row.benchmark);
+        result.push_str("A\t");
+        if let Some(value) = row.active_percent {
+            write!(result, "{value}").unwrap();
+        }
+        result.push('\n');
+    }
+    Ok(result)
+}
+
+fn take_comparison_csv<'a>(
+    payload: &mut &'a str,
+    bytes: &str,
+    maximum: usize,
+) -> Result<&'a str, String> {
+    let length = bytes
+        .parse::<usize>()
+        .ok()
+        .filter(|length| *length <= maximum)
+        .ok_or("Invalid comparison CSV byte length.")?;
+    let (csv, rest) = payload
+        .split_at_checked(length)
+        .ok_or("Comparison CSV byte length exceeds the payload or splits a UTF-8 character.")?;
+    *payload = rest;
+    Ok(csv)
 }
 
 /// Group completed raw session returns by the trading weekday in the supplied calendar.

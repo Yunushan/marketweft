@@ -75,6 +75,12 @@ The June 3 demo close gives 1% for the series and 0.75% for the benchmark, or 0.
 
 The TypeScript SDK exposes `compareSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark)`. Each leg supplies `instrument`, `bars` and optional `splitsCsv` and `dividendsCsv`. The exact `activePercent` is a bigint in millionths of a percentage point or null. [TypeScript SDK](../packages/research/README.md#session-total-return-comparison).
 
+#### Headless benchmark comparison
+
+Run `marketweft-research session-total-return-comparison` for the same calculation. The native input begins with one UTF-8, tab-delimited header. It contains the tag `marketweft-session-total-return-comparison`, version `1`, calendar byte length, bar interval seconds, exact UTC cutoff and quote currency. Next give the series instrument and its split, dividend and OHLCV byte lengths, followed by the benchmark instrument and its three byte lengths in the same order. Append the calendar and both sets of CSVs after the newline, with no added separators. A zero length omits an optional action file. Use at most 1 MiB for each calendar or action CSV and 8 MiB of OHLCV per leg.
+
+The response begins with the tag, version and paired row count. The settings line is `S` followed by the two instruments, currency, interval and cutoff in Unix seconds. Each session has two `R` rows in the same format as the single-instrument report, followed by an `A` row containing the active percentage in signed millionths. An empty active field means one leg had no return. [Python SDK](../packages/python-research/README.md#benchmark-relative-session-total-returns) · [Read-only MCP comparison](local-mcp-research.md#benchmark-relative-session-total-returns).
+
 ## Session returns by weekday
 
 Under **Historical replay**, start a replay with an authorized session calendar and raw OHLCV. Open **Session returns by weekday** and step the replay clock. The table groups Monday through Sunday by the calendar’s local trading date. That date uses the UTC offset of the session opening.

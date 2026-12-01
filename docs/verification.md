@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.372.0 · Headless benchmark total returns
+
+- Native wire tests verify both evidence rows, the exact negative active return and rejection of oversized, truncated, non-UTF-8 and ambiguous requests.
+- The installed Python wheel and official MCP client reproduce independent report revisions, exact rewind and missing-leg evidence across pages. The Python SDK rejects altered or unavailable active values that disagree with their leg evidence.
+
 ## 0.371.0 · Benchmark-relative session total returns
 
 - Rust, Wasm and TypeScript preserve independent leg statuses and round the active return from the exact fractions. The sub-tick fixture yields an active tick even though both displayed returns round to zero.

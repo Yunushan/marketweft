@@ -33,6 +33,7 @@ __all__ = [
     "ScreenPrice", "ScreenReport", "ScreenResult", "ScreenRow",
     "SectorHeatmap", "SectorHeatmapComparison", "SectorHeatmapGroup", "SectorHeatmapListing",
     "SessionReturnClose", "SessionReturnPoint", "SessionWeekday", "SessionWeekdayDistribution",
+    "SessionTotalReturnComparisonPoint", "SessionTotalReturnComparisonSnapshot", "SessionTotalReturnLeg",
     "SessionTotalReturnPoint", "SessionTotalReturnSnapshot",
     "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
@@ -80,6 +81,7 @@ _TRADE_MARKOUTS_PROTOCOL = "marketweft-recorded-trade-markouts"
 _DIVIDEND_LEDGER_PROTOCOL = "marketweft-dividend-ledger"
 _SESSION_RELATIVE_VOLUME_PROTOCOL = "marketweft-session-relative-volume"
 _SESSION_TOTAL_RETURN_PROTOCOL = "marketweft-session-total-returns"
+_SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL = "marketweft-session-total-return-comparison"
 _TOTAL_RETURN_STATUSES = (
     "baseline", "complete", "missing-close", "missing-prior",
     "nonpositive-close", "nonpositive-prior", "currency-mismatch",
@@ -585,6 +587,31 @@ class SessionTotalReturnSnapshot:
     interval_seconds: int
     known_at: int
     sessions: tuple[SessionTotalReturnPoint, ...]
+
+
+@dataclass(frozen=True)
+class SessionTotalReturnLeg:
+    instrument: str
+    bars_csv: str
+    splits_csv: str | None = None
+    dividends_csv: str | None = None
+
+
+@dataclass(frozen=True)
+class SessionTotalReturnComparisonPoint:
+    series: SessionTotalReturnPoint
+    benchmark: SessionTotalReturnPoint
+    active_percent: int | None
+
+
+@dataclass(frozen=True)
+class SessionTotalReturnComparisonSnapshot:
+    instrument: str
+    benchmark: str
+    currency: str
+    interval_seconds: int
+    known_at: int
+    sessions: tuple[SessionTotalReturnComparisonPoint, ...]
 
 
 @dataclass(frozen=True)
@@ -1479,11 +1506,14 @@ def _session_total_returns(
         raise ResearchError("Invalid session total-return row count.")
     if lines[0].split("\t") != ["S", instrument, currency, str(interval), str(cutoff)]:
         raise ResearchError("Session total-return settings differ from the request.")
+    return SessionTotalReturnSnapshot(instrument, currency, interval, cutoff, _session_total_return_points(lines[1:], cutoff))
 
+
+def _session_total_return_points(lines: list[str], cutoff: int) -> tuple[SessionTotalReturnPoint, ...]:
     previous_time, previous_close = _MIN_UTC_SECOND - 1, None
     baseline_seen, index_linked = False, False
     sessions = []
-    for line in lines[1:]:
+    for line in lines:
         fields = line.split("\t")
         if len(fields) != 17 or fields[0] != "R" or fields[16] not in _TOTAL_RETURN_STATUSES:
             raise ResearchError("Invalid session total-return row.")
@@ -1537,7 +1567,64 @@ def _session_total_returns(
             dividend_count, split_report_at, dividend_report_at, cash, percent, index, expected_status,
         ))
         previous_time, previous_close = closed_at, current
-    return SessionTotalReturnSnapshot(instrument, currency, interval, cutoff, tuple(sessions))
+    return tuple(sessions)
+
+
+def _session_total_return_comparison(
+    output: bytes, series: str, benchmark: str, currency: str, cutoff: int, interval: int,
+) -> SessionTotalReturnComparisonSnapshot:
+    count, lines = _response(output, _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL)
+    count = _whole(count)
+    if not 0 <= count <= _MAX_WEEKDAY_SESSIONS or len(lines) != count * 3 + 1:
+        raise ResearchError("Invalid total-return comparison row count.")
+    if lines[0].split("\t") != ["S", series, benchmark, currency, str(interval), str(cutoff)]:
+        raise ResearchError("Total-return comparison settings differ from the request.")
+    a = _session_total_return_points(lines[1::3], cutoff)
+    b = _session_total_return_points(lines[2::3], cutoff)
+    sessions = []
+    for primary, reference, line in zip(a, b, lines[3::3]):
+        if (primary.trading_date, primary.closed_at) != (reference.trading_date, reference.closed_at):
+            raise ResearchError("The comparison legs have different scheduled closes.")
+        tag, separator, value = line.partition("\t")
+        if not separator or tag != "A":
+            raise ResearchError("Invalid active-return row.")
+        active = _i128(value) if value else None
+        left, right = primary.percent, reference.percent
+        if left is None or right is None:
+            if active is not None:
+                raise ResearchError("An active return requires both leg returns.")
+        elif active is None or abs(left - right - active) > 1:
+            raise ResearchError("The active return differs from the leg evidence.")
+        sessions.append(SessionTotalReturnComparisonPoint(primary, reference, active))
+    return SessionTotalReturnComparisonSnapshot(series, benchmark, currency, interval, cutoff, tuple(sessions))
+
+
+def _total_return_cutoff(currency: str, interval_seconds: int, known_at: str) -> int:
+    if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
+        raise ValueError("Use a three-letter uppercase quote currency.")
+    if type(interval_seconds) is not int or not 1 <= interval_seconds <= 86_400:
+        raise ValueError("Use a bar interval of 1–86,400 whole seconds.")
+    if not isinstance(known_at, str) or not _UTC.fullmatch(known_at):
+        raise ValueError("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")
+    try:
+        return _epoch_second(datetime.fromisoformat(known_at[:-1]))
+    except ValueError as error:
+        raise ValueError("Use a valid UTC observation cutoff.") from error
+
+
+def _total_return_leg_bytes(leg: SessionTotalReturnLeg) -> tuple[bytes, bytes, bytes]:
+    if not isinstance(leg, SessionTotalReturnLeg) or not isinstance(leg.bars_csv, str):
+        raise TypeError("Supply each leg as a SessionTotalReturnLeg with OHLCV CSV contents as text.")
+    if not isinstance(leg.instrument, str) or not _INSTRUMENT.fullmatch(leg.instrument):
+        raise ValueError("Use a canonical VENUE:SYMBOL for total returns.")
+    if any(value is not None and not isinstance(value, str) for value in (leg.splits_csv, leg.dividends_csv)):
+        raise TypeError("Supply the optional split and dividend CSV contents as text.")
+    splits = (leg.splits_csv or "").encode("utf-8")
+    dividends = (leg.dividends_csv or "").encode("utf-8")
+    bars = leg.bars_csv.encode("utf-8")
+    if max(len(splits), len(dividends)) > _MAX_SESSION_CALENDAR_BYTES or len(bars) > _MAX_CSV:
+        raise ValueError("Use up to 1 MiB per split or dividend CSV and 8 MiB of OHLCV per instrument.")
+    return splits, dividends, bars
 
 
 def _session_weekday_returns(output: bytes, cutoff: int, interval: int) -> SessionWeekdayReturns:
@@ -2893,16 +2980,7 @@ class ResearchEngine:
             raise TypeError("Supply the optional split and dividend CSV contents as text.")
         if not isinstance(instrument, str) or not _INSTRUMENT.fullmatch(instrument):
             raise ValueError("Use a canonical VENUE:SYMBOL for total returns.")
-        if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
-            raise ValueError("Use a three-letter uppercase quote currency.")
-        if type(interval_seconds) is not int or not 1 <= interval_seconds <= 86_400:
-            raise ValueError("Use a bar interval of 1–86,400 whole seconds.")
-        if not isinstance(known_at, str) or not _UTC.fullmatch(known_at):
-            raise ValueError("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")
-        try:
-            cutoff = _epoch_second(datetime.fromisoformat(known_at[:-1]))
-        except ValueError as error:
-            raise ValueError("Use a valid UTC observation cutoff.") from error
+        cutoff = _total_return_cutoff(currency, interval_seconds, known_at)
         calendar, splits, dividends, bars = (
             value.encode("utf-8") for value in (calendar_csv, splits_csv or "", dividends_csv or "", bars_csv)
         )
@@ -2913,6 +2991,30 @@ class ResearchEngine:
         output = self._invoke(header.encode("ascii") + b"\n" + calendar + splits + dividends + bars,
                               "session-total-returns")
         return _session_total_returns(output, instrument, currency, cutoff, interval_seconds)
+
+    def compare_session_total_returns(
+        self, calendar_csv: str, *, series: SessionTotalReturnLeg, benchmark: SessionTotalReturnLeg,
+        currency: str, interval_seconds: int, known_at: str,
+    ) -> SessionTotalReturnComparisonSnapshot:
+        """Compare two raw histories on one session grid and one observation cutoff."""
+        if not isinstance(calendar_csv, str):
+            raise TypeError("Supply the session calendar CSV contents as text.")
+        cutoff = _total_return_cutoff(currency, interval_seconds, known_at)
+        calendar = calendar_csv.encode("utf-8")
+        if len(calendar) > _MAX_SESSION_CALENDAR_BYTES:
+            raise ValueError("Use up to 1 MiB of session calendar CSV.")
+        source, reference = _total_return_leg_bytes(series), _total_return_leg_bytes(benchmark)
+        if series.instrument == benchmark.instrument:
+            raise ValueError("Choose two different instruments for the total-return comparison.")
+        header = "\t".join((
+            _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL, "1", str(len(calendar)), str(interval_seconds),
+            known_at, currency, series.instrument, *map(str, map(len, source)),
+            benchmark.instrument, *map(str, map(len, reference)),
+        ))
+        output = self._invoke(b"".join((header.encode("ascii"), b"\n", calendar, *source, *reference)),
+                              "session-total-return-comparison")
+        return _session_total_return_comparison(output, series.instrument, benchmark.instrument,
+                                                currency, cutoff, interval_seconds)
 
     def session_weekday_returns(
         self, calendar_csv: str, bars_csv: str, *, interval_seconds: int, known_at: str,

@@ -5,7 +5,7 @@ Evaluate local OHLCV formulas with the native MarketWeft Rust engine. The Python
 Download the wheel from `python-research-sdk-attempt-N` and the engine executable for your OS and architecture from a matching `python-research-engine-*` artifact. Extract both archives. On Linux and macOS, run `chmod +x marketweft-research` after extraction. [GitHub Actions](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml).
 
 ```sh
-python -m pip install --no-index --no-deps ./marketweft_research-0.55.0-py3-none-any.whl
+python -m pip install --no-index --no-deps ./marketweft_research-0.56.0-py3-none-any.whl
 ```
 
 To use a source checkout, build the engine and install the Python client with Python 3.10 or later.
@@ -77,6 +77,35 @@ print(report.sessions[-1].index_ticks)  # 101500000
 ```
 
 The result carries both raw closes, the exact split factor, the latest report times, gross ex-date cash per prior share, the session percentage and its linked index. Missing values are `None`. The portable browser package contains the four example CSVs. [Native process format](../../docs/historical-replay.md#native-and-python-session-total-returns) · [Read-only MCP tool](../../docs/local-mcp-research.md#session-total-returns)
+
+## Benchmark-relative session total returns
+
+Construct two `SessionTotalReturnLeg` inputs and call `ResearchEngine.compare_session_total_returns` with a shared session calendar, currency, bar interval and UTC cutoff.
+
+```python
+from pathlib import Path
+from marketweft_research import ResearchEngine, SessionTotalReturnLeg
+
+def read(name):
+    return Path(name).read_text(encoding="utf-8")
+
+engine = ResearchEngine("./marketweft-research")
+report = engine.compare_session_total_returns(
+    read("total-return-sessions.csv"),
+    series=SessionTotalReturnLeg(
+        "DEMO:TOTAL", read("total-return-bars.csv"),
+        read("total-return-splits.csv"), read("total-return-dividends.csv"),
+    ),
+    benchmark=SessionTotalReturnLeg(
+        "DEMO:BENCHMARK", read("total-return-benchmark-bars.csv"),
+        dividends_csv=read("total-return-benchmark-dividends.csv"),
+    ),
+    interval_seconds=60, currency="USD", known_at="2025-06-04T14:01:00Z",
+)
+assert report.sessions[1].active_percent == -250_000
+```
+
+Each session holds the full `series` and `benchmark` evidence and its signed `active_percent` in millionths of a percentage point. A missing return on either leg produces `None` for the difference. [Native process format](../../docs/historical-replay.md#headless-benchmark-comparison) · [Read-only MCP tool](../../docs/local-mcp-research.md#benchmark-relative-session-total-returns).
 
 ## Session returns by weekday
 

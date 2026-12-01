@@ -10,7 +10,7 @@ from typing import BinaryIO
 
 from . import (
     FinancialMultiples, FinancialSnapshot, FormulaFunction, FxAmount, ResearchEngine, ResearchError, ScenarioAllocation,
-    RecordedMarkoutQuote, ScreenComparisonLeg, ScreenPrice,
+    RecordedMarkoutQuote, ScreenComparisonLeg, ScreenPrice, SessionTotalReturnLeg, SessionTotalReturnPoint,
 )
 from . import (
     _MAX_CONCENTRATION_POSITIONS, _MAX_CSV, _MAX_EQUITY_TARGET_ROWS, _MAX_FINANCIAL_CSV, _MAX_FX_CURRENCIES, _MAX_MACRO_CSV, _MAX_MACRO_REPORTS,
@@ -20,7 +20,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.31.0"
+SERVER_VERSION = "0.32.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -47,6 +47,7 @@ RECORDED_TRADE_MARKOUTS_TOOL_NAME = "recorded_trade_markouts"
 DIVIDEND_LEDGER_TOOL_NAME = "dividend_ledger"
 SESSION_RELATIVE_VOLUME_TOOL_NAME = "session_relative_volume"
 SESSION_TOTAL_RETURN_TOOL_NAME = "session_total_returns"
+TOTAL_RETURN_COMPARISON_TOOL_NAME = "compare_session_total_returns"
 SESSION_WEEKDAY_RETURNS_TOOL_NAME = "session_weekday_returns"
 PORTFOLIO_FX_TOOL_NAME = "portfolio_fx_as_of"
 EQUITY_CONCENTRATION_TOOL_NAME = "equity_concentration_as_of"
@@ -1199,6 +1200,34 @@ SESSION_TOTAL_RETURN_TOOL = {
     "outputSchema": SESSION_TOTAL_RETURN_OUTPUT,
 }
 
+_TOTAL_RETURN_LEG_INPUT = _object_schema({
+    key: SESSION_TOTAL_RETURN_INPUT["properties"][key]
+    for key in ("instrument", "bars_csv", *_TOTAL_RETURN_REPORTS)
+}, optional=_TOTAL_RETURN_REPORTS)
+TOTAL_RETURN_COMPARISON_INPUT = _object_schema({
+    **{key: SESSION_TOTAL_RETURN_INPUT["properties"][key]
+       for key in ("calendar_csv", "currency", "known_at", "interval_seconds", "offset", "limit")},
+    "series": _TOTAL_RETURN_LEG_INPUT,
+    "benchmark": _TOTAL_RETURN_LEG_INPUT,
+}, optional=("offset", "limit"))
+_TOTAL_RETURN_ROW_OUTPUT = SESSION_TOTAL_RETURN_OUTPUT["properties"]["rows"]["items"]
+TOTAL_RETURN_COMPARISON_OUTPUT = _object_schema({
+    **SESSION_TOTAL_RETURN_OUTPUT["properties"],
+    "benchmark": _CANONICAL_INSTRUMENT,
+    "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
+        "series": _TOTAL_RETURN_ROW_OUTPUT,
+        "benchmark": _TOTAL_RETURN_ROW_OUTPUT,
+        "active_percent": _OPTIONAL_TICKS_SCHEMA,
+    })},
+})
+TOTAL_RETURN_COMPARISON_TOOL = {
+    "name": TOTAL_RETURN_COMPARISON_TOOL_NAME,
+    "description": "Compare gross session total returns of two authorized raw histories on one calendar and cutoff.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": TOTAL_RETURN_COMPARISON_INPUT,
+    "outputSchema": TOTAL_RETURN_COMPARISON_OUTPUT,
+}
+
 
 class RequestError(Exception):
     def __init__(self, code: int, message: str):
@@ -1229,6 +1258,14 @@ def _fixed_fields(record, *amounts) -> dict | None:
     for field in amounts:
         value = payload[field]
         payload[field] = None if value is None else str(value)
+    return payload
+
+
+def _total_return_payload(row: SessionTotalReturnPoint) -> dict:
+    payload = _fixed_fields(row, *_TOTAL_RETURN_EXACT)
+    payload["trading_date"] = row.trading_date.isoformat()
+    for name, close in (("prior", row.prior), ("current", row.current)):
+        payload[name] = None if close is None else {"observed_at": close.at, "ticks": str(close.ticks)}
     return payload
 
 
@@ -1338,7 +1375,7 @@ class ResearchServer:
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
-                              SESSION_WEEKDAY_RETURNS_TOOL, SESSION_TOTAL_RETURN_TOOL,
+                              SESSION_WEEKDAY_RETURNS_TOOL, SESSION_TOTAL_RETURN_TOOL, TOTAL_RETURN_COMPARISON_TOOL,
                               BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL,
                               CANDLE_PATTERN_TOOL, SECTOR_HEATMAP_TOOL]}
         if method == "tools/call":
@@ -1382,6 +1419,8 @@ class ResearchServer:
                 return self._session_relative_volume(arguments)
             if name == SESSION_TOTAL_RETURN_TOOL_NAME:
                 return self._session_total_returns(arguments)
+            if name == TOTAL_RETURN_COMPARISON_TOOL_NAME:
+                return self._compare_session_total_returns(arguments)
             if name == SESSION_WEEKDAY_RETURNS_TOOL_NAME:
                 return self._session_weekday_returns(arguments)
             if name == RECORDED_PRICE_PROFILE_TOOL_NAME:
@@ -1737,18 +1776,49 @@ class ResearchServer:
             report = self._engine.session_total_returns(**fields, interval_seconds=interval)
         except (ResearchError, ValueError) as error:
             return {"content": _text(str(error)), "isError": True}
-        rows = []
-        for row in report.sessions[offset:offset + limit]:
-            payload = _fixed_fields(row, *_TOTAL_RETURN_EXACT)
-            payload["trading_date"] = row.trading_date.isoformat()
-            for name, close in (("prior", row.prior), ("current", row.current)):
-                payload[name] = None if close is None else {"observed_at": close.at, "ticks": str(close.ticks)}
-            rows.append(payload)
+        rows = [_total_return_payload(row) for row in report.sessions[offset:offset + limit]]
         end = offset + len(rows)
         return _structured({
             "instrument": report.instrument, "currency": report.currency, "known_at": fields["known_at"],
             "interval_seconds": interval, "total_rows": len(report.sessions), "offset": offset,
             "next_offset": end if end < len(report.sessions) else None, "rows": rows,
+        })
+
+    def _compare_session_total_returns(self, arguments) -> dict:
+        schema = TOTAL_RETURN_COMPARISON_INPUT
+        if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
+                or set(schema["required"]) - arguments.keys()):
+            raise RequestError(-32602, "Supply the documented total-return comparison arguments.")
+        fields = {name: arguments[name] for name in ("calendar_csv", "currency", "known_at")}
+        if any(not isinstance(value, str) for value in fields.values()):
+            raise RequestError(-32602, "Supply the calendar CSV, currency and UTC cutoff as text.")
+        legs = []
+        for name in ("series", "benchmark"):
+            leg = arguments[name]
+            if (not isinstance(leg, dict) or set(leg) - _TOTAL_RETURN_LEG_INPUT["properties"].keys()
+                    or set(_TOTAL_RETURN_LEG_INPUT["required"]) - leg.keys()
+                    or any(not isinstance(value, str) for value in leg.values())):
+                raise RequestError(-32602, "Supply both instrument IDs and each authorized CSV as text.")
+            legs.append(SessionTotalReturnLeg(**leg))
+        interval = _integer(arguments, "interval_seconds", 0, 1, 86_400)
+        offset = _integer(arguments, "offset", 0, 0, 10_000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.compare_session_total_returns(
+                **fields, series=legs[0], benchmark=legs[1], interval_seconds=interval,
+            )
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        rows = [{
+            "series": _total_return_payload(row.series),
+            "benchmark": _total_return_payload(row.benchmark),
+            "active_percent": None if row.active_percent is None else str(row.active_percent),
+        } for row in report.sessions[offset:offset + limit]]
+        end = offset + len(rows)
+        return _structured({
+            "instrument": report.instrument, "benchmark": report.benchmark, "currency": report.currency,
+            "known_at": fields["known_at"], "interval_seconds": interval, "total_rows": len(report.sessions),
+            "offset": offset, "next_offset": end if end < len(report.sessions) else None, "rows": rows,
         })
 
     def _session_weekday_returns(self, arguments) -> dict:

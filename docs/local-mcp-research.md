@@ -129,6 +129,12 @@ Call the read-only `session_total_returns` tool with authorized `calendar_csv`, 
 
 Optional `offset` and `limit` page the completed sessions. The default is 200 rows and the maximum is 1,000. Reuse the same inputs and `next_offset` to resume. Each page preserves the linked index as calculated from the start of the session history. Exact values, including both parts of the split factor, are decimal strings. The local trading date is `YYYY-MM-DD`. Missing close, cash, return or index evidence is null. [Calculation and cutoff fixtures](historical-replay.md#point-in-time-session-total-returns)
 
+## Benchmark-relative session total returns
+
+Call the read-only `compare_session_total_returns` tool with authorized `calendar_csv`, quote `currency`, `interval_seconds`, exact UTC `known_at` and two objects named `series` and `benchmark`. Each leg supplies a canonical `instrument`, raw `bars_csv` and optional `splits_csv` and `dividends_csv`. Each leg uses the same raw bar grid and currency. Each file has the same limits as for the single-instrument tool, subject to the 16 MiB MCP frame limit.
+
+Rows carry the two independent evidence objects and `active_percent` as signed decimal string millionths of a percentage point or null. A missing return on either leg leaves the comparison unavailable for that row. Use `offset` and `limit` to page the report while holding both source histories and the cutoff fixed. [Paired session replay and native wire format](historical-replay.md#headless-benchmark-comparison).
+
 ## Session returns by weekday
 
 Call the read-only `session_weekday_returns` tool with authorized `calendar_csv`, raw `bars_csv`, `interval_seconds` and an exact UTC `known_at`. Optional `offset` and `limit` page the completed session rows. The default is 200 rows and the maximum is 1,000. Reuse the same inputs with the returned `next_offset`.

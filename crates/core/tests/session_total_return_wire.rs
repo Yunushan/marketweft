@@ -1,9 +1,15 @@
-use marketweft_core::{parse_exact_utc, research::session_total_returns_request};
+use marketweft_core::{
+    parse_exact_utc,
+    research::{session_total_return_comparison_request, session_total_returns_request},
+};
 
 const CALENDAR: &str = include_str!("fixtures/synthetic-total-return-sessions.csv");
 const HISTORY: &str = include_str!("fixtures/synthetic-total-return-bars.csv");
 const SPLITS: &str = include_str!("fixtures/synthetic-total-return-splits.csv");
 const DIVIDENDS: &str = include_str!("fixtures/synthetic-total-return-dividends.csv");
+const BENCHMARK: &str = include_str!("fixtures/synthetic-total-return-benchmark-bars.csv");
+const BENCHMARK_CASH: &str =
+    include_str!("fixtures/synthetic-total-return-benchmark-dividends.csv");
 
 fn request(cutoff: &str, splits: &str, dividends: &str) -> String {
     format!(
@@ -71,4 +77,55 @@ fn rejects_bad_framing_and_supports_omitting_both_corporate_sources() {
         assert!(session_total_returns_request(invalid.as_bytes()).is_err());
     }
     assert!(session_total_returns_request(b"\xff").is_err());
+}
+
+fn comparison(cutoff: &str) -> String {
+    format!(
+        "marketweft-session-total-return-comparison\t1\t{}\t60\t{cutoff}\tUSD\tDEMO:TOTAL\t{}\t{}\t{}\tDEMO:BENCHMARK\t0\t{}\t{}\n{CALENDAR}{SPLITS}{DIVIDENDS}{HISTORY}{BENCHMARK_CASH}{BENCHMARK}",
+        CALENDAR.len(), SPLITS.len(), DIVIDENDS.len(), HISTORY.len(), BENCHMARK_CASH.len(), BENCHMARK.len(),
+    )
+}
+
+#[test]
+fn comparison_preserves_both_evidence_rows_and_the_exact_active_difference() {
+    let run =
+        |cutoff| session_total_return_comparison_request(comparison(cutoff).as_bytes()).unwrap();
+    let first = "2025-06-03T14:01:30Z";
+    let original = run(first);
+    let rows: Vec<_> = original.lines().collect();
+    assert_eq!(rows[0], "marketweft-session-total-return-comparison\t1\t2");
+    assert_eq!(
+        rows[1],
+        format!(
+            "S\tDEMO:TOTAL\tDEMO:BENCHMARK\tUSD\t60\t{}",
+            parse_exact_utc(first).unwrap()
+        )
+    );
+    assert_eq!(rows[4], "A\t");
+    assert!(rows[5].ends_with("\t3000000\t1000000\t101000000\tcomplete"));
+    assert!(rows[6].ends_with("\t500000\t750000\t100750000\tcomplete"));
+    assert_eq!(rows[7], "A\t250000");
+    assert!(run("2025-06-04T14:01:00Z").ends_with("A\t-250000\n"));
+    assert!(run("2025-06-09T14:02:00Z").ends_with("\tmissing-prior\nA\t\n"));
+    assert_eq!(run(first), original);
+}
+
+#[test]
+fn comparison_rejects_incomplete_oversized_and_ambiguous_framing() {
+    let clean = comparison("2025-06-03T14:01:30Z");
+    let (header, payload) = clean.split_once('\n').unwrap();
+    let mut fields: Vec<_> = header.split('\t').collect();
+    let oversized = (8 * 1024 * 1024 + 1).to_string();
+    fields[13] = &oversized;
+    for invalid in [
+        clean.replacen("DEMO:BENCHMARK", "DEMO:TOTAL", 1),
+        clean.replacen("DEMO:BENCHMARK", "demo:BENCHMARK", 1),
+        format!("{clean}X"),
+        format!("{header}\n{}", &payload[..payload.len() - 1]),
+        format!("{}\n{payload}", fields.join("\t")),
+        "marketweft-session-total-return-comparison\t1\t1\t60\t2025-06-03T14:01:30Z\tUSD\tDEMO:TOTAL\t0\t0\t0\tDEMO:BENCHMARK\t0\t0\t0\né".to_owned(),
+    ] {
+        assert!(session_total_return_comparison_request(invalid.as_bytes()).is_err());
+    }
+    assert!(session_total_return_comparison_request(b"\xff").is_err());
 }

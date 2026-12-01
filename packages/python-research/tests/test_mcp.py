@@ -75,7 +75,7 @@ class McpTest(unittest.TestCase):
                           mcp.LISTING_DOWNSIDE_RISK_TOOL_NAME, mcp.RECORDED_TRADE_PRINTS_TOOL_NAME,
                           mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
                           mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.SESSION_WEEKDAY_RETURNS_TOOL_NAME,
-                          mcp.SESSION_TOTAL_RETURN_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
+                          mcp.SESSION_TOTAL_RETURN_TOOL_NAME, mcp.TOTAL_RETURN_COMPARISON_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
                           mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, mcp.RETURN_DISTRIBUTION_TOOL_NAME,
                           mcp.CANDLE_PATTERN_TOOL_NAME, mcp.SECTOR_HEATMAP_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
@@ -1016,6 +1016,58 @@ class McpTest(unittest.TestCase):
         self.assertEqual(second["rows"][1]["status"], "missing-close")
         self.assertEqual(last["rows"][1]["percent"], "5000000")
         self.assertIsNone(last["rows"][1]["index_ticks"])
+        self.assertEqual(page("rewind"), page("original"))
+        self.assertEqual(replies["wrong"]["error"]["code"], -32602)
+
+    def test_benchmark_mcp_preserves_both_vintages_and_nested_evidence_across_pages(self):
+        fixtures = ROOT / "crates/core/tests/fixtures"
+
+        def fixture(kind):
+            return (fixtures / f"synthetic-total-return-{kind}.csv").read_text(encoding="utf-8")
+
+        args = dict(
+            calendar_csv=fixture("sessions"), currency="USD", interval_seconds=60,
+            known_at="2025-06-09T14:02:00Z", limit=2,
+            series=dict(instrument="DEMO:TOTAL", bars_csv=fixture("bars"),
+                        splits_csv=fixture("splits"), dividends_csv=fixture("dividends")),
+            benchmark=dict(instrument="DEMO:BENCHMARK", bars_csv=fixture("benchmark-bars"),
+                           dividends_csv=fixture("benchmark-dividends")),
+        )
+
+        def query(request_id, **changes):
+            return rpc("tools/call", request_id, {
+                "name": mcp.TOTAL_RETURN_COMPARISON_TOOL_NAME, "arguments": args | changes,
+            })
+
+        original = "2025-06-03T14:01:30Z"
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", "init", INITIALIZE), rpc("notifications/initialized"),
+                       rpc("tools/list", "tools"), query("original", known_at=original),
+                       query("first"), query("second", offset=2), query("last", offset=4),
+                       query("wrong", benchmark=args["benchmark"] | {"bars_file": "local.csv"}),
+                       query("rewind", known_at=original)),
+            capture_output=True, check=True, timeout=15,
+        )
+        replies = {item["id"]: item for item in map(json.loads, process.stdout.splitlines())}
+        tool = next(item for item in replies["tools"]["result"]["tools"]
+                    if item["name"] == mcp.TOTAL_RETURN_COMPARISON_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+
+        def page(key):
+            result = replies[key]["result"]
+            self.assertEqual(json.loads(result["content"][0]["text"]), result["structuredContent"])
+            return result["structuredContent"]
+
+        self.assertEqual(page("original")["rows"][1]["active_percent"], "250000")
+        first, second, last = page("first"), page("second"), page("last")
+        self.assertEqual((first["next_offset"], second["next_offset"], last["next_offset"]), (2, 4, None))
+        self.assertEqual(first["rows"][1]["active_percent"], "-250000")
+        self.assertEqual(second["rows"][1]["series"]["status"], "missing-close")
+        self.assertIsNotNone(second["rows"][1]["benchmark"]["index_ticks"])
+        self.assertEqual(last["rows"][1]["series"]["percent"], "5000000")
+        self.assertIsNone(last["rows"][1]["active_percent"])
         self.assertEqual(page("rewind"), page("original"))
         self.assertEqual(replies["wrong"]["error"]["code"], -32602)
 
