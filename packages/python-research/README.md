@@ -391,4 +391,6 @@ Use the same inputs in the read-only MCP tool `compare_sector_total_return_heatm
 
 ## Universe net total-return ranking
 
+The wheel also exposes the read-only MCP tool `screen_universe_net_total_return_as_of` for exact paged results. [MCP inputs and paging](../../docs/local-mcp-research.md#universe-net-total-return-ranks).
+
 Call `engine.screen_universe_net_total_return(membership_csv, prices_csv, calendar_csv, currency=..., baseline_at=..., effective_at=..., known_at=..., splits_csv=..., dividends_csv=...)` with authorized CSV text. The optional dividend report's `withholding_per_share` field supplies the deduction. An unknown withholding amount leaves the listing unranked, with the affected close in `missing_withholding_at`. Return and index values use exact integers. [Net ranking wire format and fixture](../../docs/research-universe-screen.md#net-total-return-ranking).

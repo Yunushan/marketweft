@@ -230,6 +230,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "ScreenPage.breadth",
             "#[serde(skip_serializing_if = \"Option::is_none\")]",
         )
+        .field_attribute(
+            "UniverseTotalReturnRankRow.missing_withholding_at",
+            "#[serde(skip_serializing_if = \"Option::is_none\")]",
+        )
         .field_attribute("FormulaQuery.functions", "#[serde(default)]")
         .compile_fds(descriptors)?;
     Ok(())

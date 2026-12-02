@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.386.0 · Net total-return research transports
+
+- Scoped REST, resumable WebSocket and typed gRPC agree across fourteen historical queries. The fixture verifies exact net ranks, missing withholding and close evidence, membership changes, screen authorization and byte-identical REST rewind.
+- Read-only MCP agrees with the running REST service across twenty-five net pages, including the repeated cutoff. The gross ranking keeps its existing row format and returns 13% where the net rank is unavailable at the original cutoff.
+
 ## 0.385.0 · Point-in-time net universe ranks
 
 - Native and Wasm return byte-identical net rank rows across fifteen cutoffs. Rust verifies missing, zero and full withholding, foreign-currency terms, cancellation, late and missing prices, removals, delisting and a reused ticker. The Python and TypeScript SDKs verify exact index and return evidence.

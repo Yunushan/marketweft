@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.36.0"
+SERVER_VERSION = "0.37.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -30,6 +30,7 @@ MIN_I64 = -(1 << 63)
 TOOL_NAME = "evaluate_historical_formula"
 SCREEN_TOOL_NAME = "screen_universe_as_of"
 UNIVERSE_TOTAL_RETURN_TOOL_NAME = "screen_universe_total_return_as_of"
+UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME = "screen_universe_net_total_return_as_of"
 SECTOR_HEATMAP_TOOL_NAME = "sector_heatmap_as_of"
 GROSS_SECTOR_HEATMAP_TOOL_NAME = "sector_total_return_heatmap_as_of"
 GROSS_SECTOR_COMPARISON_TOOL_NAME = "compare_sector_total_return_heatmaps_as_of"
@@ -300,6 +301,26 @@ UNIVERSE_TOTAL_RETURN_TOOL = {
                     "required": _UNIVERSE_TOTAL_RETURN_REQUIRED, "additionalProperties": False},
     "outputSchema": {"type": "object", "properties": _UNIVERSE_TOTAL_RETURN_OUTPUT,
                      "required": list(_UNIVERSE_TOTAL_RETURN_OUTPUT), "additionalProperties": False},
+}
+
+_UNIVERSE_NET_TOTAL_RETURN_OUTPUT = {
+    **_UNIVERSE_TOTAL_RETURN_OUTPUT,
+    "rows": {"type": "array", "maxItems": MAX_ROWS, "items": {
+        "type": "object",
+        "properties": {
+            **_UNIVERSE_TOTAL_RETURN_ROW,
+            "status": {"enum": [*_UNIVERSE_TOTAL_RETURN_STATUSES, "missing-withholding"]},
+            "missing_withholding_at": {"type": "integer"},
+        },
+        "required": list(_UNIVERSE_TOTAL_RETURN_ROW), "additionalProperties": False,
+    }},
+}
+UNIVERSE_NET_TOTAL_RETURN_TOOL = {
+    **UNIVERSE_TOTAL_RETURN_TOOL,
+    "name": UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME,
+    "description": "Rank effective universe members by linked net return using reported dividend withholding at the independent knowledge cutoff. Identify missing closes and the first close affected by unreported withholding.",
+    "outputSchema": {"type": "object", "properties": _UNIVERSE_NET_TOTAL_RETURN_OUTPUT,
+                     "required": list(_UNIVERSE_NET_TOTAL_RETURN_OUTPUT), "additionalProperties": False},
 }
 
 _RANK_TIMES = ("baseline_at", "before_effective_at", "before_known_at", "after_effective_at", "after_known_at")
@@ -1383,7 +1404,7 @@ def _structured(data: dict) -> dict:
     return {"content": _text(json.dumps(data, separators=(",", ":"))), "structuredContent": data}
 
 
-def _gross_inputs(arguments, properties: dict, required: list[str]) -> dict:
+def _universe_return_inputs(arguments, properties: dict, required: list[str]) -> dict:
     if not isinstance(arguments, dict) or set(arguments) - properties.keys():
         raise RequestError(-32602, "Supply only the documented total-return arguments.")
     inputs = {key: arguments.get(key) for key in required}
@@ -1397,8 +1418,10 @@ def _gross_inputs(arguments, properties: dict, required: list[str]) -> dict:
     return inputs
 
 
-def _gross_rank_payload(item: UniverseTotalReturnRow) -> dict:
+def _total_return_rank_payload(item: UniverseTotalReturnRow) -> dict:
     row = asdict(item)
+    if row.get("missing_withholding_at") is None:
+        row.pop("missing_withholding_at", None)
     row.update(baseline=_price(item.baseline), current=_price(item.current))
     if item.window is not None:
         row["window"].update(index_ticks=str(item.window.index_ticks), percent_ticks=str(item.window.percent_ticks))
@@ -1411,7 +1434,7 @@ def _gross_sector_listing_payload(listing: GrossHeatmapListing) -> dict:
         "classification_effective_at": listing.classification_effective_at,
         "classification_observed_at": listing.classification_observed_at,
         "contribution": None if listing.contribution is None else str(listing.contribution),
-        "ranking": _gross_rank_payload(listing.ranking),
+        "ranking": _total_return_rank_payload(listing.ranking),
     }
 
 
@@ -1576,7 +1599,8 @@ class ResearchServer:
         if method == "tools/list":
             if params.get("cursor") is not None:
                 raise RequestError(-32602, "The tool list fits on a single page.")
-            return {"tools": [TOOL, SCREEN_TOOL, UNIVERSE_TOTAL_RETURN_TOOL, GROSS_SECTOR_HEATMAP_TOOL, GROSS_SECTOR_COMPARISON_TOOL,
+            return {"tools": [TOOL, SCREEN_TOOL, UNIVERSE_TOTAL_RETURN_TOOL, UNIVERSE_NET_TOTAL_RETURN_TOOL,
+                              GROSS_SECTOR_HEATMAP_TOOL, GROSS_SECTOR_COMPARISON_TOOL,
                               RANK_COMPARISON_TOOL, FINANCIAL_TOOL, OPTION_SNAPSHOT_TOOL,
                               AMERICAN_OPTION_TOOL, MONTHLY_RETURNS_TOOL, MACRO_CALENDAR_TOOL, PORTFOLIO_SCENARIOS_TOOL,
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
@@ -1593,8 +1617,8 @@ class ResearchServer:
                 return self._evaluate(arguments)
             if name == SCREEN_TOOL_NAME:
                 return self._screen(arguments)
-            if name == UNIVERSE_TOTAL_RETURN_TOOL_NAME:
-                return self._universe_total_return(arguments)
+            if name in (UNIVERSE_TOTAL_RETURN_TOOL_NAME, UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME):
+                return self._universe_total_return(arguments, reported_net=name == UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME)
             if name == GROSS_SECTOR_HEATMAP_TOOL_NAME:
                 return self._gross_sector_heatmap(arguments)
             if name == GROSS_SECTOR_COMPARISON_TOOL_NAME:
@@ -2342,12 +2366,13 @@ class ResearchServer:
             ],
         })
 
-    def _universe_total_return(self, arguments) -> dict:
-        inputs = _gross_inputs(arguments, _UNIVERSE_TOTAL_RETURN_INPUT_PROPERTIES, _UNIVERSE_TOTAL_RETURN_REQUIRED)
+    def _universe_total_return(self, arguments, *, reported_net: bool) -> dict:
+        inputs = _universe_return_inputs(arguments, _UNIVERSE_TOTAL_RETURN_INPUT_PROPERTIES, _UNIVERSE_TOTAL_RETURN_REQUIRED)
         offset = _integer(arguments, "offset", 0, 0, 5000)
         limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        screen = self._engine.screen_universe_net_total_return if reported_net else self._engine.screen_universe_total_return
         try:
-            result = self._engine.screen_universe_total_return(**inputs)
+            result = screen(**inputs)
         except (ResearchError, ValueError) as error:
             return {"content": _text(str(error)), "isError": True}
         page = result.rows[offset:offset + limit]
@@ -2358,11 +2383,11 @@ class ResearchServer:
             "total_rows": len(result.rows),
             "offset": offset,
             "next_offset": end if end < len(result.rows) else None,
-            "rows": [_gross_rank_payload(item) for item in page],
+            "rows": [_total_return_rank_payload(item) for item in page],
         })
 
     def _gross_sector_heatmap(self, arguments) -> dict:
-        inputs = _gross_inputs(arguments, _GROSS_SECTOR_PROPERTIES, _GROSS_SECTOR_REQUIRED)
+        inputs = _universe_return_inputs(arguments, _GROSS_SECTOR_PROPERTIES, _GROSS_SECTOR_REQUIRED)
         offset = _integer(arguments, "offset", 0, 0, 5000)
         limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
         try:
@@ -2372,7 +2397,7 @@ class ResearchServer:
         return _structured(_gross_sector_page(report, inputs, offset, limit))
 
     def _gross_sector_comparison(self, arguments) -> dict:
-        inputs = _gross_inputs(arguments, _GROSS_SECTOR_COMPARISON_PROPERTIES, _GROSS_SECTOR_COMPARISON_REQUIRED)
+        inputs = _universe_return_inputs(arguments, _GROSS_SECTOR_COMPARISON_PROPERTIES, _GROSS_SECTOR_COMPARISON_REQUIRED)
         offset = _integer(arguments, "offset", 0, 0, 5000)
         limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
         try:

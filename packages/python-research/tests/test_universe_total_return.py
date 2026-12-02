@@ -48,6 +48,10 @@ def native_output() -> bytes:
                           capture_output=True, check=True, timeout=15).stdout
 
 
+def mcp_request(method, request_id, params):
+    return {"jsonrpc": "2.0", "method": method, "id": request_id, "params": params}
+
+
 class UniverseTotalReturnTest(unittest.TestCase):
     def setUp(self):
         self.engine = ResearchEngine(ENGINE)
@@ -163,26 +167,16 @@ class UniverseTotalReturnTest(unittest.TestCase):
                         self.screen()
 
     def test_stdio_mcp_pages_match_exact_ranks_and_rewind(self):
-        def req(method, request_id, params):
-            return {"jsonrpc": "2.0", "method": method, "id": request_id, "params": params}
-
         def query(number, **fields):
-            return req("tools/call", number, {"name": mcp.UNIVERSE_TOTAL_RETURN_TOOL_NAME,
-                                             "arguments": {**INPUTS, "limit": 1, **fields}})
+            return mcp_request("tools/call", number, {"name": mcp.UNIVERSE_TOTAL_RETURN_TOOL_NAME,
+                                                     "arguments": {**INPUTS, "limit": 1, **fields}})
 
         requests = [
-            req("initialize", 1, {"protocolVersion": "2025-11-25", "capabilities": {},
-                                  "clientInfo": {"name": "marketweft-rank-test", "version": "1"}}),
-            {"jsonrpc": "2.0", "method": "notifications/initialized"},
-            req("tools/list", 2, {}), query(3), query(4, offset=1), query(5, known_at=utc("14:16:00")),
+            query(3), query(4, offset=1), query(5, known_at=utc("14:16:00")),
             query(6, known_at=utc("14:18:00")), query(7, effective_at=utc("14:30:00"), known_at=utc("14:34:59")),
             query(8), query(9, offset=True), query(10, splits_csv=None), query(11, input_path="ranks.csv"),
         ]
-        process = subprocess.run([sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(ENGINE)],
-                                 input=b"".join(json.dumps(req).encode() + b"\n" for req in requests),
-                                 capture_output=True, check=True, timeout=15)
-        self.assertEqual(process.stderr, b"")
-        replies = {entry["id"]: entry for entry in map(json.loads, process.stdout.splitlines())}
+        replies = self.mcp_replies(requests)
         tools = replies[2]["result"]["tools"]
         tool = next(item for item in tools if item["name"] == mcp.UNIVERSE_TOTAL_RETURN_TOOL_NAME)
         self.assertTrue(tool["annotations"]["readOnlyHint"])
@@ -206,3 +200,73 @@ class UniverseTotalReturnTest(unittest.TestCase):
         self.assertEqual(first, result(8))
         for number in (9, 10, 11):
             self.assertEqual(replies[number]["error"]["code"], -32602)
+
+    def test_stdio_mcp_net_ranks_preserve_reported_withholding_and_resume(self):
+        fields = {**INPUTS, "dividends_csv": fixture("universe-net-total-return-dividends")}
+        tool_name = mcp.UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME
+
+        def query(number, tool=tool_name, **overrides):
+            return mcp_request("tools/call", number, {"name": tool, "arguments": {**fields, **overrides}})
+
+        requests = [
+            query(3, limit=1), query(4, limit=1, offset=1), query(5, known_at=utc("14:11:59")),
+            query(6, known_at=utc("14:13:00")), query(7, known_at=utc("14:16:00")),
+            query(8, known_at=utc("14:18:00")), query(9, known_at=utc("14:19:00")),
+            query(10, known_at=utc("14:21:00")), query(11, known_at=utc("14:23:00")),
+            query(12, effective_at=utc("14:20:00"), known_at=utc("14:25:00")),
+            query(13, effective_at=utc("14:30:00"), known_at=utc("14:34:59")),
+            query(14, effective_at=utc("14:30:00"), known_at=utc("14:35:00")),
+            query(15, limit=1, offset=1), query(16, tool=mcp.UNIVERSE_TOTAL_RETURN_TOOL_NAME),
+            query(17, limit=0), query(18, dividends_csv=None), query(19, input_path="dividends.csv"),
+        ]
+        replies = self.mcp_replies(requests)
+        tool = next(item for item in replies[2]["result"]["tools"] if item["name"] == tool_name)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+        row_schema = tool["outputSchema"]["properties"]["rows"]["items"]["properties"]
+        self.assertIn("missing-withholding", row_schema["status"]["enum"])
+        self.assertEqual(row_schema["missing_withholding_at"], {"type": "integer"})
+
+        def result(number):
+            message = replies[number]["result"]
+            self.assertEqual(json.loads(message["content"][0]["text"]), message["structuredContent"])
+            return message["structuredContent"]
+
+        first, resumed = result(3), result(4)
+        self.assertEqual((first["total_rows"], first["next_offset"], first["rows"][0]["listing_id"]),
+                         (2, 1, "ALFA-001"))
+        self.assertEqual((resumed["offset"], resumed["next_offset"]), (1, None))
+        beta = resumed["rows"][0]
+        self.assertEqual((beta["listing_id"], beta["status"], beta["current"]["ticks"]),
+                         ("BETA-001", "missing-withholding", "28000000"))
+        self.assertEqual(beta["missing_withholding_at"], seconds("14:10:00"))
+        self.assertTrue(all(beta[key] is None for key in ("rank", "window", "missing_close_at")))
+        self.assertNotIn("missing_withholding_at", result(5)["rows"][1])
+        self.assertEqual(result(5)["rows"][1]["missing_close_at"], seconds("14:10:00"))
+        for request, rank, percent in ((6, 1, "12600000"), (7, 1, "2000000"),
+                                       (8, 2, "1600000"), (9, 2, "1000000"), (11, 1, "3400000")):
+            row = next(row for row in result(request)["rows"] if row["listing_id"] == "BETA-001")
+            self.assertEqual((row["rank"], row["window"]["percent_ticks"]), (rank, percent))
+            self.assertNotIn("missing_withholding_at", row)
+        self.assertEqual(result(10)["rows"][1]["missing_withholding_at"], seconds("14:10:00"))
+        self.assertEqual([row["listing_id"] for row in result(12)["rows"]], ["BETA-001"])
+        self.assertEqual(result(13)["rows"][0]["missing_close_at"], seconds("14:25:00"))
+        self.assertEqual(result(14)["rows"], [])
+        self.assertEqual(result(15), resumed)
+        self.assertEqual(result(16)["rows"][0]["window"]["percent_ticks"], "13000000")
+        self.assertNotIn("missing_withholding_at", result(16)["rows"][0])
+        for number in (17, 18, 19):
+            self.assertEqual(replies[number]["error"]["code"], -32602)
+
+    def mcp_replies(self, requests):
+        handshake = [
+            mcp_request("initialize", 1, {"protocolVersion": "2025-11-25", "capabilities": {},
+                                          "clientInfo": {"name": "marketweft-rank-test", "version": "1"}}),
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            mcp_request("tools/list", 2, {}),
+        ]
+        process = subprocess.run([sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(ENGINE)],
+                                 input=b"".join(json.dumps(req).encode() + b"\n" for req in handshake + requests),
+                                 capture_output=True, check=True, timeout=15)
+        self.assertEqual(process.stderr, b"")
+        return {entry["id"]: entry for entry in map(json.loads, process.stdout.splitlines())}

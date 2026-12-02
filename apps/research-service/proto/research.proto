@@ -15,6 +15,7 @@ service Research {
   rpc CompareSectorTotalReturnHeatmaps(SectorTotalReturnComparisonQuery) returns (SectorTotalReturnComparisonPage);
   rpc GetMarketBreadthSeries(MarketBreadthSeriesQuery) returns (MarketBreadthSeriesPage);
   rpc ScreenUniverseTotalReturn(UniverseTotalReturnScreenQuery) returns (UniverseTotalReturnPage);
+  rpc ScreenUniverseNetTotalReturn(UniverseTotalReturnScreenQuery) returns (UniverseTotalReturnPage);
   rpc CompareUniverseRanks(RankComparisonQuery) returns (RankComparisonPage);
   rpc GetRecordedNotionalBars(RecordedNotionalBarsQuery) returns (RecordedNotionalBarsPage);
   rpc GetRecordedTradePrints(RecordedTradePrintsQuery) returns (RecordedTradePrintsPage);
@@ -1038,6 +1039,8 @@ message UniverseTotalReturnRankRow {
   Close baseline = 9;
   Close current = 10;
   UniverseTotalReturnWindow window = 11;
+  // UTC epoch seconds of the first close affected by unreported withholding in the net screen.
+  optional int64 missing_withholding_at = 12;
 }
 
 message UniverseTotalReturnPage {

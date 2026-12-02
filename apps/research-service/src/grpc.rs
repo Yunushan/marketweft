@@ -95,6 +95,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                     service.clone(),
                 )
                 .route_service(
+                    "/marketweft.research.v1.Research/ScreenUniverseNetTotalReturn",
+                    service.clone(),
+                )
+                .route_service(
                     "/marketweft.research.v1.Research/CompareUniverseRanks",
                     service.clone(),
                 )
@@ -338,6 +342,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<UniverseTotalReturnScreenQuery>,
     ) -> Result<GrpcResponse<UniverseTotalReturnPage>, Status> {
         unary(request, analytics::evaluate_universe_total_return).await
+    }
+
+    async fn screen_universe_net_total_return(
+        &self,
+        request: GrpcRequest<UniverseTotalReturnScreenQuery>,
+    ) -> Result<GrpcResponse<UniverseTotalReturnPage>, Status> {
+        unary(request, analytics::evaluate_universe_net_total_return).await
     }
 
     async fn compare_universe_ranks(

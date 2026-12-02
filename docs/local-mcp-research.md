@@ -205,6 +205,12 @@ Every page returns the universe ID, currency, three requested timestamps and tot
 
 The bundled fixture puts BETA-001 first with `"13000000"` return ticks at 14:12:00 UTC, tied at rank 1 at 14:16:00, and first with `"4000000"` at 14:18:00. For all three requests, the baseline is 14:00:00 and effective time is 14:10:00 on June 2, 2025. [Fixture walkthrough](universe-screen.md#gross-total-return-ranking) · [Native protocol and Python example](research-universe-screen.md#native-and-python-gross-total-return-ranking).
 
+## Universe net total-return ranks
+
+Call `screen_universe_net_total_return_as_of` with the [gross ranking input fields](#universe-gross-total-return-ranks). Place authorized dividend reports in `dividends_csv`, with the listing ID first and the optional `withholding_per_share` field last. The server evaluates the effective membership, required closes and latest reported withholding at the independent knowledge cutoff.
+
+A row with unreported withholding has status `missing-withholding`, an integer `missing_withholding_at` timestamp for the first affected close and null rank and window. Other rows omit the withholding timestamp. A missing price has a separate status and `missing_close_at`. Complete net return ticks, index ticks and close ticks are exact decimal strings. Reuse the data and cutoffs with the returned `next_offset` to continue. [Net methodology and example](universe-screen.md#net-total-return-ranking) · [Matching service pages](local-rest-research.md#universe-net-total-return-ranks).
+
 ## Gross total-return sector heatmap
 
 Call `sector_total_return_heatmap_as_of` with `sectors_csv`, `membership_csv`, `prices_csv`, `calendar_csv`, `currency`, `baseline_at`, `effective_at` and `known_at`. Optionally supply `splits_csv` and `dividends_csv` with a leading `listing_id` column. Use the same authorized data and exact UTC timestamps as the browser heatmap. [Inputs and cutoff examples](sector-heatmap.md#gross-total-return-sector-heatmap).

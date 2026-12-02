@@ -608,12 +608,36 @@ pub(crate) fn universe_total_return(
     })
 }
 
+pub(crate) fn universe_net_total_return(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_universe_net_total_return(request(bytes)?, &mut |page| {
+        emit(ResearchPage::UniverseTotalReturn(page))
+    })
+}
+
 pub(crate) fn evaluate_universe_total_return(
     query: UniverseTotalReturnScreenQuery,
     emit: &mut dyn FnMut(UniverseTotalReturnPage) -> bool,
 ) -> Result<(), ApiError> {
+    evaluate_universe_returns(query, emit, false)
+}
+
+pub(crate) fn evaluate_universe_net_total_return(
+    query: UniverseTotalReturnScreenQuery,
+    emit: &mut dyn FnMut(UniverseTotalReturnPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_universe_returns(query, emit, true)
+}
+
+fn evaluate_universe_returns(
+    query: UniverseTotalReturnScreenQuery,
+    emit: &mut dyn FnMut(UniverseTotalReturnPage) -> bool,
+    reported_net: bool,
+) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
-    let params = gross_return_query(
+    let params = universe_return_query(
         &query.calendar_csv,
         &query.currency,
         [&query.baseline_at, &query.effective_at, &query.known_at],
@@ -622,9 +646,12 @@ pub(crate) fn evaluate_universe_total_return(
     )?;
     let universe = parse_universe(&query.membership_csv).map_err(analytical_error)?;
     let prices = PriceBook::parse(&universe, &query.prices_csv).map_err(analytical_error)?;
-    let rows = prices
-        .total_return_screen(params)
-        .map_err(analytical_error)?;
+    let rows = if reported_net {
+        prices.net_total_return_screen(params)
+    } else {
+        prices.total_return_screen(params)
+    }
+    .map_err(analytical_error)?;
     pages(
         offset,
         limit,
@@ -648,7 +675,7 @@ pub(crate) fn evaluate_universe_total_return(
     Ok(())
 }
 
-fn gross_return_query<'a>(
+fn universe_return_query<'a>(
     calendar_csv: &'a str,
     currency: &'a str,
     cutoffs: [&str; 3],
@@ -684,6 +711,7 @@ impl From<&UniverseTotalReturnRow<'_>> for UniverseTotalReturnRankRow {
             rank: row.rank.map(|rank| rank as u32),
             status: row.status.as_str().to_owned(),
             missing_close_at: row.missing_close_at,
+            missing_withholding_at: row.missing_withholding_at,
             baseline: close(row.baseline),
             current: close(row.current),
             window: row.window.as_ref().map(|window| UniverseTotalReturnWindow {
@@ -2350,7 +2378,7 @@ pub(crate) fn evaluate_sector_total_return_heatmap(
     emit: &mut dyn FnMut(SectorTotalReturnHeatmapPage) -> bool,
 ) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
-    let params = gross_return_query(
+    let params = universe_return_query(
         &query.calendar_csv,
         &query.currency,
         [&query.baseline_at, &query.effective_at, &query.known_at],
@@ -2388,7 +2416,7 @@ pub(crate) fn evaluate_sector_total_return_comparison(
     emit: &mut dyn FnMut(SectorTotalReturnComparisonPage) -> bool,
 ) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
-    let before = gross_return_query(
+    let before = universe_return_query(
         &query.calendar_csv,
         &query.currency,
         [
