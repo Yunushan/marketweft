@@ -202,3 +202,9 @@ The response starts with the protocol, version and universe ID. The second line 
 4. Linked index in trillionths of an index point, gross return in millionths of a percentage point, split count, dividend count, latest split report second and latest dividend report second.
 
 Empty fields represent unavailable values. See the browser contract for coverage priority, the action boundary and competition ranks. [Gross total-return methodology](universe-screen.md#gross-total-return-ranking).
+
+## Net total-return ranking
+
+The Rust method `PriceBook::net_total_return_screen(query)` uses the existing universe return query and selects the reported net dividend cash basis. From TypeScript, call `universeNetTotalReturnScreen(membershipCsv, pricesCsv, query)`. The Python equivalent is `screen_universe_net_total_return`. All three use the same calculation and keep the gap time separate from the missing-close time. [Withholding inputs and fixture](universe-screen.md#net-total-return-ranking).
+
+Run `marketweft-research universe-net-total-return` with the `marketweft-universe-net-total-return` version 1 frame. Use the same five byte lengths, timestamps, quote currency and CSV order as the gross ranking. The response echoes the net protocol, universe and `H` line. Its rows carry the same first sixteen fields followed by a seventeenth field, `missing_withholding_at`, in Unix seconds. It is present for the `missing-withholding` status and empty otherwise. The status retains the observed endpoint prices and leaves the linked return and rank empty. Complete rows report net return in millionths of a percentage point and index in trillionths of an index point. [Gross ranking wire fields](#native-and-python-gross-total-return-ranking) · [Python usage](../packages/python-research/README.md#universe-net-total-return-ranking).

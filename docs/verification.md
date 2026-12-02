@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.385.0 · Point-in-time net universe ranks
+
+- Native and Wasm return byte-identical net rank rows across fifteen cutoffs. Rust verifies missing, zero and full withholding, foreign-currency terms, cancellation, late and missing prices, removals, delisting and a reused ticker. The Python and TypeScript SDKs verify exact index and return evidence.
+- The offline terminal verifies a 12.6% net return after the first withholding report, a tie after explicit zero withholding and second rank at 1.6% after a revision. Separate gross and net CSVs require the source redistribution grant. Rewind reproduces the original net CSV bytes.
+
 ## 0.384.0 · Gross sector comparisons over the research service and MCP
 
 - REST, resumable WebSocket and typed gRPC match the original page on each side. Tests cover a sector split across pages, empty and unequal legs, reverse cutoffs, revisions, delisting and screen authorization.

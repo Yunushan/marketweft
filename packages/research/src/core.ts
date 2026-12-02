@@ -724,6 +724,12 @@ export type UniverseTotalReturnRow = {
   current: ScreenPrice | null;
   window: UniverseTotalReturnWindow | null;
 };
+export type UniverseNetTotalReturnRow = Omit<UniverseTotalReturnRow, 'status'> & {
+  status: UniverseTotalReturnRow['status'] | 'missing-withholding';
+  /** The first scheduled close whose dividend withholding terms are unavailable. */
+  missingWithholdingAt: number | null;
+};
+
 export interface MarketBreadth {
   advancing: number;
   declining: number;
@@ -1938,6 +1944,7 @@ export interface MarketCore {
   universeScreen(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): ScreenRow[];
   universeTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseTotalReturnRow[];
+  universeNetTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseNetTotalReturnRow[];
   sectorTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): GrossSectorHeatmap;
   compareSectorTotalReturnHeatmaps(membership: string, prices: string, sectors: string, query: GrossSectorComparisonQuery,
     before: ScreenCutoff, after: ScreenCutoff): GrossSectorHeatmapComparison;
@@ -2196,6 +2203,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_universe_screen(membershipBytes: number): number;
   mw_universe_screen_report(membershipBytes: number): number;
   mw_universe_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
+  mw_universe_net_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
   mw_compare_sector_total_return_heatmaps(membershipBytes: number, priceBytes: number, calendarBytes: number,
     splitBytes: number, sectorBytes: number): number;
   mw_sector_total_return_heatmap(membershipBytes: number, priceBytes: number, calendarBytes: number,
@@ -2645,21 +2653,33 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
   const optionalHeatmapNumber = (value: string) => value === '' ? null : Number(value);
   const optionalHeatmapBigInt = (value: string) => value === '' ? null : BigInt(value);
 
-  function decodeUniverseTotalReturnRow(fields: string[]): UniverseTotalReturnRow {
+  function decodeReturnRankFields(fields: string[], allowNet = false): UniverseNetTotalReturnRow {
     const [listingId, instrument, changeId, effective, observed, rank, status, missing, baseline, current,
       index, percent, splitCount, dividendCount, splitAt, dividendAt] = fields;
-    if (fields.length !== 16 || !universeTotalReturnStatuses.some(value => value === status)) {
+    const rankFields = allowNet ? 17 : 16;
+    if (fields.length !== rankFields || !(universeTotalReturnStatuses.some(value => value === status)
+      || allowNet && status === 'missing-withholding')) {
       throw new Error('Invalid universe total-return evidence.');
     }
+    const missingWithholdingAt = allowNet ? optionalHeatmapNumber(fields[16]) : null;
+    if ((status === 'missing-withholding') !== (missingWithholdingAt !== null)
+      || missingWithholdingAt !== null && !Number.isSafeInteger(missingWithholdingAt)) {
+      throw new Error('Invalid withholding evidence from the calculation engine.');
+    }
     return {
-      listingId, instrument, changeId, membershipEffectiveAt: Number(effective), membershipObservedAt: Number(observed),
-      rank: rank === '' ? null : Number(rank), status: status as UniverseTotalReturnRow['status'], missingCloseAt: optionalHeatmapNumber(missing),
+      missingWithholdingAt, listingId, instrument, changeId, membershipEffectiveAt: Number(effective), membershipObservedAt: Number(observed),
+      rank: rank === '' ? null : Number(rank), status: status as UniverseNetTotalReturnRow['status'], missingCloseAt: optionalHeatmapNumber(missing),
       baseline: decodeScreenPrice(baseline), current: decodeScreenPrice(current),
       window: index === '' ? null : {
         indexTicks: BigInt(index), percentTicks: BigInt(percent), splitCount: Number(splitCount),
         dividendCount: Number(dividendCount), splitReportAt: optionalHeatmapNumber(splitAt), dividendReportAt: optionalHeatmapNumber(dividendAt),
       },
     };
+  }
+
+  function decodeUniverseTotalReturnRow(fields: string[]): UniverseTotalReturnRow {
+    const { missingWithholdingAt: _, ...row } = decodeReturnRankFields(fields);
+    return row as UniverseTotalReturnRow;
   }
 
   function decodeGrossHeatmapListing(fields: string[]): GrossHeatmapListing {
@@ -5133,6 +5153,11 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       const sizes = totalReturnScreenInput(membership, prices, query);
       const text = decoder.decode(output(api.mw_universe_total_return_screen(...sizes)));
       return text ? text.slice(0, -1).split('\n').map(line => decodeUniverseTotalReturnRow(line.split('\t'))) : [];
+    },
+    universeNetTotalReturnScreen(membership, prices, query) {
+      const sizes = totalReturnScreenInput(membership, prices, query);
+      const text = decoder.decode(output(api.mw_universe_net_total_return_screen(...sizes)));
+      return text ? text.slice(0, -1).split('\n').map(line => decodeReturnRankFields(line.split('\t'), true)) : [];
     },
     sectorTotalReturnHeatmap(membership, prices, sectors, query) {
       const sizes = totalReturnScreenInput(membership, prices, query, sectors);

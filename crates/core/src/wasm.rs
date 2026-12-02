@@ -1409,17 +1409,36 @@ pub extern "C" fn mw_universe_total_return_screen(
     calendar_bytes: usize,
     split_bytes: usize,
 ) -> u32 {
+    universe_total_return_screen(
+        [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+        crate::session_total_return::ReturnCashBasis::Gross,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_universe_net_total_return_screen(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+) -> u32 {
+    universe_total_return_screen(
+        [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+        crate::session_total_return::ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn universe_total_return_screen(
+    sizes: [usize; 4],
+    basis: crate::session_total_return::ReturnCashBasis,
+) -> u32 {
     process(|input| {
         let (times, csvs) = screen_inputs(input)?;
         let (currency, csvs) = csvs
             .split_once('\n')
             .ok_or("Supply the quote currency and universe CSVs.")?;
-        let (_, rows) = crate::universe_total_return::screen_report(
-            csvs,
-            [membership_bytes, price_bytes, calendar_bytes, split_bytes],
-            times,
-            currency,
-        )?;
+        let (_, rows) =
+            crate::universe_total_return::screen_report(csvs, sizes, times, currency, basis)?;
         Ok(rows.into_bytes())
     })
 }

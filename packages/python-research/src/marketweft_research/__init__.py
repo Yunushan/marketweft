@@ -38,7 +38,7 @@ __all__ = [
     "ObservedSessionTotalReturnLeg", "ObservedSessionTotalReturnPoint", "ObservedSessionTotalReturnSnapshot",
     "ObservedSessionTotalReturnComparisonPoint", "ObservedSessionTotalReturnComparisonSnapshot", "SessionCloseObservation",
     "GrossHeatmapListing", "GrossSectorGroup", "GrossSectorHeatmap", "GrossSectorHeatmapComparison",
-    "UniverseTotalReturnScreen", "UniverseTotalReturnRow", "UniverseTotalReturnWindow",
+    "UniverseTotalReturnScreen", "UniverseTotalReturnRow", "UniverseNetTotalReturnRow", "UniverseNetTotalReturnScreen", "UniverseTotalReturnWindow",
     "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
 ]
@@ -59,6 +59,7 @@ _MAX_SCALAR_SERIES = 256
 _SCREEN_PROTOCOL = "marketweft-screen"
 _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _UNIVERSE_TOTAL_RETURN_PROTOCOL = "marketweft-universe-total-return"
+_UNIVERSE_NET_TOTAL_RETURN_PROTOCOL = "marketweft-universe-net-total-return"
 _GROSS_SECTORS_PROTOCOL = "marketweft-sector-total-return"
 _GROSS_SECTOR_COMPARISON_PROTOCOL = "marketweft-sector-total-return-comparison"
 _GROSS_INDEX_BASE = 100 * 10**12
@@ -315,6 +316,16 @@ class UniverseTotalReturnScreen:
     known_at: int
     currency: str
     rows: tuple[UniverseTotalReturnRow, ...]
+
+
+@dataclass(frozen=True)
+class UniverseNetTotalReturnRow(UniverseTotalReturnRow):
+    missing_withholding_at: int | None
+
+
+@dataclass(frozen=True)
+class UniverseNetTotalReturnScreen(UniverseTotalReturnScreen):
+    rows: tuple[UniverseNetTotalReturnRow, ...]
 
 
 @dataclass(frozen=True)
@@ -2366,7 +2377,9 @@ def _universe_rank_window(fields: list[str], known: int) -> UniverseTotalReturnW
     return UniverseTotalReturnWindow(ticks, percent_ticks, *counts, *dates)
 
 
-def _universe_rank_row(fields: list[str], times: tuple[int, int, int]) -> UniverseTotalReturnRow:
+def _universe_rank_row(
+    fields: list[str], times: tuple[int, int, int], *, missing_withholding_at: int | None = None,
+) -> UniverseTotalReturnRow:
     baseline_at, effective_at, known_at = times
     if len(fields) != 16:
         raise ResearchError("Invalid universe total-return response row.")
@@ -2388,9 +2401,15 @@ def _universe_rank_row(fields: list[str], times: tuple[int, int, int]) -> Univer
     elif missing is not None and baseline_at < missing < effective_at:
         expected_status, expected_gap = "missing-interior", missing
     else:
-        expected_status = "complete" if linked is not None else "currency-mismatch"
+        if missing_withholding_at is not None:
+            expected_status = "missing-withholding"
+        else:
+            expected_status = "complete" if linked is not None else "currency-mismatch"
         expected_gap = None
     if (status != expected_status or missing != expected_gap
+            or (missing_withholding_at is not None and (
+                status != "missing-withholding" or not baseline_at < missing_withholding_at <= min(effective_at, known_at)
+            ))
             or (linked is None and (rank is not None or any(window)))):
         raise ResearchError("Inconsistent universe total-return row coverage.")
     return UniverseTotalReturnRow(listing, instrument, change, member, observed, rank, status,
@@ -2435,6 +2454,24 @@ def _universe_total_return_result(
     rows = tuple(_universe_rank_row(line.split("\t"), times) for line in lines)
     _validate_universe_ranks(rows)
     return UniverseTotalReturnScreen(universe, *times, currency, rows)
+
+
+def _universe_net_total_return_result(
+    output: bytes, times: tuple[int, int, int], currency: str,
+) -> UniverseNetTotalReturnScreen:
+    universe, lines = _gross_response(output, _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL, times, currency)
+    if len(lines) > 5000:
+        raise ResearchError("Invalid universe total-return response row count.")
+    rows = []
+    for line in lines:
+        fields = line.split("\t")
+        if len(fields) != 17:
+            raise ResearchError("Invalid universe net total-return response row.")
+        missing = _whole(fields[16]) if fields[16] else None
+        row = _universe_rank_row(fields[:16], times, missing_withholding_at=missing)
+        rows.append(UniverseNetTotalReturnRow(**vars(row), missing_withholding_at=missing))
+    _validate_universe_ranks(rows)
+    return UniverseNetTotalReturnScreen(universe, *times, currency, tuple(rows))
 
 
 def _gross_weighted_delta(listing: GrossHeatmapListing) -> int | None:
@@ -2642,7 +2679,8 @@ def _gross_universe_wire(
     if any(not isinstance(text, str) for text in texts):
         raise ValueError("Provide membership, prices, calendar and optional sector and corporate reports as CSV text.")
     csvs = tuple(text.encode("utf-8") for text in texts)
-    limits = (1, 2, 1, 1, 1) if protocol == _UNIVERSE_TOTAL_RETURN_PROTOCOL else (1, 1, 2, 1, 1, 1)
+    rank_protocols = (_UNIVERSE_TOTAL_RETURN_PROTOCOL, _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL)
+    limits = (1, 2, 1, 1, 1) if protocol in rank_protocols else (1, 1, 2, 1, 1, 1)
     if any(len(data) > limit * 1024 * 1024 for data, limit in zip(csvs, limits)):
         raise ValueError("Universe total-return CSVs exceed the input limits.")
     header = "\t".join((protocol, "1", *(str(len(data)) for data in csvs), *times, currency)).encode("ascii")
@@ -3210,6 +3248,19 @@ class ResearchEngine:
              "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
         )
         return _universe_total_return_result(self._invoke(request, "universe-total-return"), times, currency)
+
+    def screen_universe_net_total_return(
+        self, membership_csv: str, prices_csv: str, calendar_csv: str, *, currency: str,
+        baseline_at: str, effective_at: str, known_at: str,
+        splits_csv: str | None = None, dividends_csv: str | None = None,
+    ) -> UniverseNetTotalReturnScreen:
+        """Rank effective members using dividend cash after reported withholding."""
+        request, times = _gross_universe_wire(
+            _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL, (baseline_at, effective_at, known_at), currency,
+            (membership_csv, prices_csv, calendar_csv,
+             "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
+        )
+        return _universe_net_total_return_result(self._invoke(request, "universe-net-total-return"), times, currency)
 
     def sector_total_return_heatmap(
         self, membership_csv: str, prices_csv: str, sectors_csv: str, calendar_csv: str, *,

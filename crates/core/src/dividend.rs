@@ -441,6 +441,26 @@ pub(crate) fn parse_report<'a>(
     with_withholding: bool,
     extra_fields_error: &'static str,
 ) -> Result<(Dividend, Option<i64>), &'static str> {
+    let column = if with_withholding {
+        WithholdingColumn::Required
+    } else {
+        WithholdingColumn::Absent
+    };
+    parse_report_with_column(fields, column, extra_fields_error)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WithholdingColumn {
+    Absent,
+    Required,
+    Optional,
+}
+
+fn parse_report_with_column<'a>(
+    fields: &mut impl Iterator<Item = &'a str>,
+    column: WithholdingColumn,
+    extra_fields_error: &'static str,
+) -> Result<(Dividend, Option<i64>), &'static str> {
     let id = fields.next().unwrap_or_default().to_owned();
     let mut time = || {
         fields
@@ -457,17 +477,23 @@ pub(crate) fn parse_report<'a>(
         .next()
         .and_then(decimal)
         .ok_or("Use a decimal amount with up to six fractional places.")?;
-    let withholding = if with_withholding {
-        let amount = fields.next().ok_or(extra_fields_error).and_then(|value| {
-            decimal(value)
-                .ok_or("Use a decimal withholding amount with up to six fractional places.")
-        })?;
-        if !(0..=amount_per_share).contains(&amount) {
-            return Err("Withholding per share must be between zero and the gross dividend.");
+    let withholding = match column {
+        WithholdingColumn::Absent => None,
+        _ => {
+            let value = fields.next().ok_or(extra_fields_error)?;
+            if value.is_empty() && column == WithholdingColumn::Optional {
+                None
+            } else {
+                let amount = decimal(value)
+                    .ok_or("Use a decimal withholding amount with up to six fractional places.")?;
+                if !(0..=amount_per_share).contains(&amount) {
+                    return Err(
+                        "Withholding per share must be between zero and the gross dividend.",
+                    );
+                }
+                Some(amount)
+            }
         }
-        Some(amount)
-    } else {
-        None
     };
     if fields.next().is_some() {
         return Err(extra_fields_error);
@@ -543,19 +569,27 @@ pub(crate) fn write_ledger_rows(
 pub(crate) const MAX_CASH_DIVIDEND_CSV_BYTES: usize = 1024 * 1024;
 
 pub fn parse_dividends(csv: &str, instrument: &Instrument) -> Result<DividendBook, String> {
-    parse_book(csv, instrument, false)
+    parse_book(csv, instrument, WithholdingColumn::Absent)
 }
 
 /// Read standalone historical replay reports, including the optional header
 /// with an explicitly reported withholding amount per share.
 pub fn parse_replay_dividends(csv: &str, instrument: &Instrument) -> Result<DividendBook, String> {
-    parse_book(csv, instrument, true)
+    parse_book(csv, instrument, WithholdingColumn::Required)
+}
+
+/// Read dividend terms with a blank withholding field when the source has not reported it.
+pub(crate) fn parse_return_dividends(
+    csv: &str,
+    instrument: &Instrument,
+) -> Result<DividendBook, String> {
+    parse_book(csv, instrument, WithholdingColumn::Optional)
 }
 
 fn parse_book(
     csv: &str,
     instrument: &Instrument,
-    allow_withholding: bool,
+    preferred: WithholdingColumn,
 ) -> Result<DividendBook, String> {
     if csv.len() > MAX_CASH_DIVIDEND_CSV_BYTES {
         return Err("Cash dividends CSV exceeds 1 MiB.".into());
@@ -565,9 +599,9 @@ fn parse_book(
         .lines()
         .enumerate()
         .filter(|(_, line)| !line.trim().is_empty());
-    let with_withholding = match lines.next().map(|(_, line)| line.trim()) {
-        Some(GROSS_HEADER) => false,
-        Some(WITHHOLDING_HEADER) if allow_withholding => true,
+    let column = match lines.next().map(|(_, line)| line.trim()) {
+        Some(GROSS_HEADER) => WithholdingColumn::Absent,
+        Some(WITHHOLDING_HEADER) if preferred != WithholdingColumn::Absent => preferred,
         _ => return Err(format!("Expected cash dividends header {GROSS_HEADER}.")),
     };
     let expected = instrument.to_string();
@@ -581,12 +615,12 @@ fn parse_book(
         if fields.next() != Some(expected.as_str()) {
             return Err(error("Instrument must match the selected VENUE:SYMBOL."));
         }
-        let extra_fields = if with_withholding {
+        let extra_fields = if column != WithholdingColumn::Absent {
             "Expected exactly nine fields."
         } else {
             "Expected exactly eight fields."
         };
-        rows.push(parse_report(&mut fields, with_withholding, extra_fields).map_err(error)?);
+        rows.push(parse_report_with_column(&mut fields, column, extra_fields).map_err(error)?);
     }
     DividendBook::with_reported_terms(Some(instrument.clone()), rows)
 }

@@ -84,3 +84,24 @@ The baseline and target must match closes in the supplied chronological session 
 For authorized sources, apply a session calendar, raw closes, a common uppercase quote currency and optional split and dividend reports. Use the [split](corporate-actions.md) and [dividend](cash-dividends.md#replay-your-own-dividend-reports) CSV formats with a leading `listing_id` column. Each listing can have its own revisions. A known applicable dividend in another currency leaves the listing unranked. The screen keeps declared gross cash in the common currency and does no FX conversion. Membership and prices retain their respective 1 MiB and 2 MiB limits. The calendar and each actions file accept up to 1 MiB.
 
 **Download total-return rankings CSV** requires permission to redistribute the selected evidence. It records the exact linked index, reported endpoint closes, rank, membership report, missing close time, latest applied action observations and source names. Returning to the same cutoffs with the same sources reproduces the file. [TypeScript API](research-universe-screen.md#gross-total-return-ranking).
+
+## Net total-return ranking
+
+In **Gross total-return ranking**, expand **Net total-return ranking**. Use the same baseline, effective and knowledge cutoffs, authorized raw closes, calendar and corporate reports. The net ranking links close-to-close returns after subtracting the withholding amount from each applicable dividend per share. Both rankings use the reported split basis and reinvest the appropriate cash at the applicable close. The reported payment date remains part of the source report. [Dividend report format](cash-dividends.md#reported-withholding).
+
+For universe reports, prefix each dividend row with its `listing_id` and add `withholding_per_share` to the dividend header. Each amount is in the reported dividend currency, between zero and the gross amount. A blank field and the legacy gross-only format record unknown withholding. A zero field explicitly records zero withholding. The latest dividend revision visible at the cutoff supplies both amounts, including a blank that supersedes a known amount. A positive dividend with unknown withholding leaves the linked window unranked and names the affected close. A window with no applicable positive distribution links its price and split return. Net cash requiring currency conversion leaves the listing unranked. Explicit full withholding yields zero cash.
+
+Load the net demo. With the 14:00 UTC baseline and effective time at 14:10 UTC on June 2, 2025, advance the known cutoff through the report sequence.
+
+| Known UTC | BETA-001 result |
+| --- | --- |
+| 14:11:59 | Missing the target close. |
+| 14:12:00 | Both closes are visible. Withholding is unknown, so the net return is unavailable. |
+| 14:13:00 | Reported withholding gives 12.6% net and first rank. |
+| 14:16:00 | Explicit zero withholding and the revised close leave both listings tied at 2%. |
+| 14:18:00 | A revised dividend and withholding give 1.6% net and second rank. Gross return is 4%. |
+| 14:19:00 | Full withholding leaves 1% net. |
+| 14:21:00 | A revised report withdraws the withholding amount and the net result becomes unavailable. |
+| 14:23:00 | The latest terms give 3.4% net and first rank. |
+
+**Download net total-return rankings CSV** uses the same redistribution grant as the gross view. The file records the reported close and action evidence, stable listing identity, the exact linked index and net return, and the first affected close in `missing_withholding_at` where applicable. Returning to the same inputs and cutoffs reproduces the file byte for byte. [Net fixture](../crates/core/tests/fixtures/synthetic-universe-net-total-return-dividends.csv) · [Net ranking SDKs and command](research-universe-screen.md#net-total-return-ranking).

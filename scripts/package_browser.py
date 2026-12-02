@@ -272,6 +272,12 @@ Expand Compare gross sector heatmaps at two cutoffs. Set both effective times
 to 14:10 UTC on June 2, 2025, with known times of 14:12 and 14:18 UTC. Compare
 the 6.4% and 2.8% universe contributions and download both snapshots as CSV.
 
+Inside Gross total-return ranking, open Net total-return ranking and load its
+demo or apply universe-net-total-return-dividends.csv with the gross ranking
+calendar, raw closes and splits. Set effective time to 14:10 UTC on June 2,
+2025. Compare known 14:12 and 14:13 UTC to see missing withholding become a
+12.6% net return. Rewind to reproduce the earlier net ranking and CSV.
+
 Select the NVDA chart and open Recorded market depth. Choose Load depth demo
 or open depth.csv. Inspect the sequence gap at 14:00:05 UTC and the recovered
 book at 14:00:09 UTC. Download depth snapshot to save the exact levels and
@@ -464,6 +470,9 @@ def main():
     for kind in ("calendar", "prices", "splits", "dividends"):
         name = f"universe-total-return-{kind}.csv"
         files[name] = (fixture / f"synthetic-{name}").read_bytes()
+    files["universe-net-total-return-dividends.csv"] = (
+        fixture / "synthetic-universe-net-total-return-dividends.csv"
+    ).read_bytes()
     files["listing-risk-membership.csv"] = (fixture / "synthetic-listing-risk-membership.csv").read_bytes()
     files["listing-risk-prices.csv"] = (fixture / "synthetic-listing-risk-prices.csv").read_bytes()
     files["cross-section-liquidity.csv"] = (fixture / "synthetic-cross-section-liquidity.csv").read_bytes()

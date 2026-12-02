@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { MarketCore, ScreenPrice, UniverseTotalReturnQuery, UniverseTotalReturnRow } from './market-core'
+import type { MarketCore, ScreenPrice, UniverseNetTotalReturnRow, UniverseTotalReturnQuery, UniverseTotalReturnRow } from './market-core'
 import { quoteText } from './chart-export'
 import { downloadFile } from './download'
 import { fixed } from './fixed-point'
@@ -11,7 +11,9 @@ import demoCalendar from '../../../crates/core/tests/fixtures/synthetic-universe
 import demoPrices from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-prices.csv?raw'
 import demoSplits from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-splits.csv?raw'
 import demoDividends from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-dividends.csv?raw'
+import demoWithholding from '../../../crates/core/tests/fixtures/synthetic-universe-net-total-return-dividends.csv?raw'
 
+type ReturnRow = UniverseTotalReturnRow | UniverseNetTotalReturnRow
 type Source = { csv: string; source: string }
 type Settings = {
   membership: string
@@ -34,9 +36,10 @@ async function readSource(value: FormDataEntryValue | null, label: string, limit
   return { csv, source: value.name }
 }
 
-function exportRanks(rows: UniverseTotalReturnRow[], settings: Settings, membershipSource: string, effective: string, known: string) {
+function exportRanks(rows: ReturnRow[], settings: Settings, membershipSource: string, effective: string, known: string, net = false) {
   const header = ['listing_id', 'instrument', 'membership_change_id', 'membership_effective_at', 'membership_observed_at',
-    'baseline_at', 'effective_at', 'known_at', 'currency', 'rank', 'status', 'missing_close_at', 'gross_total_return_percent',
+    'baseline_at', 'effective_at', 'known_at', 'currency', 'rank', 'status', 'missing_close_at',
+    ...(net ? ['missing_withholding_at', 'net_total_return_percent'] : ['gross_total_return_percent']),
     'linked_index', 'baseline_close', 'baseline_report_at', 'target_close', 'target_report_at', 'split_count',
     'dividend_count', 'latest_split_report_at', 'latest_dividend_report_at', 'membership_source', 'price_source',
     'calendar_source', 'split_source', 'dividend_source']
@@ -46,12 +49,32 @@ function exportRanks(rows: UniverseTotalReturnRow[], settings: Settings, members
     quoteText(row.listingId), quoteText(row.instrument), quoteText(row.changeId),
     utc(row.membershipEffectiveAt), utc(row.membershipObservedAt),
     settings.baselineAt, effective, known, settings.currency, row.rank ?? '', row.status, optionalTime(row.missingCloseAt),
+    ...(net ? [optionalTime('missingWithholdingAt' in row ? row.missingWithholdingAt : null)] : []),
     row.window ? fixed(row.window.percentTicks, 6) : '', row.window ? fixed(row.window.indexTicks, 12) : '',
     ...closeEvidence(row.baseline), ...closeEvidence(row.current), row.window?.splitCount ?? '', row.window?.dividendCount ?? '',
     optionalTime(row.window?.splitReportAt), optionalTime(row.window?.dividendReportAt), ...sources,
   ].join(','))
-  downloadFile('universe-total-return-rankings.csv', new Blob([[header.join(','), ...lines].join('\r\n') + '\r\n'],
+  downloadFile(net ? 'universe-net-total-return-rankings.csv' : 'universe-total-return-rankings.csv', new Blob([[header.join(','), ...lines].join('\r\n') + '\r\n'],
     { type: 'text/csv;charset=utf-8' }))
+}
+
+function RankingTable({ rows, net = false }: { rows: ReturnRow[]; net?: boolean }) {
+  if (!rows.length) return <p>No members at these cutoffs.</p>
+  return <div className="replay-table-scroll">
+    <table className="universe-table" aria-label={net ? 'Universe net total-return rankings' : 'Universe total-return rankings'}>
+      <thead><tr><th scope="col">Rank</th><th scope="col">Listing</th><th scope="col">Instrument</th>
+        <th scope="col">{net ? 'Net total return' : 'Gross total return'}</th><th scope="col">Evidence</th></tr></thead>
+      <tbody>{rows.map(row => {
+        const gap = row.missingCloseAt ?? ('missingWithholdingAt' in row ? row.missingWithholdingAt : null)
+        const status = row.status === 'missing-withholding' ? 'Missing reported withholding' : universeReturnStatuses[row.status]
+        return <tr key={row.listingId}>
+          <td>{row.rank ?? 'Unranked'}</td><th scope="row">{row.listingId}</th><td>{row.instrument}</td>
+          <td>{row.window ? fixed(row.window.percentTicks, 6) + '%' : 'Unavailable'}</td>
+          <td>{status}{gap !== null && <> · <time dateTime={utc(gap)}>{utc(gap)}</time></>}</td>
+        </tr>
+      })}</tbody>
+    </table>
+  </div>
 }
 
 export function UniverseTotalReturnScreen({ core, membership, membershipSource, prices, demo, initialBaseline, effective, known }: {
@@ -65,6 +88,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
   known: string
 }) {
   const [open, setOpen] = useState(false)
+  const [netOpen, setNetOpen] = useState(false)
   const [applied, setApplied] = useState<Settings>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -87,20 +111,36 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
     }
   }, [core, membership, open, query, settings])
 
-  return <details className="replay-panel" onToggle={event => setOpen(event.currentTarget.open)}>
+  const netReport = useMemo(() => {
+    if (!open || !netOpen || !settings || !query) return null
+    try {
+      return { rows: core.universeNetTotalReturnScreen(membership, settings.prices.csv, query) }
+    } catch (cause) {
+      return { error: cause instanceof Error ? cause.message : 'Could not rank the net total returns.' }
+    }
+  }, [core, membership, netOpen, open, query, settings])
+
+  function loadDemo(dividends: Source) {
+    setError('')
+    setApplied({
+      membership, currency: 'USD', baselineAt: initialBaseline, redistribute: true,
+      prices: { csv: demoPrices, source: 'Synthetic raw closes' },
+      calendar: { csv: demoCalendar, source: 'Synthetic calendar' },
+      splits: { csv: demoSplits, source: 'Synthetic split reports' },
+      dividends,
+    })
+  }
+
+  return <details className="replay-panel" onToggle={event => {
+    const expanded = event.currentTarget.open
+    setOpen(expanded)
+    if (!expanded) setNetOpen(false)
+  }}>
     <summary>Gross total-return ranking</summary>
     {open && <>
       <p>Rank members at the replay cutoff using every scheduled close from the baseline. Splits change the share count and gross dividends are reinvested at the applicable close.</p>
-      {demo && <button className="outline" type="button" disabled={busy} onClick={() => {
-        setError('')
-        setApplied({
-          membership, currency: 'USD', baselineAt: initialBaseline, redistribute: true,
-          prices: { csv: demoPrices, source: 'Synthetic raw closes' },
-          calendar: { csv: demoCalendar, source: 'Synthetic calendar' },
-          splits: { csv: demoSplits, source: 'Synthetic split reports' },
-          dividends: { csv: demoDividends, source: 'Synthetic dividend reports' },
-        })
-      }}>Load total-return ranking demo</button>}
+      {demo && <button className="outline" type="button" disabled={busy} onClick={() =>
+        loadDemo({ csv: demoDividends, source: 'Synthetic dividend reports' })}>Load total-return ranking demo</button>}
       <form className="universe-query" onSubmit={async event => {
         event.preventDefault()
         const form = new FormData(event.currentTarget)
@@ -143,21 +183,27 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
       {(error || report?.error) && <p className="warning" role="alert">{error || report?.error}</p>}
       {settings && report?.rows && <>
         <p role="status">Baseline {settings.baselineAt} · Effective {effective} · Known {known}.</p>
-        {report.rows.length === 0 ? <p>No members at these cutoffs.</p> : <div className="replay-table-scroll">
-          <table className="universe-table" aria-label="Universe total-return rankings">
-            <thead><tr><th scope="col">Rank</th><th scope="col">Listing</th><th scope="col">Instrument</th>
-              <th scope="col">Gross total return</th><th scope="col">Evidence</th></tr></thead>
-            <tbody>{report.rows.map(row => <tr key={row.listingId}>
-              <td>{row.rank ?? 'Unranked'}</td><th scope="row">{row.listingId}</th><td>{row.instrument}</td>
-              <td>{row.window ? fixed(row.window.percentTicks, 6) + '%' : 'Unavailable'}</td>
-              <td>{universeReturnStatuses[row.status]}{row.missingCloseAt !== null && <> · <time dateTime={utc(row.missingCloseAt)}>{utc(row.missingCloseAt)}</time></>}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
+        <RankingTable rows={report.rows} />
         <button className="outline" type="button" disabled={!settings.redistribute} onClick={() => {
           if (settings.redistribute && report.rows) exportRanks(report.rows, settings, membershipSource, effective, known)
         }}>Download total-return rankings CSV</button>
       </>}
+      <details className="research-details" onToggle={event => setNetOpen(event.currentTarget.open)}>
+        <summary>Net total-return ranking</summary>
+        {netOpen && <section aria-label="Net total-return ranking">
+          <p>Rank the same members using gross cash minus reported withholding. Listings stay unranked when a dividend in the return window has no reported withholding.</p>
+          {demo && <button className="outline" type="button" disabled={busy} onClick={() =>
+            loadDemo({ csv: demoWithholding, source: 'Synthetic dividend and withholding reports' })}>Load net total-return demo</button>}
+          {!settings && <p>Apply the ranking sources above to run the net ranking.</p>}
+          {netReport?.error && <p className="warning" role="alert">{netReport.error}</p>}
+          {settings && netReport?.rows && <>
+            <RankingTable rows={netReport.rows} net />
+            <button className="outline" type="button" disabled={!settings.redistribute} onClick={() => {
+              if (settings.redistribute && netReport.rows) exportRanks(netReport.rows, settings, membershipSource, effective, known, true)
+            }}>Download net total-return rankings CSV</button>
+          </>}
+        </section>}
+      </details>
     </>}
     {settings && query && provenance && <SectorTotalReturnHeatmap core={core} membership={membership}
       prices={settings.prices.csv} query={query} demo={demo} active={open} provenance={provenance} />}

@@ -4,7 +4,9 @@ use crate::{
     dividend::{GROSS_HEADER, WITHHOLDING_HEADER},
     history::valid_second,
     parse_sessions, parse_universe,
-    session_total_return::{linked_return_window, KnownReturnActions},
+    session_total_return::{
+        linked_return_window, KnownReturnActions, LinkedReturnResult, ReturnCashBasis,
+    },
     Instrument, LinkedReturnWindow, PriceBook, PriceObservation, UniverseAction, UniverseChange,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +31,7 @@ pub enum UniverseTotalReturnStatus {
     MissingTarget,
     MissingInterior,
     CurrencyMismatch,
+    MissingWithholding,
 }
 
 impl UniverseTotalReturnStatus {
@@ -39,6 +42,7 @@ impl UniverseTotalReturnStatus {
             Self::MissingTarget => "missing-target",
             Self::MissingInterior => "missing-interior",
             Self::CurrencyMismatch => "currency-mismatch",
+            Self::MissingWithholding => "missing-withholding",
         }
     }
 }
@@ -49,6 +53,8 @@ pub struct UniverseTotalReturnRow<'a> {
     pub baseline: Option<PriceObservation>,
     pub current: Option<PriceObservation>,
     pub missing_close_at: Option<i64>,
+    /// First close that requires a dividend with unreported withholding in a net ranking.
+    pub missing_withholding_at: Option<i64>,
     pub rank: Option<usize>,
     pub window: Option<LinkedReturnWindow>,
     pub status: UniverseTotalReturnStatus,
@@ -59,6 +65,22 @@ impl<'a> PriceBook<'a> {
     pub fn total_return_screen(
         &self,
         query: UniverseTotalReturnQuery<'_>,
+    ) -> Result<Vec<UniverseTotalReturnRow<'a>>, String> {
+        self.rank_total_returns(query, ReturnCashBasis::Gross)
+    }
+
+    /// Rank effective members by supplied cash dividends after reported withholding.
+    pub fn net_total_return_screen(
+        &self,
+        query: UniverseTotalReturnQuery<'_>,
+    ) -> Result<Vec<UniverseTotalReturnRow<'a>>, String> {
+        self.rank_total_returns(query, ReturnCashBasis::ReportedNet)
+    }
+
+    fn rank_total_returns(
+        &self,
+        query: UniverseTotalReturnQuery<'_>,
+        basis: ReturnCashBasis,
     ) -> Result<Vec<UniverseTotalReturnRow<'a>>, String> {
         let UniverseTotalReturnQuery {
             calendar_csv,
@@ -110,7 +132,7 @@ impl<'a> PriceBook<'a> {
             .map(|id| {
                 let splits = split_groups.get(id).map(String::as_str);
                 let dividends = dividend_groups.get(id).map(String::as_str);
-                KnownReturnActions::parse(instruments[id], splits, dividends, known_at)
+                KnownReturnActions::parse(instruments[id], splits, dividends, known_at, basis)
                     .map(|reports| (id, reports))
                     .map_err(|message| format!("Listing {id}: {message}"))
             })
@@ -130,6 +152,7 @@ impl<'a> PriceBook<'a> {
                 baseline,
                 current,
                 missing_close_at: None,
+                missing_withholding_at: None,
                 rank: None,
                 window: None,
                 status: UniverseTotalReturnStatus::Complete,
@@ -155,16 +178,23 @@ impl<'a> PriceBook<'a> {
                         row.missing_close_at = Some(at);
                     }
                     Ok(closes) => {
-                        row.window = linked_return_window(
+                        match linked_return_window(
                             sessions,
                             &closes,
                             currency,
                             known_at,
                             reports.get(id).unwrap_or(&empty),
                         )
-                        .map_err(|message| format!("Listing {id}: {message}"))?;
-                        if row.window.is_none() {
-                            row.status = UniverseTotalReturnStatus::CurrencyMismatch;
+                        .map_err(|message| format!("Listing {id}: {message}"))?
+                        {
+                            LinkedReturnResult::Complete(window) => row.window = Some(window),
+                            LinkedReturnResult::CurrencyMismatch => {
+                                row.status = UniverseTotalReturnStatus::CurrencyMismatch;
+                            }
+                            LinkedReturnResult::MissingWithholding(at) => {
+                                row.status = UniverseTotalReturnStatus::MissingWithholding;
+                                row.missing_withholding_at = Some(at);
+                            }
                         }
                     }
                 }
@@ -230,18 +260,31 @@ pub(crate) fn screen_report(
     sizes: [usize; 4],
     times: [i64; 3],
     currency: &str,
+    basis: ReturnCashBasis,
 ) -> Result<(String, String), String> {
     let (membership, prices, query) = screen_sources(csvs, sizes, times, currency)?;
     let universe = parse_universe(membership)?;
     let prices = PriceBook::parse(&universe, prices)?;
     let mut output = String::new();
-    for row in prices.total_return_screen(query)? {
-        append_rank_row(&mut output, &row);
+    for row in prices.rank_total_returns(query, basis)? {
+        write_rank_fields(&mut output, &row);
+        if matches!(basis, ReturnCashBasis::ReportedNet) {
+            output.push('\t');
+            if let Some(at) = row.missing_withholding_at {
+                write!(output, "{at}").unwrap();
+            }
+        }
+        output.push('\n');
     }
     Ok((universe.name().to_string(), output))
 }
 
 pub(crate) fn append_rank_row(output: &mut String, row: &UniverseTotalReturnRow<'_>) {
+    write_rank_fields(output, row);
+    output.push('\n');
+}
+
+fn write_rank_fields(output: &mut String, row: &UniverseTotalReturnRow<'_>) {
     let listing = row.listing;
     write!(
         output,
@@ -265,7 +308,7 @@ pub(crate) fn append_rank_row(output: &mut String, row: &UniverseTotalReturnRow<
         }
     }
     if let Some(window) = &row.window {
-        writeln!(
+        write!(
             output,
             "\t{}\t{}\t{}\t{}\t{}\t{}",
             window.index,
@@ -283,7 +326,7 @@ pub(crate) fn append_rank_row(output: &mut String, row: &UniverseTotalReturnRow<
         )
         .unwrap();
     } else {
-        output.push_str("\t\t\t\t\t\t\n");
+        output.push_str("\t\t\t\t\t\t");
     }
 }
 

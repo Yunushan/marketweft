@@ -1310,3 +1310,34 @@ test('gross sector comparisons preserve both ranked snapshots and reverse withou
   assert.equal(reused.after.groups[0].listings[0].ranking.listingId, 'BETA-002')
   assert.throws(() => compare(original, cutoff('14:10:01', '14:18:00')), /exact session close/)
 })
+
+test('net universe SDK ranks only known withholding and replays zero, missing and revised amounts', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(
+    ['universe', 'universe-total-return-prices', 'universe-total-return-calendar', 'universe-total-return-splits',
+      'universe-net-total-return-dividends'].map(fixture),
+  )
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T' + time + 'Z'
+  const query = (known, effective = '14:10:00') => ({ currency: 'USD', calendarCsv, splitsCsv, dividendsCsv,
+    baselineAt: at('14:00:00'), effectiveAt: at(effective), knownAt: at(known) })
+  const run = (known, effective) => engine.universeNetTotalReturnScreen(membership, prices, query(known, effective))
+  const missing = run('14:12:00')
+  assert.deepEqual(missing.map(row => [row.listingId, row.rank, row.status]), [
+    ['ALFA-001', 1, 'complete'], ['BETA-001', null, 'missing-withholding'],
+  ])
+  assert.equal(missing[1].missingWithholdingAt, Date.parse(at('14:10:00')) / 1000)
+  assert.equal(missing[1].missingCloseAt, null)
+  assert.equal(run('14:13:00')[0].window.indexTicks, 112600000000000n)
+  assert.equal(run('14:16:00')[1].rank, 1)
+  const revised = run('14:18:00')[1]
+  assert.equal(revised.window.percentTicks, 1600000n)
+  assert.equal(revised.rank, 2)
+  assert.equal(run('14:19:00')[1].window.percentTicks, 1000000n)
+  assert.equal(run('14:21:00')[1].status, 'missing-withholding')
+  assert.equal(run('14:25:00', '14:20:00').length, 1)
+  assert.equal(run('14:34:59', '14:30:00')[0].status, 'missing-interior')
+  assert.deepEqual(run('14:35:00', '14:30:00'), [])
+  assert.deepEqual(run('14:12:00'), missing)
+  assert.equal(engine.universeTotalReturnScreen(membership, prices, query('14:18:00'))[0].window.percentTicks, 4000000n)
+})

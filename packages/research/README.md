@@ -210,3 +210,7 @@ Use `engine.observedSessionTotalReturns(calendarCsv, intervalSeconds, knownAt, c
 ## Gross sector heatmap comparison
 
 Call `compareSectorTotalReturnHeatmaps(membershipCsv, pricesCsv, sectorsCsv, query, before, after)` to return two gross sector snapshots with exact rank, weight and corporate-report evidence. Both snapshots share the baseline, currency, calendar and action reports. The `before` and `after` arguments each take `effective` and `known` UTC strings. The report contains the original typed snapshots in the same order as the supplied cutoffs. [Comparison contract](../../docs/sector-heatmap.md#compare-two-gross-sector-heatmaps).
+
+## Universe net total-return ranking
+
+Use `universeNetTotalReturnScreen(membershipCsv, pricesCsv, query)` with the same raw prices, shared baseline, calendar, currency and corporate reports as the gross ranking. The return window uses cash after explicitly reported withholding. `missingWithholdingAt` identifies the affected scheduled close for a `missing-withholding` row. Linked index and return ticks are `bigint`. [Cutoff rules and examples](../../docs/universe-screen.md#net-total-return-ranking).

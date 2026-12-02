@@ -23,6 +23,7 @@ use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES}
 use crate::sector::MAX_SECTOR_CSV_BYTES;
 use crate::sector_total_return::{write_gross_heatmap, write_gross_heatmap_comparison};
 use crate::sector_wire::{append_heatmap, heatmap_sources};
+use crate::session_total_return::ReturnCashBasis;
 use crate::tick_bars::write_price_profile;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::universe_total_return::{
@@ -1589,29 +1590,39 @@ pub fn screen_universe_report_request(bytes: &[u8]) -> Result<String, String> {
 }
 
 const GROSS_RANK_PROTOCOL: &str = "marketweft-universe-total-return";
+const NET_RANK_PROTOCOL: &str = "marketweft-universe-net-total-return";
 const GROSS_SECTORS_PROTOCOL: &str = "marketweft-sector-total-return";
 const GROSS_SECTOR_COMPARISON_PROTOCOL: &str = "marketweft-sector-total-return-comparison";
 
 /// Rank effective members by linked gross returns using observed closes and corporate reports.
 pub fn screen_universe_total_return_request(bytes: &[u8]) -> Result<String, String> {
-    let request = gross_screen_request(bytes, GROSS_RANK_PROTOCOL, None)?;
+    universe_return_request(bytes, GROSS_RANK_PROTOCOL, ReturnCashBasis::Gross)
+}
+
+/// Rank effective members by linked cash returns after explicitly reported withholding.
+pub fn screen_universe_net_total_return_request(bytes: &[u8]) -> Result<String, String> {
+    universe_return_request(bytes, NET_RANK_PROTOCOL, ReturnCashBasis::ReportedNet)
+}
+
+fn universe_return_request(
+    bytes: &[u8],
+    protocol: &str,
+    basis: ReturnCashBasis,
+) -> Result<String, String> {
+    let request = linked_screen_request(bytes, protocol, None)?;
     let (universe, rows) = total_return_screen_report(
         request.payload,
         request.sizes,
         request.times,
         request.currency,
+        basis,
     )?;
-    Ok(gross_response(
-        GROSS_RANK_PROTOCOL,
-        &universe,
-        &request,
-        &rows,
-    ))
+    Ok(linked_screen_response(protocol, &universe, &request, &rows))
 }
 
 /// Attribute exact gross total-return windows to point-in-time sectors.
 pub fn sector_total_return_request(bytes: &[u8]) -> Result<String, String> {
-    let request = gross_screen_request(bytes, GROSS_SECTORS_PROTOCOL, Some(MAX_SECTOR_CSV_BYTES))?;
+    let request = linked_screen_request(bytes, GROSS_SECTORS_PROTOCOL, Some(MAX_SECTOR_CSV_BYTES))?;
     let (membership, prices, query) = total_return_screen_sources(
         request.payload,
         request.sizes,
@@ -1621,7 +1632,7 @@ pub fn sector_total_return_request(bytes: &[u8]) -> Result<String, String> {
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
     let map = book.sector_total_return_heatmap(request.sectors, query)?;
-    Ok(gross_response(
+    Ok(linked_screen_response(
         GROSS_SECTORS_PROTOCOL,
         universe.name(),
         &request,
@@ -1631,7 +1642,7 @@ pub fn sector_total_return_request(bytes: &[u8]) -> Result<String, String> {
 
 /// Compare two independently observed gross sector heatmaps using the same reports.
 pub fn compare_sector_total_return_request(bytes: &[u8]) -> Result<String, String> {
-    let request = gross_screen_request(
+    let request = linked_screen_request(
         bytes,
         GROSS_SECTOR_COMPARISON_PROTOCOL,
         Some(MAX_SECTOR_CSV_BYTES),
@@ -1657,7 +1668,7 @@ pub fn compare_sector_total_return_request(bytes: &[u8]) -> Result<String, Strin
     ))
 }
 
-struct GrossScreenRequest<'a> {
+struct LinkedScreenRequest<'a> {
     payload: &'a str,
     sectors: &'a str,
     sizes: [usize; 4],
@@ -1666,10 +1677,10 @@ struct GrossScreenRequest<'a> {
     currency: &'a str,
 }
 
-fn gross_response(
+fn linked_screen_response(
     protocol: &str,
     universe: &str,
-    request: &GrossScreenRequest<'_>,
+    request: &LinkedScreenRequest<'_>,
     body: &str,
 ) -> String {
     let [baseline, effective, known] = request.times;
@@ -1677,11 +1688,11 @@ fn gross_response(
     format!("{protocol}\t{PROTOCOL_VERSION}\t{universe}\nH\t{baseline}\t{effective}\t{known}\t{currency}\n{body}")
 }
 
-fn gross_screen_request<'a>(
+fn linked_screen_request<'a>(
     bytes: &'a [u8],
     protocol: &str,
     sector_limit: Option<usize>,
-) -> Result<GrossScreenRequest<'a>, String> {
+) -> Result<LinkedScreenRequest<'a>, String> {
     let comparison = protocol == GROSS_SECTOR_COMPARISON_PROTOCOL;
     let max_bytes = if comparison {
         MAX_GROSS_SECTOR_COMPARISON_REQUEST_BYTES
@@ -1749,7 +1760,7 @@ fn gross_screen_request<'a>(
         ("", payload, lengths.as_slice())
     };
     let sizes = csv_lengths[..4].try_into().unwrap();
-    Ok(GrossScreenRequest {
+    Ok(LinkedScreenRequest {
         payload,
         sectors,
         sizes,

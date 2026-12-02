@@ -56,6 +56,50 @@ class UniverseTotalReturnTest(unittest.TestCase):
         return self.engine.screen_universe_total_return(
             **{**INPUTS, "effective_at": utc(effective), "known_at": utc(known), **sources})
 
+    def test_net_rank_keeps_unknown_withholding_distinct_from_missing_closes(self):
+        reports = fixture("universe-net-total-return-dividends")
+
+        def net(known, effective="14:10:00", **source):
+            return self.engine.screen_universe_net_total_return(
+                **{**INPUTS, "dividends_csv": reports, "known_at": utc(known),
+                   "effective_at": utc(effective), **source},
+            )
+
+        before = net("14:12:00")
+        self.assertEqual([row.listing_id for row in before.rows], ["ALFA-001", "BETA-001"])
+        beta = before.rows[1]
+        self.assertEqual((beta.status, beta.missing_close_at, beta.missing_withholding_at),
+                         ("missing-withholding", None, seconds("14:10:00")))
+        self.assertIsNone(beta.rank)
+        self.assertIsNone(beta.window)
+        self.assertEqual(beta.current.ticks, 28_000_000)
+        self.assertEqual(net("14:11:59").rows[1].status, "missing-target")
+        linked = net("14:13:00").rows[0].window
+        self.assertEqual((linked.index_ticks, linked.percent_ticks, linked.dividend_report_at),
+                         (112_600_000_000_000, 12_600_000, seconds("14:13:00")))
+        self.assertEqual([row.rank for row in net("14:16:00").rows], [1, 1])
+        self.assertEqual(net("14:18:00").rows[1].window.percent_ticks, 1_600_000)
+        self.assertEqual(net("14:19:00").rows[1].window.percent_ticks, 1_000_000)
+        self.assertEqual(net("14:21:00").rows[1].status, "missing-withholding")
+        self.assertEqual(net("14:23:00").rows[0].window.percent_ticks, 3_400_000)
+        self.assertEqual(net("14:25:00", "14:20:00").rows[0].listing_id, "BETA-001")
+        self.assertEqual(net("14:34:59", "14:30:00").rows[0].status, "missing-interior")
+        self.assertFalse(net("14:35:00", "14:30:00").rows)
+        self.assertEqual(net("14:45:00", "14:45:00").rows[0].listing_id, "BETA-002")
+        self.assertEqual(net("14:12:00"), before)
+
+        with patch.object(self.engine, "_invoke", wraps=self.engine._invoke) as invoked:
+            net("14:12:00")
+            output = self.engine._invoke(*invoked.call_args.args)
+        for altered in (
+            output.replace(b"missing-withholding", b"currency-mismatch", 1),
+            output.replace(f"\t{seconds('14:10:00')}\n".encode(), f"\t{seconds('14:00:00')}\n".encode(), 1),
+            output.replace(b"\tDEMO-BASKET\n", b"\tBAD SPACE\n", 1),
+        ):
+            with patch.object(self.engine, "_invoke", return_value=altered):
+                with self.assertRaises(ResearchError):
+                    net("14:12:00")
+
     def test_revision_tie_late_close_and_exact_native_evidence(self):
         self.assertEqual([row.listing_id for row in self.screen("14:05:00", "14:05:00").rows], ["ALFA-001"])
         pending = self.screen(known="14:11:59").rows[1]

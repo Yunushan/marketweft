@@ -192,3 +192,160 @@ fn native_rank_protocol_rejects_wrong_version_sizes_and_utf8_boundary() {
         .contains("membership CSV boundary"));
     assert!(screen(framed_request(framed, sizes).as_bytes()).is_ok());
 }
+
+const NET_DIVIDENDS: &str =
+    include_str!("fixtures/synthetic-universe-net-total-return-dividends.csv");
+
+#[test]
+fn net_ranks_use_each_known_report_and_do_not_carry_forward_withholding() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let book = PriceBook::parse(&universe, PRICES).unwrap();
+    let run = |effective: &str, known: &str| {
+        book.net_total_return_screen(UniverseTotalReturnQuery {
+            dividends_csv: Some(NET_DIVIDENDS),
+            ..query(effective, known)
+        })
+        .unwrap()
+    };
+    assert_eq!(run("14:05:00", "14:05:00").len(), 1);
+    let missing_price = run("14:10:00", "14:11:59");
+    assert_eq!(missing_price[1].status, Status::MissingTarget);
+    assert_eq!(missing_price[1].missing_withholding_at, None);
+    let unknown = run("14:10:00", "14:12:00");
+    assert_eq!(unknown[0].listing.listing_id, "ALFA-001");
+    let beta = &unknown[1];
+    assert_eq!(beta.status, Status::MissingWithholding);
+    assert_eq!(beta.rank, None);
+    assert_eq!(beta.missing_close_at, None);
+    assert_eq!(beta.missing_withholding_at, Some(at("14:10:00")));
+    assert_eq!(beta.current.unwrap().ticks, 28_000_000);
+    assert!(beta.window.is_none());
+
+    let reported = run("14:10:00", "14:13:00");
+    assert_eq!(reported[0].listing.listing_id, "BETA-001");
+    let linked = reported[0].window.as_ref().unwrap();
+    assert_eq!(
+        (linked.percent, linked.index),
+        (12_600_000, 112_600_000_000_000)
+    );
+    assert_eq!((linked.split_count, linked.dividend_count), (1, 1));
+    assert_eq!(linked.dividend_report_at, Some(at("14:13:00")));
+    let zero = run("14:10:00", "14:16:00");
+    assert_eq!((zero[0].rank, zero[1].rank), (Some(1), Some(1)));
+    assert_eq!(zero[1].window.as_ref().unwrap().percent, 2_000_000);
+    let revised = run("14:10:00", "14:18:00");
+    assert_eq!(revised[1].rank, Some(2));
+    assert_eq!(revised[1].window.as_ref().unwrap().percent, 1_600_000);
+    let fully_withheld = run("14:10:00", "14:19:00");
+    assert_eq!(
+        fully_withheld[1].window.as_ref().unwrap().percent,
+        1_000_000
+    );
+    let withdrawn = run("14:10:00", "14:21:00");
+    assert_eq!(withdrawn[1].status, Status::MissingWithholding);
+    assert_eq!(withdrawn[1].current.unwrap().ticks, 25_250_000);
+    assert_eq!(
+        run("14:10:00", "14:23:00")[0]
+            .window
+            .as_ref()
+            .unwrap()
+            .percent,
+        3_400_000
+    );
+
+    let gross = book
+        .total_return_screen(UniverseTotalReturnQuery {
+            dividends_csv: Some(NET_DIVIDENDS),
+            ..query("14:10:00", "14:18:00")
+        })
+        .unwrap();
+    assert_eq!(gross[0].window.as_ref().unwrap().percent, 4_000_000);
+    assert_eq!(run("14:20:00", "14:24:59").len(), 2);
+    assert_eq!(
+        run("14:20:00", "14:25:00")[0].listing.listing_id,
+        "BETA-001"
+    );
+    assert_eq!(
+        run("14:30:00", "14:34:59")[0].status,
+        Status::MissingInterior
+    );
+    assert!(run("14:30:00", "14:35:00").is_empty());
+    let reused = run("14:45:00", "14:45:00");
+    assert_eq!(reused[0].listing.listing_id, "BETA-002");
+    assert_eq!(reused[0].status, Status::MissingBaseline);
+    assert_eq!(run("14:10:00", "14:12:00"), unknown);
+}
+
+#[test]
+fn net_windows_distinguish_unknown_cash_from_no_cash_and_check_currency() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let book = PriceBook::parse(&universe, PRICES).unwrap();
+    let screen = |dividends_csv, known: &str| {
+        book.net_total_return_screen(UniverseTotalReturnQuery {
+            dividends_csv,
+            ..query("14:10:00", known)
+        })
+        .unwrap()
+    };
+    let legacy = screen(Some(DIVIDENDS), "14:12:00");
+    assert_eq!(legacy[1].status, Status::MissingWithholding);
+    let price_only = screen(None, "14:12:00");
+    assert_eq!(price_only[0].window.as_ref().unwrap().dividend_count, 0);
+    let foreign = NET_DIVIDENDS.replace("USD", "EUR");
+    assert_eq!(
+        screen(Some(&foreign), "14:18:00")[1].status,
+        Status::CurrencyMismatch
+    );
+    assert_eq!(
+        screen(Some(&foreign), "14:19:00")[1]
+            .window
+            .as_ref()
+            .unwrap()
+            .percent,
+        1_000_000
+    );
+    let cancelled = NET_DIVIDENDS.replace("14:21:00Z,USD,0.75,", "14:21:00Z,USD,0,0");
+    let rows = screen(Some(&cancelled), "14:21:00");
+    assert_eq!(rows[1].window.as_ref().unwrap().dividend_count, 0);
+    assert_eq!(rows[1].window.as_ref().unwrap().percent, 1_000_000);
+    let start_after_ex = book
+        .net_total_return_screen(UniverseTotalReturnQuery {
+            baseline_at: at("14:10:00"),
+            ..query("14:20:00", "14:22:00")
+        })
+        .unwrap();
+    assert!(start_after_ex
+        .iter()
+        .all(|row| row.status == Status::Complete));
+}
+
+#[test]
+fn native_net_protocol_preserves_missing_withholding_session_and_gross_wire_shape() {
+    use marketweft_core::research::{
+        screen_universe_net_total_return_request, screen_universe_total_return_request,
+    };
+    let parts = [MEMBERSHIP, PRICES, CALENDAR, SPLITS, NET_DIVIDENDS];
+    let request = framed_request(parts, parts.map(str::len));
+    let gross = screen_universe_total_return_request(request.as_bytes()).unwrap();
+    assert_eq!(gross.lines().nth(2).unwrap().split('\t').count(), 16);
+    let net_request = request.replacen(
+        "marketweft-universe-total-return",
+        "marketweft-universe-net-total-return",
+        1,
+    );
+    assert!(screen_universe_net_total_return_request(request.as_bytes()).is_err());
+    let output = screen_universe_net_total_return_request(net_request.as_bytes()).unwrap();
+    assert_eq!(
+        output.lines().next().unwrap(),
+        "marketweft-universe-net-total-return\t1\tDEMO-BASKET"
+    );
+    let beta: Vec<_> = output.lines().nth(3).unwrap().split('\t').collect();
+    assert_eq!(beta.len(), 17);
+    assert_eq!(&beta[5..8], &["", "missing-withholding", ""]);
+    assert_eq!(beta[16], at("14:10:00").to_string());
+    let applied = net_request.replacen("2025-06-02T14:12:00Z\tUSD", "2025-06-02T14:13:00Z\tUSD", 1);
+    let output = screen_universe_net_total_return_request(applied.as_bytes()).unwrap();
+    let beta: Vec<_> = output.lines().nth(2).unwrap().split('\t').collect();
+    assert_eq!(&beta[10..14], &["112600000000000", "12600000", "1", "1"]);
+    assert_eq!(beta[16], "");
+}

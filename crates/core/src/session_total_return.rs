@@ -1,6 +1,7 @@
 use crate::{
     actions::{gcd, Ratio},
     delisting::valid_currency,
+    dividend::parse_return_dividends,
     history::valid_second,
     session_weekday_returns::session_final_bars,
     wide_unsigned::WideUnsigned,
@@ -71,6 +72,7 @@ pub enum TotalReturnStatus {
     NonpositiveClose,
     NonpositivePrior,
     CurrencyMismatch,
+    MissingWithholding,
 }
 
 impl TotalReturnStatus {
@@ -84,6 +86,7 @@ impl TotalReturnStatus {
             Self::NonpositiveClose => "nonpositive-close",
             Self::NonpositivePrior => "nonpositive-prior",
             Self::CurrencyMismatch => "currency-mismatch",
+            Self::MissingWithholding => "missing-withholding",
         }
     }
 }
@@ -140,13 +143,21 @@ pub struct ObservedSessionTotalReturnComparison {
 
 enum Event<'a> {
     Split(&'a Split),
-    Cash(&'a Dividend),
+    Cash(&'a Dividend, Option<i64>),
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) enum ReturnCashBasis {
+    #[default]
+    Gross,
+    ReportedNet,
 }
 
 #[derive(Default)]
 pub(crate) struct KnownReturnActions {
     splits: Vec<Split>,
     dividends: Option<DividendBook>,
+    basis: ReturnCashBasis,
 }
 
 impl KnownReturnActions {
@@ -155,6 +166,7 @@ impl KnownReturnActions {
         splits_csv: Option<&str>,
         dividends_csv: Option<&str>,
         known: i64,
+        basis: ReturnCashBasis,
     ) -> Result<Self, String> {
         let splits = if let Some(csv) = splits_csv {
             let header = csv
@@ -173,9 +185,13 @@ impl KnownReturnActions {
             Vec::new()
         };
         let dividends = dividends_csv
-            .map(|csv| crate::parse_replay_dividends(csv, instrument))
+            .map(|csv| parse_return_dividends(csv, instrument))
             .transpose()?;
-        Ok(Self { splits, dividends })
+        Ok(Self {
+            splits,
+            dividends,
+            basis,
+        })
     }
 }
 
@@ -195,13 +211,19 @@ pub struct LinkedReturnWindow {
     pub dividend_report_at: Option<i64>,
 }
 
+pub(crate) enum LinkedReturnResult {
+    Complete(LinkedReturnWindow),
+    CurrencyMismatch,
+    MissingWithholding(i64),
+}
+
 pub(crate) fn linked_return_window(
     sessions: &[Session],
     closes: &[i64],
     currency: &str,
     known: i64,
     reports: &KnownReturnActions,
-) -> Result<Option<LinkedReturnWindow>, String> {
+) -> Result<LinkedReturnResult, String> {
     let rows = calculate_total_returns(
         sessions,
         closes.iter().copied().map(Some),
@@ -211,9 +233,20 @@ pub(crate) fn linked_return_window(
         1,
         reports,
     )?;
-    let Some(index) = rows.last().and_then(|row| row.index) else {
-        return Ok(None);
-    };
+    for result in &rows {
+        let row = &result.observed.row;
+        match row.status {
+            TotalReturnStatus::CurrencyMismatch => return Ok(LinkedReturnResult::CurrencyMismatch),
+            TotalReturnStatus::MissingWithholding => {
+                return Ok(LinkedReturnResult::MissingWithholding(row.closed_at));
+            }
+            _ => {}
+        }
+    }
+    let index = rows
+        .last()
+        .and_then(|row| row.index)
+        .ok_or("The complete close window could not be linked.")?;
     let percent = percentage(Ratio {
         numerator: index,
         denominator: INDEX_BASE,
@@ -234,14 +267,14 @@ pub(crate) fn linked_return_window(
         window.split_report_at = window.split_report_at.max(row.split_report_at);
         window.dividend_report_at = window.dividend_report_at.max(row.dividend_report_at);
     }
-    Ok(Some(window))
+    Ok(LinkedReturnResult::Complete(window))
 }
 
 impl Event<'_> {
     fn key(&self) -> (i64, u8) {
         match self {
             Event::Split(split) => (split.effective_at, 0),
-            Event::Cash(report) => (report.ex_at, 1),
+            Event::Cash(report, _) => (report.ex_at, 1),
         }
     }
 }
@@ -362,7 +395,13 @@ fn observe_total_returns(
     if !valid_currency(currency) || !valid_second(known_through) {
         return Err("Use a three-letter uppercase quote currency and exact UTC cutoff.".into());
     }
-    let reports = KnownReturnActions::parse(instrument, splits_csv, dividends_csv, known_through)?;
+    let reports = KnownReturnActions::parse(
+        instrument,
+        splits_csv,
+        dividends_csv,
+        known_through,
+        ReturnCashBasis::Gross,
+    )?;
     let (known_bars, provider) = match prices {
         SessionTotalReturnPriceSource::Raw(bars) => (
             session_final_bars(sessions, bars, interval_seconds, known_through)?,
@@ -412,7 +451,15 @@ fn calculate_total_returns(
         events.extend(
             book.known_reports(known_through)
                 .filter(|report| report.ex_at <= known_through && report.amount_per_share > 0)
-                .map(Event::Cash),
+                .map(|report| {
+                    let reinvested = match reports.basis {
+                        ReturnCashBasis::Gross => Some(report.amount_per_share),
+                        ReturnCashBasis::ReportedNet => book
+                            .withholding_for(report)
+                            .map(|withholding| report.amount_per_share - withholding),
+                    };
+                    Event::Cash(report, reinvested)
+                }),
         );
     }
     events.sort_by_key(Event::key);
@@ -476,6 +523,7 @@ fn calculate_total_returns(
             (None, _) => TotalReturnStatus::MissingPrior,
             (Some(close), _) if close.ticks <= 0 => TotalReturnStatus::NonpositivePrior,
             _ if adjustment.currency_mismatch => TotalReturnStatus::CurrencyMismatch,
+            _ if adjustment.missing_withholding => TotalReturnStatus::MissingWithholding,
             _ => TotalReturnStatus::Complete,
         };
         let mut gross_ratio = None;
@@ -526,7 +574,7 @@ fn calculate_total_returns(
                     dividend_count: adjustment.dividend_count,
                     split_report_at: adjustment.split_report_at,
                     dividend_report_at: adjustment.dividend_report_at,
-                    cash_ticks: if adjustment.currency_mismatch {
+                    cash_ticks: if adjustment.currency_mismatch || adjustment.missing_withholding {
                         None
                     } else {
                         Some(
@@ -607,6 +655,7 @@ struct SessionAdjustments {
     split_report_at: Option<i64>,
     dividend_report_at: Option<i64>,
     currency_mismatch: bool,
+    missing_withholding: bool,
 }
 
 impl SessionAdjustments {
@@ -619,6 +668,7 @@ impl SessionAdjustments {
             split_report_at: None,
             dividend_report_at: None,
             currency_mismatch: false,
+            missing_withholding: false,
         };
         // Work backwards into the prior close's share basis. Cash at a split
         // timestamp is in post-split terms and enters before undoing the split.
@@ -636,21 +686,23 @@ impl SessionAdjustments {
                         .multiply(split.new_shares.into(), split.old_shares.into())
                         .ok_or(PRECISION_ERROR)?;
                 }
-                Event::Cash(report) => {
+                Event::Cash(report, reinvested) => {
                     result.dividend_count += 1;
                     result.dividend_report_at =
                         result.dividend_report_at.max(Some(report.observed_at));
-                    if report.currency == currency {
+                    if report.currency != currency && *reinvested != Some(0) {
+                        result.currency_mismatch = true;
+                    } else if let Some(amount) = reinvested {
                         result.cash = add(
                             result.cash,
                             Ratio {
-                                numerator: report.amount_per_share as u128,
+                                numerator: *amount as u128,
                                 denominator: 1,
                             },
                         )
                         .ok_or(PRECISION_ERROR)?;
                     } else {
-                        result.currency_mismatch = true;
+                        result.missing_withholding = true;
                     }
                 }
             }

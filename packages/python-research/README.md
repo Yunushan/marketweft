@@ -388,3 +388,7 @@ assert report.after.contribution == 2_800_000
 Each side has the same exact fields as `sector_total_return_heatmap`. In the bundled example, the difference is −3.6 percentage points. [Source inputs and native command](../../docs/sector-heatmap.md#compare-gross-sectors-from-the-sdks-and-cli).
 
 Use the same inputs in the read-only MCP tool `compare_sector_total_return_heatmaps_as_of`. Each page keeps both snapshots and their full totals, even after one side has exhausted its listings. [MCP comparison contract](../../docs/local-mcp-research.md#compare-gross-sector-heatmaps).
+
+## Universe net total-return ranking
+
+Call `engine.screen_universe_net_total_return(membership_csv, prices_csv, calendar_csv, currency=..., baseline_at=..., effective_at=..., known_at=..., splits_csv=..., dividends_csv=...)` with authorized CSV text. The optional dividend report's `withholding_per_share` field supplies the deduction. An unknown withholding amount leaves the listing unranked, with the affected close in `missing_withholding_at`. Return and index values use exact integers. [Net ranking wire format and fixture](../../docs/research-universe-screen.md#net-total-return-ranking).
