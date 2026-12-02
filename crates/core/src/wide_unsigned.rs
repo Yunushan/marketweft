@@ -25,6 +25,31 @@ impl WideUnsigned {
         }
     }
 
+    pub(crate) fn add(self, other: Self) -> Self {
+        let (low, carry) = self.low.overflowing_add(other.low);
+        Self {
+            high: self.high + other.high + u128::from(carry),
+            low,
+        }
+    }
+
+    /// Divide by a positive u64, rounding to nearest with ties away from zero.
+    pub(crate) fn rounded_div_u64(self, divisor: u64) -> Option<u128> {
+        let divisor = u128::from(divisor);
+        let mut quotient = self.high / divisor;
+        let mut remainder = self.high % divisor;
+        let mask = u128::from(u64::MAX);
+        for limb in [self.low >> 64, self.low & mask] {
+            let next = (remainder << 64) | limb;
+            if quotient > mask {
+                return None;
+            }
+            quotient = (quotient << 64) | (next / divisor);
+            remainder = next % divisor;
+        }
+        quotient.checked_add(u128::from(remainder >= divisor.div_ceil(2)))
+    }
+
     pub(crate) fn subtract(self, other: Self) -> Self {
         let (low, borrow) = self.low.overflowing_sub(other.low);
         Self {

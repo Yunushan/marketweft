@@ -89,6 +89,7 @@ mod scalar_plugin;
 mod scenarios;
 mod screen;
 mod sector;
+mod sector_total_return;
 mod sector_wire;
 mod session_relative_volume;
 mod session_total_return;
@@ -311,6 +312,7 @@ pub use screen::{
     ScreenComparisonRow, ScreenCutoff, ScreenRow,
 };
 pub use sector::{Classification, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup};
+pub use sector_total_return::{GrossHeatmapListing, GrossSectorGroup, GrossSectorHeatmap};
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};
 pub use session_total_return::{
     compare_observed_session_total_returns, compare_session_total_returns,

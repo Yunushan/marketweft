@@ -220,6 +220,11 @@ at 2%. The known 14:18 dividend revision lifts BETA-001 to 4%. Effective
 close. For the same inputs by file, use universe-membership.csv and the four
 files universe-total-return-calendar.csv, universe-total-return-prices.csv,
 universe-total-return-splits.csv and universe-total-return-dividends.csv.
+Inside the gross ranking, expand Gross total-return sector heatmap and choose
+Load demo total-return sectors, or load universe-sectors.csv. At effective
+14:10 UTC and known 14:11:59, covered weight is 60% and contribution is 1.2%.
+At known 14:12, Financials returns 13% and contribution across both sectors
+is 6.4%. At known 14:18, both members are in Technology, returning 2.8%.
 Expand Relative returns to compare two listing IDs. Select ALFA-001 and
 BETA-001 at an effective and known time of 14:20 UTC. Use 14:10 UTC as
 the comparison baseline and advance knowledge to 14:25 UTC to see the

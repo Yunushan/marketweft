@@ -11,15 +11,15 @@ function percent(units: bigint | number | null, missing = 'Missing'): string {
   return units === null ? missing : fixed(BigInt(units), 4) + '%'
 }
 
-function heat(value: bigint | null): string {
+export function sectorTone(value: bigint | null): string {
   if (value === null) return 'missing'
   if (value === 0n) return 'flat'
   return value > 0n ? 'gain' : 'loss'
 }
 
-function intensity(value: bigint | null): string {
+export function sectorIntensity(value: bigint | null, limit = 100000n): string {
   const magnitude = value === null ? 0n : value < 0n ? -value : value
-  return Math.min(100, 28 + Number(magnitude > 100000n ? 100000n : magnitude) * 0.00072) + '%'
+  return Math.min(100, 28 + Number(magnitude > limit ? limit : magnitude) * (72 / Number(limit))) + '%'
 }
 
 function SectorTiles({ group }: { group: SectorGroup }) {
@@ -34,10 +34,10 @@ function SectorTiles({ group }: { group: SectorGroup }) {
       </header>
       <ul className="sector-tiles">
         {group.listings.map((listing) => (
-          <li key={listing.listingId} className="sector-tile" data-return={heat(listing.returnUnits)}
+          <li key={listing.listingId} className="sector-tile" data-return={sectorTone(listing.returnUnits)}
             style={{
               '--tile-weight': listing.weight ?? 0,
-              '--tile-intensity': intensity(listing.returnUnits),
+              '--tile-intensity': sectorIntensity(listing.returnUnits),
             } as CSSProperties}>
             <details>
               <summary>

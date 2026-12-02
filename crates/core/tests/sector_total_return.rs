@@ -1,0 +1,197 @@
+use marketweft_core::{
+    parse_exact_utc, parse_universe, PriceBook, UniverseTotalReturnQuery, UniverseTotalReturnStatus,
+};
+
+const MEMBERSHIP: &str = include_str!("fixtures/synthetic-universe.csv");
+const PRICES: &str = include_str!("fixtures/synthetic-universe-total-return-prices.csv");
+const CALENDAR: &str = include_str!("fixtures/synthetic-universe-total-return-calendar.csv");
+const SPLITS: &str = include_str!("fixtures/synthetic-universe-total-return-splits.csv");
+const DIVIDENDS: &str = include_str!("fixtures/synthetic-universe-total-return-dividends.csv");
+const SECTORS: &str = include_str!("fixtures/synthetic-universe-sectors.csv");
+
+fn at(time: &str) -> i64 {
+    parse_exact_utc(&format!("2025-06-02T{time}Z")).unwrap()
+}
+fn query(effective: &str, known: &str) -> UniverseTotalReturnQuery<'static> {
+    UniverseTotalReturnQuery {
+        calendar_csv: CALENDAR,
+        currency: "USD",
+        baseline_at: at("14:00:00"),
+        effective_at: at(effective),
+        known_at: at(known),
+        splits_csv: Some(SPLITS),
+        dividends_csv: Some(DIVIDENDS),
+    }
+}
+
+#[test]
+fn heatmap_replays_revised_members_and_classifications_with_exact_weight_coverage() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(&universe, PRICES).unwrap();
+    let run = |effective, known| {
+        prices
+            .sector_total_return_heatmap(SECTORS, query(effective, known))
+            .unwrap()
+    };
+    assert_eq!(run("14:05:00", "14:05:00").known_weight, 600_000);
+    let pending = run("14:10:00", "14:11:59");
+    assert_eq!(
+        (
+            pending.known_weight,
+            pending.covered_weight,
+            pending.contribution
+        ),
+        (1_000_000, 600_000, Some(1_200_000))
+    );
+    let financials = &pending.groups[1];
+    assert_eq!(financials.sector.as_deref(), Some("Financials"));
+    assert_eq!(financials.breadth.missing, 1);
+    assert_eq!(
+        financials.listings[0].ranking.status,
+        UniverseTotalReturnStatus::MissingTarget
+    );
+    assert_eq!(
+        financials.listings[0]
+            .classification
+            .as_ref()
+            .unwrap()
+            .observed_at,
+        at("14:09:00")
+    );
+    assert_eq!(financials.weighted_return, None);
+
+    let arrived = run("14:10:00", "14:12:00");
+    let beta = &arrived.groups[1].listings[0];
+    assert_eq!(
+        (
+            arrived.covered_weight,
+            arrived.contribution,
+            arrived.breadth.advancing
+        ),
+        (1_000_000, Some(6_400_000), 2)
+    );
+    assert_eq!(arrived.groups[1].weighted_return, Some(13_000_000));
+    assert_eq!(
+        (beta.ranking.rank, beta.contribution),
+        (Some(1), Some(5_200_000))
+    );
+    assert_eq!(beta.ranking.current.unwrap().observed_at, at("14:12:00"));
+
+    let repriced = run("14:10:00", "14:16:00");
+    assert_eq!(repriced.groups.len(), 1);
+    assert_eq!(repriced.groups[0].sector.as_deref(), Some("Technology"));
+    assert_eq!(repriced.groups[0].weighted_return, Some(2_000_000));
+    assert_eq!(
+        repriced.groups[0].listings[1]
+            .classification
+            .as_ref()
+            .unwrap()
+            .observed_at,
+        at("14:16:00")
+    );
+    assert_eq!(repriced.groups[0].listings[1].ranking.rank, Some(1));
+    let dividend = run("14:10:00", "14:18:00");
+    assert_eq!(dividend.groups[0].weighted_return, Some(2_800_000));
+    assert_eq!(
+        dividend.groups[0].listings[0].ranking.listing.listing_id,
+        "BETA-001"
+    );
+
+    assert_eq!(run("14:20:00", "14:24:59").contribution, Some(6_883_168));
+    let removed = run("14:20:00", "14:25:00");
+    assert_eq!(
+        (
+            removed.known_weight,
+            removed.covered_weight,
+            removed.contribution
+        ),
+        (400_000, 400_000, Some(11_207_921))
+    );
+    let gap = run("14:30:00", "14:34:59");
+    assert_eq!(
+        (gap.known_weight, gap.covered_weight, gap.contribution),
+        (400_000, 0, None)
+    );
+    assert_eq!(gap.breadth.missing, 1);
+    let listing = &gap.groups[0].listings[0].ranking;
+    assert_eq!(listing.missing_close_at, Some(at("14:25:00")));
+    assert!(listing.baseline.is_some() && listing.current.is_some());
+    assert!(run("14:30:00", "14:35:00").groups.is_empty());
+    let reused = run("14:45:00", "14:45:00");
+    assert_eq!(reused.groups[0].sector, None);
+    assert_eq!(
+        reused.groups[0].listings[0].ranking.listing.listing_id,
+        "BETA-002"
+    );
+    assert!(reused.groups[0].listings[0].classification.is_none());
+    assert_eq!(run("14:10:00", "14:11:59"), pending);
+}
+
+#[test]
+fn weighs_the_full_index_before_rounding_and_distinguishes_zero_from_missing() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let raw = concat!(
+        "universe,listing_id,price_at,observed_at,close\n",
+        "DEMO-BASKET,ALFA-001,2025-06-02T14:00:00Z,2025-06-02T14:00:00Z,200\n",
+        "DEMO-BASKET,ALFA-001,2025-06-02T14:05:00Z,2025-06-02T14:05:00Z,200\n",
+        "DEMO-BASKET,ALFA-001,2025-06-02T14:10:00Z,2025-06-02T14:10:00Z,200.000001\n",
+        "DEMO-BASKET,BETA-001,2025-06-02T14:00:00Z,2025-06-02T14:00:00Z,200\n",
+        "DEMO-BASKET,BETA-001,2025-06-02T14:05:00Z,2025-06-02T14:05:00Z,200\n",
+        "DEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:10:00Z,200\n",
+    );
+    let prices = PriceBook::parse(&universe, raw).unwrap();
+    let sectors = concat!(
+        "universe,listing_id,effective_at,observed_at,sector,weight\n",
+        "DEMO-BASKET,ALFA-001,2025-06-02T14:00:00Z,2025-06-02T14:00:00Z,Technology,0.5\n",
+        "DEMO-BASKET,BETA-001,2025-06-02T14:00:00Z,2025-06-02T14:00:00Z,Technology,0.5\n",
+    );
+    let price_only = || UniverseTotalReturnQuery {
+        splits_csv: None,
+        dividends_csv: None,
+        ..query("14:10:00", "14:10:00")
+    };
+    let map = prices
+        .sector_total_return_heatmap(sectors, price_only())
+        .unwrap();
+    assert_eq!(
+        map.groups[0].listings[0]
+            .ranking
+            .window
+            .as_ref()
+            .unwrap()
+            .percent,
+        1
+    );
+    assert_eq!(map.groups[0].weighted_return, Some(0));
+    assert_eq!(map.contribution, Some(0));
+    assert_eq!(map.breadth.advancing, 1);
+    assert_eq!(map.breadth.unchanged, 1);
+    assert_eq!(map.groups[0].listings[0].contribution, Some(0));
+
+    let excluded = sectors
+        .replacen("Technology,0.5", "Technology,0", 1)
+        .replace("Technology,0.5", "Technology,");
+    let empty = prices
+        .sector_total_return_heatmap(&excluded, price_only())
+        .unwrap();
+    assert_eq!(empty.known_weight, 0);
+    assert_eq!(empty.covered_weight, 0);
+    assert_eq!(empty.contribution, None);
+    assert_eq!(empty.breadth, map.breadth);
+    assert_eq!(
+        empty.groups[0].listings[0]
+            .classification
+            .as_ref()
+            .unwrap()
+            .weight,
+        Some(0)
+    );
+    assert_eq!(
+        empty.groups[0].listings[1]
+            .classification
+            .as_ref()
+            .unwrap()
+            .weight,
+        None
+    );
+}

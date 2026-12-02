@@ -3893,3 +3893,30 @@ test('total-return screens keep listed identities, revisions and missing closes 
   assert.deepEqual([reidentified.listingId, reidentified.status], ['BETA-002', 'missing-baseline']);
   assert.deepEqual(screen('14:10:00', '14:11:59'), pending);
 });
+
+test('gross sector heatmap attributes the exact ranked windows and replays revisions', async () => {
+  const fixture = name => readFile(new URL('../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8');
+  const [membership, sectors, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(
+    ['universe', 'universe-sectors', ...['prices', 'calendar', 'splits', 'dividends'].map(kind => 'universe-total-return-' + kind)].map(fixture),
+  );
+  const at = time => '2025-06-02T' + time + 'Z';
+  const query = (effective, known) => ({ calendarCsv, splitsCsv, dividendsCsv, currency: 'USD',
+    baselineAt: at('14:00:00'), effectiveAt: at(effective), knownAt: at(known) });
+  const run = (effective, known) => core.sectorTotalReturnHeatmap(membership, prices, sectors, query(effective, known));
+  const pending = run('14:10:00', '14:11:59');
+  assert.deepEqual([pending.knownWeight, pending.coveredWeight, pending.contribution], [1000000, 600000, 1200000n]);
+  assert.deepEqual(pending.breadth, { advancing: 1, declining: 0, unchanged: 0, missing: 1, netAdvances: 1 });
+  const arrived = run('14:10:00', '14:12:00');
+  assert.equal(arrived.contribution, 6400000n);
+  assert.equal(arrived.groups[1].weightedReturn, 13000000n);
+  const ranks = core.universeTotalReturnScreen(membership, prices, query('14:10:00', '14:12:00'));
+  assert.deepEqual(arrived.groups[1].listings[0].ranking, ranks[0]);
+  assert.equal(run('14:10:00', '14:16:00').groups[0].weightedReturn, 2000000n);
+  assert.equal(run('14:10:00', '14:18:00').groups[0].weightedReturn, 2800000n);
+  assert.equal(run('14:20:00', '14:25:00').knownWeight, 400000);
+  const gap = run('14:30:00', '14:34:59');
+  assert.deepEqual([gap.coveredWeight, gap.contribution, gap.breadth.missing], [0, null, 1]);
+  assert.equal(gap.groups[0].listings[0].ranking.status, 'missing-interior');
+  assert.deepEqual(run('14:30:00', '14:35:00').groups, []);
+  assert.deepEqual(run('14:10:00', '14:11:59'), pending);
+});

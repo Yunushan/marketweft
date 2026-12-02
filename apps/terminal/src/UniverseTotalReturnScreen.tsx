@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
-import type { MarketCore, ScreenPrice, UniverseTotalReturnRow } from './market-core'
+import type { MarketCore, ScreenPrice, UniverseTotalReturnQuery, UniverseTotalReturnRow } from './market-core'
 import { quoteText } from './chart-export'
 import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
+import { SectorTotalReturnHeatmap } from './SectorTotalReturnHeatmap'
+import { universeReturnStatuses } from './universe-return-evidence'
 import demoCalendar from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-calendar.csv?raw'
 import demoPrices from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-prices.csv?raw'
 import demoSplits from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-splits.csv?raw'
@@ -19,14 +21,6 @@ type Settings = {
   currency: string
   baselineAt: string
   redistribute: boolean
-}
-
-const rowStatuses: Record<UniverseTotalReturnRow['status'], string> = {
-  complete: 'Complete',
-  'missing-baseline': 'Missing baseline close',
-  'missing-target': 'Missing target close',
-  'missing-interior': 'Missing intermediate close',
-  'currency-mismatch': 'Dividend currency differs',
 }
 
 const optionalTime = (value: number | null | undefined) => value == null ? '' : utc(value)
@@ -74,18 +68,19 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const settings = applied?.membership === membership ? applied : undefined
+  const query = useMemo<UniverseTotalReturnQuery | undefined>(() => settings && ({
+    calendarCsv: settings.calendar.csv, currency: settings.currency,
+    baselineAt: settings.baselineAt, effectiveAt: effective, knownAt: known,
+    splitsCsv: settings.splits?.csv, dividendsCsv: settings.dividends?.csv,
+  }), [effective, known, settings])
   const report = useMemo(() => {
-    if (!open || !settings) return null
+    if (!open || !settings || !query) return null
     try {
-      return { rows: core.universeTotalReturnScreen(membership, settings.prices.csv, {
-        calendarCsv: settings.calendar.csv, currency: settings.currency,
-        baselineAt: settings.baselineAt, effectiveAt: effective, knownAt: known,
-        splitsCsv: settings.splits?.csv, dividendsCsv: settings.dividends?.csv,
-      }) }
+      return { rows: core.universeTotalReturnScreen(membership, settings.prices.csv, query) }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not rank the total returns.' }
     }
-  }, [core, effective, known, membership, open, settings])
+  }, [core, membership, open, query, settings])
 
   return <details className="replay-panel" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Gross total-return ranking</summary>
@@ -150,7 +145,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
             <tbody>{report.rows.map(row => <tr key={row.listingId}>
               <td>{row.rank ?? 'Unranked'}</td><th scope="row">{row.listingId}</th><td>{row.instrument}</td>
               <td>{row.window ? fixed(row.window.percentTicks, 6) + '%' : 'Unavailable'}</td>
-              <td>{rowStatuses[row.status]}{row.missingCloseAt !== null && <> · <time dateTime={utc(row.missingCloseAt)}>{utc(row.missingCloseAt)}</time></>}</td>
+              <td>{universeReturnStatuses[row.status]}{row.missingCloseAt !== null && <> · <time dateTime={utc(row.missingCloseAt)}>{utc(row.missingCloseAt)}</time></>}</td>
             </tr>)}</tbody>
           </table>
         </div>}
@@ -159,5 +154,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
         }}>Download total-return rankings CSV</button>
       </>}
     </>}
+    {settings && query && <SectorTotalReturnHeatmap core={core} membership={membership}
+      prices={settings.prices.csv} query={query} demo={demo} active={open} />}
   </details>
 }

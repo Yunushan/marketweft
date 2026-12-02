@@ -10,7 +10,7 @@ use crate::{
 
 const PERCENT_SCALE: u128 = 100 * SCALE as u128;
 const INDEX_SCALE: u128 = 1_000_000_000_000;
-const INDEX_BASE: u128 = 100 * INDEX_SCALE;
+pub(crate) const INDEX_BASE: u128 = 100 * INDEX_SCALE;
 const PRECISION_ERROR: &str = "Total return exceeds the supported fixed-point precision.";
 const ONE: Ratio = Ratio {
     numerator: 1,

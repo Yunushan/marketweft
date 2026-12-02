@@ -76,13 +76,19 @@ impl MarketBreadth {
         baseline: Option<PriceObservation>,
         current: Option<PriceObservation>,
     ) {
-        match (baseline, current) {
-            (Some(base), Some(current)) => match current.ticks.cmp(&base.ticks) {
-                Ordering::Greater => self.advancing += 1,
-                Ordering::Less => self.declining += 1,
-                Ordering::Equal => self.unchanged += 1,
-            },
-            _ => self.missing += 1,
+        self.record_direction(
+            baseline
+                .zip(current)
+                .map(|(base, close)| close.ticks.cmp(&base.ticks)),
+        );
+    }
+
+    pub(crate) fn record_direction(&mut self, direction: Option<Ordering>) {
+        match direction {
+            Some(Ordering::Greater) => self.advancing += 1,
+            Some(Ordering::Less) => self.declining += 1,
+            Some(Ordering::Equal) => self.unchanged += 1,
+            None => self.missing += 1,
         }
     }
 

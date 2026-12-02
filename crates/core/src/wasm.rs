@@ -2261,6 +2261,35 @@ fn screen_times<const N: usize>(input: &[u8]) -> Result<([i64; N], &str), String
 }
 
 #[no_mangle]
+pub extern "C" fn mw_sector_total_return_heatmap(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    sector_bytes: usize,
+) -> u32 {
+    process(|input| {
+        let (times, data) = screen_inputs(input)?;
+        let (currency, data) = data
+            .split_once('\n')
+            .ok_or("Supply the quote currency and universe CSVs.")?;
+        let (metadata, data) = data
+            .split_at_checked(sector_bytes)
+            .ok_or("Invalid sector CSV boundary.")?;
+        let (membership, prices, query) = crate::universe_total_return::screen_sources(
+            data,
+            [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+            times,
+            currency,
+        )?;
+        let universe = parse_universe(membership)?;
+        let prices = PriceBook::parse(&universe, prices)?;
+        let map = prices.sector_total_return_heatmap(metadata, query)?;
+        Ok(crate::sector_total_return::write_gross_heatmap(map).into_bytes())
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn mw_sector_heatmap(membership_bytes: usize, price_bytes: usize) -> u32 {
     process(|input| {
         let ([baseline_at, effective_at, known_at], csvs) = screen_inputs(input)?;

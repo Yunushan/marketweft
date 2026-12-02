@@ -1255,3 +1255,29 @@ test('universe total-return ranks expose exact ticks and visible action evidence
   assert.equal(revised.window.dividendReportAt, Date.parse(utc('14:18:00')) / 1000)
   assert.equal(revised.window.percentTicks, 4000000n)
 })
+
+test('the installed API exposes gross sector weights, full member evidence and cutoff replay', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, sectors, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(
+    ['universe', 'universe-sectors', ...['prices', 'calendar', 'splits', 'dividends'].map(kind => 'universe-total-return-' + kind)].map(fixture),
+  )
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T' + time + 'Z'
+  const query = { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv,
+    baselineAt: at('14:00:00'), effectiveAt: at('14:10:00'), knownAt: at('14:12:00') }
+  const original = engine.sectorTotalReturnHeatmap(membership, prices, sectors, query)
+  assert.deepEqual(original.groups.map(group => [group.sector, group.weightedReturn, group.contribution]), [
+    ['Technology', 2000000n, 1200000n], ['Financials', 13000000n, 5200000n],
+  ])
+  const [beta] = original.groups[1].listings
+  assert.equal(beta.weight, 400000)
+  assert.equal(beta.ranking.window.indexTicks, 113000000000000n)
+  assert.equal(beta.observedAt, Date.parse(at('14:09:00')) / 1000)
+  const foreign = engine.sectorTotalReturnHeatmap(membership, prices, sectors, {
+    ...query, dividendsCsv: dividendsCsv.replaceAll('USD', 'EUR'),
+  })
+  assert.equal(foreign.groups[1].listings[0].ranking.status, 'currency-mismatch')
+  assert.equal(foreign.groups[1].contribution, null)
+  assert.equal(foreign.breadth.missing, 1)
+  assert.deepEqual(engine.sectorTotalReturnHeatmap(membership, prices, sectors, query), original)
+})

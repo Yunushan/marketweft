@@ -768,17 +768,27 @@ interface WeightTotals {
   contribution: bigint | null;
 }
 
-export interface SectorGroup extends WeightTotals {
+export interface SectorGroup<Listing = HeatmapListing> extends WeightTotals {
   breadth: MarketBreadth;
   sector: string | null;
   weightedReturn: bigint | null;
-  listings: HeatmapListing[];
+  listings: Listing[];
 }
 
-export interface Heatmap extends WeightTotals {
+export interface Heatmap<Listing = HeatmapListing> extends WeightTotals {
   breadth: MarketBreadth;
-  groups: SectorGroup[];
+  groups: SectorGroup<Listing>[];
 }
+
+export interface GrossHeatmapListing {
+  ranking: UniverseTotalReturnRow;
+  weight: number | null;
+  effectiveAt: number | null;
+  observedAt: number | null;
+  contribution: bigint | null;
+}
+
+export type GrossSectorHeatmap = Heatmap<GrossHeatmapListing>;
 
 export interface HeatmapComparison {
   before: Heatmap;
@@ -1922,6 +1932,7 @@ export interface MarketCore {
   universeScreen(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): ScreenRow[];
   universeTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseTotalReturnRow[];
+  sectorTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): GrossSectorHeatmap;
   universeScreenReport(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): UniverseScreenReport;
   marketBreadthSeries(membership: string, prices: string, fromAt: string,
@@ -2177,6 +2188,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_universe_screen(membershipBytes: number): number;
   mw_universe_screen_report(membershipBytes: number): number;
   mw_universe_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
+  mw_sector_total_return_heatmap(membershipBytes: number, priceBytes: number, calendarBytes: number,
+    splitBytes: number, sectorBytes: number): number;
   mw_market_breadth_series(membershipBytes: number, intervalSeconds: number): number;
   mw_compare_universe_ranks(membershipBytes: number): number;
   mw_relative_series(membershipBytes: number): number;
@@ -2609,15 +2622,60 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     textInput([...times, files.join('')].join('\n'));
   }
 
+  function totalReturnScreenInput(membership: string, prices: string, query: UniverseTotalReturnQuery, sectors = '') {
+    const { calendarCsv, currency, baselineAt, effectiveAt, knownAt, splitsCsv = '', dividendsCsv = '' } = query;
+    if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
+    screenInput([baselineAt, effectiveAt, knownAt], currency + '\n', sectors, membership, prices, calendarCsv, splitsCsv, dividendsCsv);
+    return [encoder.encode(membership).length, encoder.encode(prices).length,
+      encoder.encode(calendarCsv).length, encoder.encode(splitsCsv).length] as const;
+  }
+
+  const optionalHeatmapNumber = (value: string) => value === '' ? null : Number(value);
+  const optionalHeatmapBigInt = (value: string) => value === '' ? null : BigInt(value);
+
+  function decodeUniverseTotalReturnRow(fields: string[]): UniverseTotalReturnRow {
+    const [listingId, instrument, changeId, effective, observed, rank, status, missing, baseline, current,
+      index, percent, splitCount, dividendCount, splitAt, dividendAt] = fields;
+    if (fields.length !== 16 || !universeTotalReturnStatuses.some(value => value === status)) {
+      throw new Error('Invalid universe total-return evidence.');
+    }
+    return {
+      listingId, instrument, changeId, membershipEffectiveAt: Number(effective), membershipObservedAt: Number(observed),
+      rank: rank === '' ? null : Number(rank), status: status as UniverseTotalReturnRow['status'], missingCloseAt: optionalHeatmapNumber(missing),
+      baseline: decodeScreenPrice(baseline), current: decodeScreenPrice(current),
+      window: index === '' ? null : {
+        indexTicks: BigInt(index), percentTicks: BigInt(percent), splitCount: Number(splitCount),
+        dividendCount: Number(dividendCount), splitReportAt: optionalHeatmapNumber(splitAt), dividendReportAt: optionalHeatmapNumber(dividendAt),
+      },
+    };
+  }
+
+  function decodeGrossHeatmapListing(fields: string[]): GrossHeatmapListing {
+    const [weight, effective, observed, contribution] = fields;
+    return {
+      weight: optionalHeatmapNumber(weight), effectiveAt: optionalHeatmapNumber(effective),
+      observedAt: optionalHeatmapNumber(observed), contribution: optionalHeatmapBigInt(contribution),
+      ranking: decodeUniverseTotalReturnRow(fields.slice(4)),
+    };
+  }
+
   function decodeHeatmap(text: string): Heatmap {
-    const optionalInt = (value: string) => value === '' ? null : Number(value);
-    const optionalBigInt = (value: string) => value === '' ? null : BigInt(value);
+    return decodeSectorGroups(text, fields => {
+      const [listingId, instrument, rank, change, weight, effective, observed, contribution] = fields;
+      return { listingId, instrument, rank: optionalHeatmapNumber(rank),
+        returnUnits: optionalHeatmapBigInt(change), weight: optionalHeatmapNumber(weight),
+        effectiveAt: optionalHeatmapNumber(effective), observedAt: optionalHeatmapNumber(observed),
+        contribution: optionalHeatmapBigInt(contribution) };
+    });
+  }
+
+  function decodeSectorGroups<Listing>(text: string, decodeListing: (fields: string[]) => Listing): Heatmap<Listing> {
     const [summary, ...lines] = text.replace(/\n$/, '').split('\n');
     const [kind, knownWeight, coveredWeight, net, ...breadth] = summary.split('\t');
     if (kind !== 'H' || breadth.length !== 5) throw new Error('Invalid heatmap summary from the calculation engine.');
-    const map: Heatmap = {
+    const map: Heatmap<Listing> = {
       knownWeight: Number(knownWeight), coveredWeight: Number(coveredWeight),
-      contribution: optionalBigInt(net), breadth: decodeMarketBreadth(breadth), groups: [],
+      contribution: optionalHeatmapBigInt(net), breadth: decodeMarketBreadth(breadth), groups: [],
     };
     for (const line of lines) {
       const [type, ...fields] = line.split('\t');
@@ -2625,16 +2683,12 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         const [sector, known, covered, weightedReturn, contribution, ...breadth] = fields;
         if (breadth.length !== 5) throw new Error('Invalid sector breadth from the calculation engine.');
         map.groups.push({ sector: sector || null, knownWeight: Number(known),
-          coveredWeight: Number(covered), weightedReturn: optionalBigInt(weightedReturn),
-          contribution: optionalBigInt(contribution), breadth: decodeMarketBreadth(breadth), listings: [] });
+          coveredWeight: Number(covered), weightedReturn: optionalHeatmapBigInt(weightedReturn),
+          contribution: optionalHeatmapBigInt(contribution), breadth: decodeMarketBreadth(breadth), listings: [] });
       } else {
         const group = map.groups.at(-1);
         if (type !== 'L' || !group) throw new Error('Invalid heatmap record from the calculation engine.');
-        const [listingId, instrument, rank, change, weight, effective, observed, contribution] = fields;
-        group.listings.push({ listingId, instrument, rank: optionalInt(rank),
-          returnUnits: optionalBigInt(change), weight: optionalInt(weight),
-          effectiveAt: optionalInt(effective), observedAt: optionalInt(observed),
-          contribution: optionalBigInt(contribution) });
+        group.listings.push(decodeListing(fields));
       }
     }
     return map;
@@ -5064,31 +5118,14 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         rows: decodeScreenRows(text.slice(firstBreak + 1)) };
     },
     universeTotalReturnScreen(membership, prices, query) {
-      const { calendarCsv, currency, baselineAt, effectiveAt, knownAt, splitsCsv = '', dividendsCsv = '' } = query;
-      if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
-      screenInput([baselineAt, effectiveAt, knownAt], currency + '\n', membership, prices, calendarCsv, splitsCsv, dividendsCsv);
-      const [memberBytes, priceBytes, calendarBytes, splitBytes] =
-        [membership, prices, calendarCsv, splitsCsv].map(csv => encoder.encode(csv).length);
-      const text = decoder.decode(output(api.mw_universe_total_return_screen(memberBytes, priceBytes, calendarBytes, splitBytes)));
-      if (!text) return [];
-      const asTime = (value: string) => value === '' ? null : Number(value);
-      return text.slice(0, -1).split('\n').map(line => {
-        const fields = line.split('\t');
-        const [listingId, instrument, changeId, effective, observed, rank, status, missing, baseline, current,
-          index, percent, splitCount, dividendCount, splitAt, dividendAt] = fields;
-        if (fields.length !== 16 || !universeTotalReturnStatuses.some(value => value === status)) {
-          throw new Error('Invalid universe total-return evidence.');
-        }
-        return {
-          listingId, instrument, changeId, membershipEffectiveAt: Number(effective), membershipObservedAt: Number(observed),
-          rank: rank === '' ? null : Number(rank), status: status as UniverseTotalReturnRow['status'], missingCloseAt: asTime(missing),
-          baseline: decodeScreenPrice(baseline), current: decodeScreenPrice(current),
-          window: index === '' ? null : {
-            indexTicks: BigInt(index), percentTicks: BigInt(percent), splitCount: Number(splitCount),
-            dividendCount: Number(dividendCount), splitReportAt: asTime(splitAt), dividendReportAt: asTime(dividendAt),
-          },
-        };
-      });
+      const sizes = totalReturnScreenInput(membership, prices, query);
+      const text = decoder.decode(output(api.mw_universe_total_return_screen(...sizes)));
+      return text ? text.slice(0, -1).split('\n').map(line => decodeUniverseTotalReturnRow(line.split('\t'))) : [];
+    },
+    sectorTotalReturnHeatmap(membership, prices, sectors, query) {
+      const sizes = totalReturnScreenInput(membership, prices, query, sectors);
+      const text = decoder.decode(output(api.mw_sector_total_return_heatmap(...sizes, encoder.encode(sectors).length)));
+      return decodeSectorGroups(text, decodeGrossHeatmapListing);
     },
     marketBreadthSeries(membership, prices, fromAt, throughAt, knownAt, intervalSeconds) {
       if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 0xffffffff) {

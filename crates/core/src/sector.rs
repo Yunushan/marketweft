@@ -56,9 +56,25 @@ pub struct HeatmapComparison<'a> {
 
 // Revisions share an effective time and are stored in ascending observation order.
 type Timeline = BTreeMap<i64, Vec<Classification>>;
-type Classifications = BTreeMap<String, Timeline>;
+pub(crate) type Classifications = BTreeMap<String, Timeline>;
 
-fn parse(universe: &UniverseBook, csv: &str) -> Result<Classifications, String> {
+pub(crate) fn classification_at<'a>(
+    reports: &'a Classifications,
+    listing: &str,
+    effective: i64,
+    known: i64,
+) -> Option<&'a Classification> {
+    reports
+        .get(listing)?
+        .range(..=effective)
+        .rev()
+        .find_map(|(_, revisions)| {
+            let visible = revisions.partition_point(|revision| revision.observed_at <= known);
+            visible.checked_sub(1).map(|index| &revisions[index])
+        })
+}
+
+pub(crate) fn parse(universe: &UniverseBook, csv: &str) -> Result<Classifications, String> {
     if csv.len() > MAX_SECTOR_CSV_BYTES {
         return Err("Sector and weight CSV exceeds 1 MiB.".into());
     }
@@ -186,18 +202,8 @@ impl<'a> PriceBook<'a> {
             .screen(baseline_at, effective_at, known_at)?
             .into_iter()
             .map(|ranking| {
-                let classification = reports
-                    .get(&ranking.listing.listing_id)
-                    .and_then(|history| {
-                        history
-                            .range(..=effective_at)
-                            .rev()
-                            .find_map(|(_, revisions)| {
-                                let visible = revisions
-                                    .partition_point(|revision| revision.observed_at <= known_at);
-                                visible.checked_sub(1).map(|index| &revisions[index])
-                            })
-                    });
+                let classification =
+                    classification_at(reports, &ranking.listing.listing_id, effective_at, known_at);
                 (ranking, classification)
             })
             .collect();

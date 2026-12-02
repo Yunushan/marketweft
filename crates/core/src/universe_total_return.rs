@@ -192,12 +192,12 @@ impl<'a> PriceBook<'a> {
     }
 }
 
-pub(crate) fn screen_report(
-    csvs: &str,
+pub(crate) fn screen_sources<'a>(
+    csvs: &'a str,
     [membership_bytes, price_bytes, calendar_bytes, split_bytes]: [usize; 4],
     [baseline_at, effective_at, known_at]: [i64; 3],
-    currency: &str,
-) -> Result<(String, String), String> {
+    currency: &'a str,
+) -> Result<(&'a str, &'a str, UniverseTotalReturnQuery<'a>), String> {
     let (membership, csvs) = csvs
         .split_at_checked(membership_bytes)
         .ok_or("Invalid membership CSV boundary.")?;
@@ -210,64 +210,81 @@ pub(crate) fn screen_report(
     let (splits, dividends) = csvs
         .split_at_checked(split_bytes)
         .ok_or("Invalid split CSV boundary.")?;
+    Ok((
+        membership,
+        prices,
+        UniverseTotalReturnQuery {
+            calendar_csv,
+            currency,
+            baseline_at,
+            effective_at,
+            known_at,
+            splits_csv: (!splits.is_empty()).then_some(splits),
+            dividends_csv: (!dividends.is_empty()).then_some(dividends),
+        },
+    ))
+}
+
+pub(crate) fn screen_report(
+    csvs: &str,
+    sizes: [usize; 4],
+    times: [i64; 3],
+    currency: &str,
+) -> Result<(String, String), String> {
+    let (membership, prices, query) = screen_sources(csvs, sizes, times, currency)?;
     let universe = parse_universe(membership)?;
     let prices = PriceBook::parse(&universe, prices)?;
-    let rows = prices.total_return_screen(UniverseTotalReturnQuery {
-        calendar_csv,
-        currency,
-        baseline_at,
-        effective_at,
-        known_at,
-        splits_csv: (!splits.is_empty()).then_some(splits),
-        dividends_csv: (!dividends.is_empty()).then_some(dividends),
-    })?;
     let mut output = String::new();
-    for row in rows {
-        let listing = row.listing;
-        write!(
-            output,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-            listing.listing_id,
-            listing.instrument,
-            listing.change_id,
-            listing.effective_at,
-            listing.observed_at,
-            row.rank.map(|rank| rank.to_string()).unwrap_or_default(),
-            row.status.as_str(),
-            row.missing_close_at
-                .map(|at| at.to_string())
-                .unwrap_or_default(),
-        )
-        .unwrap();
-        for price in [row.baseline, row.current] {
-            output.push('\t');
-            if let Some(price) = price {
-                write!(output, "{},{}", price.ticks, price.observed_at).unwrap();
-            }
-        }
-        if let Some(window) = row.window {
-            writeln!(
-                output,
-                "\t{}\t{}\t{}\t{}\t{}\t{}",
-                window.index,
-                window.percent,
-                window.split_count,
-                window.dividend_count,
-                window
-                    .split_report_at
-                    .map(|at| at.to_string())
-                    .unwrap_or_default(),
-                window
-                    .dividend_report_at
-                    .map(|at| at.to_string())
-                    .unwrap_or_default()
-            )
-            .unwrap();
-        } else {
-            output.push_str("\t\t\t\t\t\t\n");
-        }
+    for row in prices.total_return_screen(query)? {
+        append_rank_row(&mut output, &row);
     }
     Ok((universe.name().to_string(), output))
+}
+
+pub(crate) fn append_rank_row(output: &mut String, row: &UniverseTotalReturnRow<'_>) {
+    let listing = row.listing;
+    write!(
+        output,
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        listing.listing_id,
+        listing.instrument,
+        listing.change_id,
+        listing.effective_at,
+        listing.observed_at,
+        row.rank.map(|rank| rank.to_string()).unwrap_or_default(),
+        row.status.as_str(),
+        row.missing_close_at
+            .map(|at| at.to_string())
+            .unwrap_or_default(),
+    )
+    .unwrap();
+    for price in [row.baseline, row.current] {
+        output.push('\t');
+        if let Some(price) = price {
+            write!(output, "{},{}", price.ticks, price.observed_at).unwrap();
+        }
+    }
+    if let Some(window) = &row.window {
+        writeln!(
+            output,
+            "\t{}\t{}\t{}\t{}\t{}\t{}",
+            window.index,
+            window.percent,
+            window.split_count,
+            window.dividend_count,
+            window
+                .split_report_at
+                .map(|at| at.to_string())
+                .unwrap_or_default(),
+            window
+                .dividend_report_at
+                .map(|at| at.to_string())
+                .unwrap_or_default()
+        )
+        .unwrap();
+    } else {
+        output.push_str("\t\t\t\t\t\t\n");
+    }
 }
 
 fn reports_by_listing<'a>(

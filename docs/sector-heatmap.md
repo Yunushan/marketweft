@@ -67,3 +67,25 @@ The demo starts with one advancing listing and one missing close at 14:10 UTC. K
 The screen-scoped service returns the same snapshot through REST, resumable WebSocket and typed gRPC. Each page carries full breadth and weight totals, sector aggregates and the selected membership, price and classification evidence for the listed rows. [Local sector heatmap requests](local-rest-research.md#sector-heatmaps)
 
 The read-only MCP tool `sector_heatmap_as_of` pages the same breadth and weight totals with exact classification, rank and contribution fields. [Sector heatmaps through MCP](local-mcp-research.md#sector-heatmaps)
+
+## Gross total-return sector heatmap
+
+In **Gross total-return ranking**, load its demo or apply your authorized calendar, raw closes and corporate reports. Expand **Gross total-return sector heatmap** and choose **Load demo total-return sectors**. For custom input, apply the sector and weight CSV using the same header as the price heatmap. The portable build includes `universe-sectors.csv`, `universe-membership.csv` and the four `universe-total-return-*.csv` files. The map uses the ranking's baseline, quote currency and replay cutoffs. [Gross ranking inputs](universe-screen.md#gross-total-return-ranking).
+
+Each sector retains every current member, including any unranked tile. The sector and weight come from the report effective at the target and visible at the known cutoff. A tile shows weight, return and screen rank. Open it to see the classification timestamps, raw endpoint evidence, applied reports and any missing scheduled close. The group's breadth compares each complete linked index to its base of 100. A member with a missing price window or a currency mismatch counts as missing even if both endpoint closes are present.
+
+Known weight sums the effective members' reported weights. Covered weight uses only members with a complete return and a reported weight. Sector weighted return divides the sum of weight × gross return by the sector's covered weight. Contribution divides by the known weight of the entire universe. A sector with no positive covered weight has no reported weighted return or contribution. Blank weights leave individual attribution unavailable. A valid zero weight shows zero listing contribution when the universe has positive known weight. The engine weights each index in trillionths of an index point and rounds the final measures to six decimal percentage places, with midpoint rounding away from zero.
+
+The demo uses a 14:00:00 UTC baseline on June 2, 2025.
+
+| Effective UTC | Known UTC | Verified result |
+| --- | --- | --- |
+| 14:10:00 | 14:11:59 | Technology and Financials are visible. BETA's late close leaves 60% covered and 1.2% observed contribution. |
+| 14:10:00 | 14:12:00 | Financials returns 13% and contributes 5.2 percentage points. Total contribution is 6.4%. |
+| 14:10:00 | 14:16:00 | BETA's sector revision moves it to Technology. Both listings tie at 2%. |
+| 14:10:00 | 14:18:00 | BETA's dividend revision lifts Technology's weighted return to 2.8%. |
+| 14:20:00 | 14:25:00 | ALFA's removal leaves 40% known weight. Technology returns 11.207921%. |
+| 14:30:00 | 14:34:59 | The missing 14:25 close leaves BETA uncovered even though both endpoints are known. |
+| 14:30:00 | 14:35:00 | The known delisting leaves an empty heatmap. |
+
+In the TypeScript research SDK, call `sectorTotalReturnHeatmap(membershipCsv, pricesCsv, sectorsCsv, query)` using the same query as `universeTotalReturnScreen`. Each sector contains the complete ranking evidence for its listings, classification times and weights. Aggregate returns and contributions are nullable `bigint` ticks in millionths of a percentage point. The weights are integer millionths of a fraction. [TypeScript gross ranking query](research-universe-screen.md#gross-total-return-ranking).

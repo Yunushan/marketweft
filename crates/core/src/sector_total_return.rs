@@ -1,0 +1,241 @@
+use crate::{
+    sector::{classification_at, parse},
+    session_total_return::INDEX_BASE,
+    wide_unsigned::WideUnsigned,
+    Classification, MarketBreadth, PriceBook, UniverseTotalReturnQuery, UniverseTotalReturnRow,
+};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct GrossHeatmapListing<'a> {
+    pub ranking: UniverseTotalReturnRow<'a>,
+    pub classification: Option<Classification>,
+    /// Millionths of a percentage point.
+    pub contribution: Option<i128>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct GrossSectorGroup<'a> {
+    pub sector: Option<String>,
+    pub listings: Vec<GrossHeatmapListing<'a>>,
+    pub known_weight: i64,
+    pub covered_weight: i64,
+    pub breadth: MarketBreadth,
+    /// Millionths of a percentage point.
+    pub weighted_return: Option<i128>,
+    pub contribution: Option<i128>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct GrossSectorHeatmap<'a> {
+    pub groups: Vec<GrossSectorGroup<'a>>,
+    pub known_weight: i64,
+    pub covered_weight: i64,
+    pub breadth: MarketBreadth,
+    pub contribution: Option<i128>,
+}
+
+struct Attribution {
+    index_sum: WideUnsigned,
+    known_weight: i64,
+    covered_weight: i64,
+    breadth: MarketBreadth,
+}
+
+impl Default for Attribution {
+    fn default() -> Self {
+        Self {
+            index_sum: WideUnsigned::ZERO,
+            known_weight: 0,
+            covered_weight: 0,
+            breadth: MarketBreadth::default(),
+        }
+    }
+}
+
+impl Attribution {
+    fn record(&mut self, weight: Option<i64>, index: Option<u128>) {
+        self.known_weight += weight.unwrap_or_default();
+        self.breadth
+            .record_direction(index.map(|value| value.cmp(&INDEX_BASE)));
+        if let Some((weight, index)) = weight.zip(index) {
+            self.covered_weight += weight;
+            self.index_sum = self
+                .index_sum
+                .add(WideUnsigned::product(index, weight as u128));
+        }
+    }
+
+    fn percent(&self, denominator_weight: i64) -> Result<Option<i128>, String> {
+        if self.covered_weight == 0 || denominator_weight == 0 {
+            return Ok(None);
+        }
+        signed_percent(self.index_sum, self.covered_weight, denominator_weight).map(Some)
+    }
+}
+
+// Keep the full linked index through weighting. Valid index sums can exceed u128.
+fn signed_percent(index_sum: WideUnsigned, covered: i64, denominator: i64) -> Result<i128, String> {
+    let base = WideUnsigned::product(INDEX_BASE, covered as u128);
+    let negative = index_sum < base;
+    let magnitude = if negative {
+        base.subtract(index_sum)
+    } else {
+        index_sum.subtract(base)
+    };
+    let units = magnitude
+        .rounded_div_u64(denominator as u64 * 1_000_000)
+        .and_then(|value| i128::try_from(value).ok())
+        .ok_or("Gross sector attribution exceeds supported precision.")?;
+    Ok(if negative { -units } else { units })
+}
+
+impl<'a> PriceBook<'a> {
+    /// Attribute gross total returns using the classifications visible at the target cutoff.
+    pub fn sector_total_return_heatmap(
+        &self,
+        metadata: &str,
+        query: UniverseTotalReturnQuery<'_>,
+    ) -> Result<GrossSectorHeatmap<'a>, String> {
+        let reports = parse(self.universe, metadata)?;
+        let (effective, known) = (query.effective_at, query.known_at);
+        let rankings = self.total_return_screen(query)?;
+        let classified: Vec<_> = rankings
+            .into_iter()
+            .map(|row| {
+                let classification =
+                    classification_at(&reports, &row.listing.listing_id, effective, known);
+                (row, classification)
+            })
+            .collect();
+        let known_weight: i64 = classified
+            .iter()
+            .filter_map(|(_, report)| report.and_then(|r| r.weight))
+            .sum();
+        let mut total = Attribution::default();
+        let mut by_sector =
+            BTreeMap::<Option<&str>, (Attribution, Vec<GrossHeatmapListing<'a>>)>::new();
+        for (ranking, classification) in classified {
+            let sector = classification.and_then(|report| report.sector.as_deref());
+            let weight = classification.and_then(|report| report.weight);
+            let index = ranking.window.as_ref().map(|window| window.index);
+            let (group, listings) = by_sector.entry(sector).or_default();
+            group.record(weight, index);
+            total.record(weight, index);
+            let contribution = if known_weight > 0 {
+                weight
+                    .zip(index)
+                    .map(|(weight, index)| {
+                        signed_percent(
+                            WideUnsigned::product(index, weight as u128),
+                            weight,
+                            known_weight,
+                        )
+                    })
+                    .transpose()?
+            } else {
+                None
+            };
+            listings.push(GrossHeatmapListing {
+                ranking,
+                classification: classification.cloned(),
+                contribution,
+            });
+        }
+
+        let mut groups: Vec<_> = by_sector
+            .into_iter()
+            .map(|(sector, (group, listings))| {
+                Ok::<_, String>(GrossSectorGroup {
+                    sector: sector.map(str::to_owned),
+                    weighted_return: group.percent(group.covered_weight)?,
+                    contribution: group.percent(known_weight)?,
+                    known_weight: group.known_weight,
+                    covered_weight: group.covered_weight,
+                    breadth: group.breadth,
+                    listings,
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        groups.sort_unstable_by(|left, right| {
+            right
+                .known_weight
+                .cmp(&left.known_weight)
+                .then_with(|| left.sector.is_none().cmp(&right.sector.is_none()))
+                .then_with(|| left.sector.cmp(&right.sector))
+        });
+        Ok(GrossSectorHeatmap {
+            groups,
+            known_weight,
+            covered_weight: total.covered_weight,
+            breadth: total.breadth,
+            contribution: total.percent(known_weight)?,
+        })
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn write_gross_heatmap(map: GrossSectorHeatmap<'_>) -> String {
+    use crate::{screen::append_breadth_fields, universe_total_return::append_rank_row};
+    use std::fmt::Write;
+
+    let mut output = String::new();
+    fn optional<T: ToString>(value: Option<T>) -> String {
+        value.map(|value| value.to_string()).unwrap_or_default()
+    }
+
+    write!(
+        output,
+        "H\t{}\t{}\t{}\t",
+        map.known_weight,
+        map.covered_weight,
+        optional(map.contribution)
+    )
+    .unwrap();
+    append_breadth_fields(&mut output, map.breadth);
+    output.push('\n');
+    for group in map.groups {
+        write!(
+            output,
+            "S\t{}\t{}\t{}\t{}\t{}\t",
+            group.sector.as_deref().unwrap_or_default(),
+            group.known_weight,
+            group.covered_weight,
+            optional(group.weighted_return),
+            optional(group.contribution),
+        )
+        .unwrap();
+        append_breadth_fields(&mut output, group.breadth);
+        output.push('\n');
+        for listing in group.listings {
+            let classification = listing.classification.as_ref();
+            write!(
+                output,
+                "L\t{}\t{}\t{}\t{}\t",
+                optional(classification.and_then(|report| report.weight)),
+                optional(classification.map(|report| report.effective_at)),
+                optional(classification.map(|report| report.observed_at)),
+                optional(listing.contribution),
+            )
+            .unwrap();
+            append_rank_row(&mut output, &listing.ranking);
+        }
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn divides_a_double_width_index_sum_and_rounds_a_negative_half_away_from_zero() {
+        let maximum = WideUnsigned::product(u128::MAX, 1_000_000);
+        assert_eq!(
+            signed_percent(maximum, 1_000_000, 1_000_000).unwrap(),
+            ((u128::MAX - INDEX_BASE + 500_000) / 1_000_000) as i128
+        );
+        let half_loss = WideUnsigned::product(INDEX_BASE - 500_000, 400_000);
+        assert_eq!(signed_percent(half_loss, 400_000, 400_000).unwrap(), -1);
+    }
+}

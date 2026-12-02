@@ -13,7 +13,7 @@ export type {
   PortfolioSnapshot,
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
-  UniverseTotalReturnQuery, UniverseTotalReturnRow, UniverseTotalReturnWindow,
+  UniverseTotalReturnQuery, UniverseTotalReturnRow, UniverseTotalReturnWindow, GrossHeatmapListing, GrossSectorHeatmap,
   Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
   SessionTotalReturn, SessionTotalReturnComparison, SessionTotalReturnLeg, SessionTotalReturnSources,
@@ -73,6 +73,7 @@ export interface MarketResearch {
   universeScreen: MarketCore['universeScreen']
   universeScreenReport: MarketCore['universeScreenReport']
   universeTotalReturnScreen: MarketCore['universeTotalReturnScreen']
+  sectorTotalReturnHeatmap: MarketCore['sectorTotalReturnHeatmap']
   marketBreadthSeries: MarketCore['marketBreadthSeries']
   sectorHeatmap: MarketCore['sectorHeatmap']
   compareSectorHeatmaps: MarketCore['compareSectorHeatmaps']
@@ -170,6 +171,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     universeScreen: core.universeScreen,
     universeScreenReport: core.universeScreenReport,
     universeTotalReturnScreen: core.universeTotalReturnScreen,
+    sectorTotalReturnHeatmap: core.sectorTotalReturnHeatmap,
     marketBreadthSeries: core.marketBreadthSeries,
     sectorHeatmap: core.sectorHeatmap,
     compareSectorHeatmaps: core.compareSectorHeatmaps,

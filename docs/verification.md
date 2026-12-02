@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.380.0 · Gross total-return sector heatmap
+
+- Rust, Wasm and TypeScript verify exact sector weights, contributions, full linked rank evidence, revisions, missing and zero weight, and delisting. Rust verifies midpoint rounding after aggregation and wide index sums.
+- Offline Chromium verifies classification and dividend revisions, a higher contribution after a late close, striped missing returns, reopen, replay rewind and preservation of the current map after an invalid file.
+
 ## 0.379.0 · Gross total-return universe ranks over the research service
 
 - The point-in-time fixture verifies the addition, a missing and then observed target close, the split and dividend contribution, a corrected tie, a revised dividend and byte-identical REST rewind. After the late removal it detects a missing intermediate close and then the delisting and reused ticker.
