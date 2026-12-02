@@ -10,6 +10,7 @@ from typing import BinaryIO
 
 from . import (
     FinancialMultiples, FinancialSnapshot, FormulaFunction, FxAmount, ResearchEngine, ResearchError, ScenarioAllocation,
+    ObservedSessionTotalReturnLeg, ObservedSessionTotalReturnSnapshot,
     RecordedMarkoutQuote, ScreenComparisonLeg, ScreenPrice, SessionTotalReturnLeg, SessionTotalReturnPoint,
 )
 from . import (
@@ -20,7 +21,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.32.0"
+SERVER_VERSION = "0.33.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -48,6 +49,7 @@ DIVIDEND_LEDGER_TOOL_NAME = "dividend_ledger"
 SESSION_RELATIVE_VOLUME_TOOL_NAME = "session_relative_volume"
 SESSION_TOTAL_RETURN_TOOL_NAME = "session_total_returns"
 TOTAL_RETURN_COMPARISON_TOOL_NAME = "compare_session_total_returns"
+OBSERVED_TOTAL_RETURN_TOOL_NAME = "observed_session_total_returns"
 SESSION_WEEKDAY_RETURNS_TOOL_NAME = "session_weekday_returns"
 PORTFOLIO_FX_TOOL_NAME = "portfolio_fx_as_of"
 EQUITY_CONCENTRATION_TOOL_NAME = "equity_concentration_as_of"
@@ -1228,6 +1230,44 @@ TOTAL_RETURN_COMPARISON_TOOL = {
     "outputSchema": TOTAL_RETURN_COMPARISON_OUTPUT,
 }
 
+_OBSERVED_TOTAL_RETURN_LEG = _object_schema({
+    **{key: _TOTAL_RETURN_LEG_INPUT["properties"][key] for key in ("instrument", *_TOTAL_RETURN_REPORTS)},
+    "price_kind": {"type": "string", "enum": ["raw", "provider"]},
+    "prices_csv": _TOTAL_RETURN_LEG_INPUT["properties"]["bars_csv"],
+}, optional=_TOTAL_RETURN_REPORTS)
+OBSERVED_TOTAL_RETURN_INPUT = _object_schema({
+    **{key: TOTAL_RETURN_COMPARISON_INPUT["properties"][key]
+       for key in ("calendar_csv", "currency", "known_at", "interval_seconds", "offset", "limit")},
+    "series": _OBSERVED_TOTAL_RETURN_LEG,
+    "benchmark": _OBSERVED_TOTAL_RETURN_LEG,
+}, optional=("benchmark", "offset", "limit"))
+_CLOSE_PRICE_OBSERVATION = _object_schema({
+    "bar_at": _TIME_SCHEMA,
+    "observed_at": _TIME_SCHEMA,
+    "action": {"type": "string", "enum": ["upsert", "withdraw"]},
+}, nullable=True)
+_OBSERVED_TOTAL_RETURN_ROW = {
+    **_TOTAL_RETURN_ROW_OUTPUT["properties"],
+    "prior_price_observation": _CLOSE_PRICE_OBSERVATION,
+    "current_price_observation": _CLOSE_PRICE_OBSERVATION,
+}
+OBSERVED_TOTAL_RETURN_OUTPUT = _object_schema({
+    **SESSION_TOTAL_RETURN_OUTPUT["properties"],
+    "benchmark": {**_CANONICAL_INSTRUMENT, "type": ["string", "null"]},
+    "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
+        "series": _object_schema(_OBSERVED_TOTAL_RETURN_ROW),
+        "benchmark": _object_schema(_OBSERVED_TOTAL_RETURN_ROW, nullable=True),
+        "active_percent": _OPTIONAL_TICKS_SCHEMA,
+    })},
+})
+OBSERVED_TOTAL_RETURN_TOOL = {
+    "name": OBSERVED_TOTAL_RETURN_TOOL_NAME,
+    "description": "Replay one or two authorized price histories, including late, corrected and withdrawn provider closes.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": OBSERVED_TOTAL_RETURN_INPUT,
+    "outputSchema": OBSERVED_TOTAL_RETURN_OUTPUT,
+}
+
 
 class RequestError(Exception):
     def __init__(self, code: int, message: str):
@@ -1376,6 +1416,7 @@ class ResearchServer:
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
                               SESSION_WEEKDAY_RETURNS_TOOL, SESSION_TOTAL_RETURN_TOOL, TOTAL_RETURN_COMPARISON_TOOL,
+                              OBSERVED_TOTAL_RETURN_TOOL,
                               BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL,
                               CANDLE_PATTERN_TOOL, SECTOR_HEATMAP_TOOL]}
         if method == "tools/call":
@@ -1421,6 +1462,8 @@ class ResearchServer:
                 return self._session_total_returns(arguments)
             if name == TOTAL_RETURN_COMPARISON_TOOL_NAME:
                 return self._compare_session_total_returns(arguments)
+            if name == OBSERVED_TOTAL_RETURN_TOOL_NAME:
+                return self._observed_session_total_returns(arguments)
             if name == SESSION_WEEKDAY_RETURNS_TOOL_NAME:
                 return self._session_weekday_returns(arguments)
             if name == RECORDED_PRICE_PROFILE_TOOL_NAME:
@@ -1817,6 +1860,50 @@ class ResearchServer:
         end = offset + len(rows)
         return _structured({
             "instrument": report.instrument, "benchmark": report.benchmark, "currency": report.currency,
+            "known_at": fields["known_at"], "interval_seconds": interval, "total_rows": len(report.sessions),
+            "offset": offset, "next_offset": end if end < len(report.sessions) else None, "rows": rows,
+        })
+
+    def _observed_session_total_returns(self, arguments) -> dict:
+        schema = OBSERVED_TOTAL_RETURN_INPUT
+        if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
+                or set(schema["required"]) - arguments.keys()):
+            raise RequestError(-32602, "Supply the documented observed total-return arguments.")
+        fields = {name: arguments[name] for name in ("calendar_csv", "currency", "known_at")}
+        if any(not isinstance(value, str) for value in fields.values()):
+            raise RequestError(-32602, "Supply the calendar CSV, currency and UTC cutoff as text.")
+        legs = {}
+        for name in ("series", "benchmark"):
+            if name not in arguments:
+                continue
+            leg = arguments[name]
+            if (not isinstance(leg, dict) or set(leg) - _OBSERVED_TOTAL_RETURN_LEG["properties"].keys()
+                    or set(_OBSERVED_TOTAL_RETURN_LEG["required"]) - leg.keys()
+                    or any(not isinstance(value, str) for value in leg.values())
+                    or leg["price_kind"] not in ("raw", "provider")):
+                raise RequestError(-32602, "Supply canonical instruments and an authorized raw or provider price CSV for each leg.")
+            legs[name] = ObservedSessionTotalReturnLeg(**leg)
+        interval = _integer(arguments, "interval_seconds", 0, 1, 86_400)
+        offset = _integer(arguments, "offset", 0, 0, 10_000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.observed_session_total_returns(**fields, **legs, interval_seconds=interval)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        page = report.sessions[offset:offset + limit]
+        if isinstance(report, ObservedSessionTotalReturnSnapshot):
+            benchmark = None
+            rows = [{"series": _total_return_payload(row), "benchmark": None, "active_percent": None} for row in page]
+        else:
+            benchmark = report.benchmark
+            rows = [{
+                "series": _total_return_payload(row.series),
+                "benchmark": _total_return_payload(row.benchmark),
+                "active_percent": None if row.active_percent is None else str(row.active_percent),
+            } for row in page]
+        end = offset + len(rows)
+        return _structured({
+            "instrument": report.instrument, "benchmark": benchmark, "currency": report.currency,
             "known_at": fields["known_at"], "interval_seconds": interval, "total_rows": len(report.sessions),
             "offset": offset, "next_offset": end if end < len(report.sessions) else None, "rows": rows,
         })

@@ -61,6 +61,8 @@ pub const MAX_SESSION_TOTAL_RETURN_REQUEST_BYTES: usize =
 pub const MAX_SESSION_TOTAL_RETURN_COMPARISON_BYTES: usize = MAX_CALENDAR_CSV_BYTES
     + 2 * (1024 * 1024 + MAX_CASH_DIVIDEND_CSV_BYTES + MAX_INPUT_BYTES)
     + 512;
+pub const MAX_OBSERVED_SESSION_TOTAL_RETURN_BYTES: usize =
+    MAX_SESSION_TOTAL_RETURN_COMPARISON_BYTES;
 pub const MAX_SESSION_WEEKDAY_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
 pub const MAX_SESSION_VOLUME_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 160;
 pub const MAX_CANDLE_PATTERN_REQUEST_BYTES: usize = MAX_CALENDAR_CSV_BYTES + MAX_INPUT_BYTES + 128;
@@ -458,13 +460,174 @@ pub fn session_total_return_comparison_request(bytes: &[u8]) -> Result<String, S
     for row in rows {
         write_session_total_return_row(&mut result, row.series);
         write_session_total_return_row(&mut result, row.benchmark);
-        result.push_str("A\t");
-        if let Some(value) = row.active_percent {
-            write!(result, "{value}").unwrap();
-        }
-        result.push('\n');
+        write_total_return_active(&mut result, row.active_percent);
     }
     Ok(result)
+}
+
+fn write_total_return_active(result: &mut String, active: Option<i128>) {
+    result.push_str("A\t");
+    if let Some(value) = active {
+        write!(result, "{value}").unwrap();
+    }
+    result.push('\n');
+}
+
+/// Replay one or two bounded raw or provider price histories at the same observation cutoff.
+pub fn observed_session_total_returns_request(bytes: &[u8]) -> Result<String, String> {
+    const TAG: &str = "marketweft-observed-session-total-returns";
+    if bytes.len() > MAX_OBSERVED_SESSION_TOTAL_RETURN_BYTES {
+        return Err("Observed total-return request exceeds its byte limit.".into());
+    }
+    let request = std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 total-return request.")?;
+    let (header, mut payload) = request
+        .split_once('\n')
+        .ok_or("Missing observed total-return request header.")?;
+    let fields: Vec<_> = header.splitn(17, '\t').collect();
+    let [TAG, "1", calendar_bytes, interval, known, currency, legs @ ..] = fields.as_slice() else {
+        return Err("Invalid observed total-return protocol or version.".into());
+    };
+    let (series_fields, benchmark_fields) = match legs.len() {
+        5 => (legs, None),
+        10 => (&legs[..5], Some(&legs[5..])),
+        _ => return Err("Provide one or two total-return price histories.".into()),
+    };
+    let interval = interval
+        .parse::<u32>()
+        .map_err(|_| "Use a positive whole-second bar interval.")?;
+    let known = exact_utc(known).ok_or("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")?;
+    let calendar = take_comparison_csv(&mut payload, calendar_bytes, MAX_CALENDAR_CSV_BYTES)?;
+    let series = read_observed_return_leg(series_fields, &mut payload)?;
+    let benchmark = benchmark_fields
+        .map(|fields| read_observed_return_leg(fields, &mut payload))
+        .transpose()?;
+    if !payload.is_empty() {
+        return Err("The observed total-return request has trailing data.".into());
+    }
+    let sessions = crate::parse_sessions(calendar)?;
+    let (series_id, series) = (&series.instrument, series.as_series());
+    if let Some(benchmark) = benchmark {
+        let rows = crate::compare_observed_session_total_returns(
+            &sessions,
+            interval,
+            known,
+            currency,
+            series,
+            benchmark.as_series(),
+        )?;
+        let mut result = format!(
+            "{TAG}\t{PROTOCOL_VERSION}\t{}\nS\t{series_id}\t{}\t{currency}\t{interval}\t{known}\n",
+            rows.len(),
+            benchmark.instrument,
+        );
+        for row in rows {
+            write_observed_total_return_row(&mut result, row.series);
+            write_observed_total_return_row(&mut result, row.benchmark);
+            write_total_return_active(&mut result, row.active_percent);
+        }
+        return Ok(result);
+    }
+    let rows = crate::observed_session_total_returns(
+        &sessions,
+        series.prices,
+        crate::SessionTotalReturnQuery {
+            instrument: series_id,
+            currency,
+            interval_seconds: interval,
+            known_through: known,
+            splits_csv: series.splits_csv,
+            dividends_csv: series.dividends_csv,
+        },
+    )?;
+    let mut result = format!(
+        "{TAG}\t{PROTOCOL_VERSION}\t{}\nS\t{series_id}\t\t{currency}\t{interval}\t{known}\n",
+        rows.len(),
+    );
+    for row in rows {
+        write_observed_total_return_row(&mut result, row);
+    }
+    Ok(result)
+}
+
+enum NativeReturnPrices {
+    Raw(Vec<crate::Bar>),
+    Provider(crate::ProviderHistory),
+}
+
+struct NativeObservedReturnLeg<'a> {
+    instrument: Instrument,
+    prices: NativeReturnPrices,
+    splits: &'a str,
+    dividends: &'a str,
+}
+
+impl NativeObservedReturnLeg<'_> {
+    fn as_series(&self) -> crate::ObservedSessionTotalReturnSeries<'_> {
+        crate::ObservedSessionTotalReturnSeries {
+            instrument: &self.instrument,
+            prices: match &self.prices {
+                NativeReturnPrices::Raw(bars) => crate::SessionTotalReturnPriceSource::Raw(bars),
+                NativeReturnPrices::Provider(history) => {
+                    crate::SessionTotalReturnPriceSource::Provider(history)
+                }
+            },
+            splits_csv: (!self.splits.is_empty()).then_some(self.splits),
+            dividends_csv: (!self.dividends.is_empty()).then_some(self.dividends),
+        }
+    }
+}
+
+fn read_observed_return_leg<'a>(
+    fields: &[&str],
+    payload: &mut &'a str,
+) -> Result<NativeObservedReturnLeg<'a>, String> {
+    let [identity, kind, splits, dividends, prices] = fields else {
+        return Err("Invalid total-return price history header.".into());
+    };
+    let (venue, symbol) = identity
+        .split_once(':')
+        .ok_or("Use a canonical VENUE:SYMBOL instrument.")?;
+    let instrument = Instrument::new(venue, symbol)?;
+    if instrument.to_string() != *identity {
+        return Err("Use a canonical VENUE:SYMBOL instrument.".into());
+    }
+    let splits = take_comparison_csv(payload, splits, 1024 * 1024)?;
+    let dividends = take_comparison_csv(payload, dividends, MAX_CASH_DIVIDEND_CSV_BYTES)?;
+    let csv = take_comparison_csv(payload, prices, MAX_INPUT_BYTES)?;
+    let prices = match *kind {
+        "raw" => NativeReturnPrices::Raw(parse_csv(csv)?),
+        "provider" => NativeReturnPrices::Provider(crate::ProviderHistory::parse(csv)?),
+        _ => return Err("Use raw or provider total-return prices.".into()),
+    };
+    Ok(NativeObservedReturnLeg {
+        instrument,
+        prices,
+        splits,
+        dividends,
+    })
+}
+
+fn write_observed_total_return_row(result: &mut String, row: crate::ObservedSessionTotalReturn) {
+    write_session_total_return_row(result, row.row);
+    result.push('P');
+    for price in [row.prior_price_observation, row.current_price_observation] {
+        if let Some(price) = price {
+            let action = if price.withdrawn {
+                "withdraw"
+            } else {
+                "upsert"
+            };
+            write!(
+                result,
+                "\t{}\t{}\t{action}",
+                price.bar_at, price.observed_at
+            )
+            .unwrap();
+        } else {
+            result.push_str("\t\t\t");
+        }
+    }
+    result.push('\n');
 }
 
 fn take_comparison_csv<'a>(

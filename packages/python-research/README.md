@@ -107,6 +107,32 @@ assert report.sessions[1].active_percent == -250_000
 
 Each session holds the full `series` and `benchmark` evidence and its signed `active_percent` in millionths of a percentage point. A missing return on either leg produces `None` for the difference. [Native process format](../../docs/historical-replay.md#headless-benchmark-comparison) · [Read-only MCP tool](../../docs/local-mcp-research.md#benchmark-relative-session-total-returns).
 
+## Total returns with price observations
+
+Pass an `ObservedSessionTotalReturnLeg` to `engine.observed_session_total_returns`. Each leg takes `price_kind="provider"` for the provider observation format or `price_kind="raw"` for raw OHLCV. Pass an optional benchmark leg to calculate active return at the shared cutoff.
+
+```python
+from marketweft_research import ObservedSessionTotalReturnLeg
+
+report = engine.observed_session_total_returns(
+    read("total-return-sessions.csv"),
+    series=ObservedSessionTotalReturnLeg(
+        "DEMO:TOTAL", "provider", read("total-return-provider-series.csv"),
+        splits_csv=read("total-return-splits.csv"), dividends_csv=read("total-return-dividends.csv"),
+    ),
+    benchmark=ObservedSessionTotalReturnLeg(
+        "DEMO:BENCHMARK", "provider", read("total-return-provider-benchmark.csv"),
+        dividends_csv=read("total-return-benchmark-dividends.csv"),
+    ),
+    currency="USD", interval_seconds=60, known_at="2025-06-03T14:02:00Z",
+)
+row = report.sessions[1]
+assert row.benchmark.current_price_observation.action == "withdraw"
+assert row.active_percent is None
+```
+
+Provider evidence records the effective bar time, report time and action for both prior and current closes. A single-history report gives the series rows directly. A comparison gives paired rows and the exact active percentage in integer millionths of a percentage point when both returns are available. [Native protocol](../../docs/historical-replay.md#native-price-observation-replay) · [Read-only MCP](../../docs/local-mcp-research.md#price-observations-for-total-returns)
+
 ## Session returns by weekday
 
 ```python

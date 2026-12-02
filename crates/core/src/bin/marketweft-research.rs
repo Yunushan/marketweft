@@ -4,18 +4,19 @@ use marketweft_core::research::{
     equity_target_drift_request, evaluate_formula_request, evaluate_scalar_plugin_request,
     evaluate_scalar_plugin_series_request, financial_snapshot_request,
     listing_downside_risk_request, macro_calendar_request, market_breadth_series_request,
-    monthly_returns_request, normal_qq_request, notional_bars_request, option_snapshot_request,
-    portfolio_allocation_request, portfolio_fx_request, portfolio_scenarios_request,
-    recorded_price_profile_request, recorded_trade_markouts_request, recorded_trade_prints_request,
-    return_distribution_request, screen_universe_report_request, screen_universe_request,
-    sector_heatmap_request, session_relative_volume_request,
-    session_total_return_comparison_request, session_total_returns_request,
-    session_weekday_returns_request, MAX_AMERICAN_OPTION_REQUEST_BYTES,
-    MAX_CANDLE_PATTERN_REQUEST_BYTES, MAX_DIVIDEND_LEDGER_REQUEST_BYTES,
-    MAX_EQUITY_CONCENTRATION_REQUEST_BYTES, MAX_EQUITY_TARGET_REQUEST_BYTES,
-    MAX_FINANCIAL_REQUEST_BYTES, MAX_LISTING_RISK_REQUEST_BYTES, MAX_MACRO_CALENDAR_REQUEST_BYTES,
-    MAX_MONTHLY_RETURNS_REQUEST_BYTES, MAX_NORMAL_QQ_REQUEST_BYTES,
-    MAX_NOTIONAL_BARS_REQUEST_BYTES, MAX_OPTION_REQUEST_BYTES,
+    monthly_returns_request, normal_qq_request, notional_bars_request,
+    observed_session_total_returns_request, option_snapshot_request, portfolio_allocation_request,
+    portfolio_fx_request, portfolio_scenarios_request, recorded_price_profile_request,
+    recorded_trade_markouts_request, recorded_trade_prints_request, return_distribution_request,
+    screen_universe_report_request, screen_universe_request, sector_heatmap_request,
+    session_relative_volume_request, session_total_return_comparison_request,
+    session_total_returns_request, session_weekday_returns_request,
+    MAX_AMERICAN_OPTION_REQUEST_BYTES, MAX_CANDLE_PATTERN_REQUEST_BYTES,
+    MAX_DIVIDEND_LEDGER_REQUEST_BYTES, MAX_EQUITY_CONCENTRATION_REQUEST_BYTES,
+    MAX_EQUITY_TARGET_REQUEST_BYTES, MAX_FINANCIAL_REQUEST_BYTES, MAX_LISTING_RISK_REQUEST_BYTES,
+    MAX_MACRO_CALENDAR_REQUEST_BYTES, MAX_MONTHLY_RETURNS_REQUEST_BYTES,
+    MAX_NORMAL_QQ_REQUEST_BYTES, MAX_NOTIONAL_BARS_REQUEST_BYTES,
+    MAX_OBSERVED_SESSION_TOTAL_RETURN_BYTES, MAX_OPTION_REQUEST_BYTES,
     MAX_PORTFOLIO_ALLOCATION_REQUEST_BYTES, MAX_PORTFOLIO_FX_REQUEST_BYTES,
     MAX_PORTFOLIO_SCENARIOS_REQUEST_BYTES, MAX_PRICE_PROFILE_REQUEST_BYTES,
     MAX_RANK_COMPARISON_REQUEST_BYTES, MAX_REQUEST_BYTES, MAX_RETURN_DISTRIBUTION_REQUEST_BYTES,
@@ -57,6 +58,7 @@ fn run() -> Result<(), String> {
         (Some(command), None) if command == "dividend-ledger" => (dividend_ledger_request, MAX_DIVIDEND_LEDGER_REQUEST_BYTES),
         (Some(command), None) if command == "session-total-returns" => (session_total_returns_request, MAX_SESSION_TOTAL_RETURN_REQUEST_BYTES),
         (Some(command), None) if command == "session-total-return-comparison" => (session_total_return_comparison_request, MAX_SESSION_TOTAL_RETURN_COMPARISON_BYTES),
+        (Some(command), None) if command == "observed-session-total-returns" => (observed_session_total_returns_request, MAX_OBSERVED_SESSION_TOTAL_RETURN_BYTES),
         (Some(command), None) if command == "session-weekday-returns" => (session_weekday_returns_request, MAX_SESSION_WEEKDAY_REQUEST_BYTES),
         (Some(command), None) if command == "session-relative-volume" => (session_relative_volume_request, MAX_SESSION_VOLUME_REQUEST_BYTES),
         (Some(command), None) if command == "listing-downside-risk" => (listing_downside_risk_request, MAX_LISTING_RISK_REQUEST_BYTES),
@@ -69,7 +71,7 @@ fn run() -> Result<(), String> {
             println!("marketweft-research {PROTOCOL_VERSION}");
             return Ok(());
         }
-        _ => return Err("Use stdin for formula evaluation, screen for universe screening, screen-report for market breadth, breadth-series for cumulative market breadth, rank-compare for rank comparisons, sector-heatmap for sector breadth and weights, sector-compare for two sector cutoffs, financial for financial snapshots, options for option snapshots, american-option to price or solve an American contract, scalar-plugin for one Wasm input, scalar-plugin-series for observed closes, monthly-returns for the UTC returns calendar, normal-qq for ranked returns and quantiles, return-distribution for signed adjacent-close bins, candle-patterns for observed candle scans, macro-calendar for economic release snapshots, notional-bars for recorded trade bars, trade-prints for individual recorded trades, price-profile for volume and time-price profiles, trade-markouts for execution-to-quote markouts, dividend-ledger for recorded cash distributions, session-relative-volume for comparable observed volume, session-weekday-returns for trading-date return distributions, session-total-returns for linked gross returns, session-total-return-comparison for benchmark comparisons, listing-downside-risk for rolling listing risk, portfolio-scenarios for joint return paths, portfolio-allocation for minimum-variance estimates, portfolio-fx for currency translation, equity-concentration for gross share weights, equity-target-drift for allocation targets, or --version.".into()),
+        _ => return Err("Use stdin for formula evaluation, screen for universe screening, screen-report for market breadth, breadth-series for cumulative market breadth, rank-compare for rank comparisons, sector-heatmap for sector breadth and weights, sector-compare for two sector cutoffs, financial for financial snapshots, options for option snapshots, american-option to price or solve an American contract, scalar-plugin for one Wasm input, scalar-plugin-series for observed closes, monthly-returns for the UTC returns calendar, normal-qq for ranked returns and quantiles, return-distribution for signed adjacent-close bins, candle-patterns for observed candle scans, macro-calendar for economic release snapshots, notional-bars for recorded trade bars, trade-prints for individual recorded trades, price-profile for volume and time-price profiles, trade-markouts for execution-to-quote markouts, dividend-ledger for recorded cash distributions, session-relative-volume for comparable observed volume, session-weekday-returns for trading-date return distributions, session-total-returns for linked gross returns, session-total-return-comparison for benchmark comparisons, observed-session-total-returns for provider price evidence, listing-downside-risk for rolling listing risk, portfolio-scenarios for joint return paths, portfolio-allocation for minimum-variance estimates, portfolio-fx for currency translation, equity-concentration for gross share weights, equity-target-drift for allocation targets, or --version.".into()),
     };
     let mut bytes = Vec::new();
     io::stdin()

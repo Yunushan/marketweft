@@ -135,6 +135,14 @@ Call the read-only `compare_session_total_returns` tool with authorized `calenda
 
 Rows carry the two independent evidence objects and `active_percent` as signed decimal string millionths of a percentage point or null. A missing return on either leg leaves the comparison unavailable for that row. Use `offset` and `limit` to page the report while holding both source histories and the cutoff fixed. [Paired session replay and native wire format](historical-replay.md#headless-benchmark-comparison).
 
+## Price observations for total returns
+
+Call the read-only `observed_session_total_returns` tool with `calendar_csv`, `currency`, `interval_seconds`, exact UTC `known_at` and `series`. Supply `benchmark` to compare both histories. Each leg requires a canonical `instrument`, `price_kind` of `raw` or `provider`, and authorized `prices_csv` contents. Split and dividend CSVs are optional and independent for each leg.
+
+The response preserves scheduled closes and both provider timestamps. Each `prior_price_observation` or `current_price_observation` contains `bar_at`, `observed_at` and an `upsert` or `withdraw` action. A withdrawn close keeps its observation evidence while the price and any dependent return are null. Raw prices carry null provider evidence. Single-history requests leave the benchmark and active result null. Active returns with two available legs are signed decimal strings in millionths of a percentage point.
+
+The default page contains 200 rows and the maximum is 1,000. Reuse the same inputs and cutoff with `next_offset`. The existing 16 MiB MCP frame limit applies to both histories together. [Replay example](historical-replay.md#price-observation-history-for-total-returns) · [Native wire protocol](historical-replay.md#native-price-observation-replay)
+
 ## Session returns by weekday
 
 Call the read-only `session_weekday_returns` tool with authorized `calendar_csv`, raw `bars_csv`, `interval_seconds` and an exact UTC `known_at`. Optional `offset` and `limit` page the completed session rows. The default is 200 rows and the maximum is 1,000. Reuse the same inputs with the returned `next_offset`.

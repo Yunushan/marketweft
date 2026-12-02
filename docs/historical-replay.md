@@ -99,6 +99,14 @@ Use **Load price observation demo** from the total-return sample and enter these
 
 Return to 14:01:40 for the original evidence. The TypeScript SDK accepts provider or raw prices independently for each leg and returns the same observation timestamps. [SDK methods](../packages/research/README.md#session-total-returns-with-price-observations)
 
+#### Native price observation replay
+
+Send one UTF-8 request to `marketweft-research observed-session-total-returns`. Start with a tab-separated header containing `marketweft-observed-session-total-returns`, protocol version `1`, the calendar byte length, interval seconds, an exact UTC cutoff and quote currency. Append five header fields per leg in series-first order. They are canonical instrument ID, `raw` or `provider`, and the split, dividend and price CSV byte lengths. A second leg is optional.
+
+After the header's newline, append the calendar followed by the declared split, dividend and price CSV bytes of each leg without additional separators. Use zero bytes to omit splits or dividends. The calendar and each action CSV accept 1 MiB. Each price history accepts 8 MiB. File lengths count UTF-8 bytes.
+
+The response gives the protocol, version and number of completed sessions. Its `S` row contains series ID, benchmark ID or an empty field, currency, interval and cutoff in Unix seconds. For each session, a standard total-return `R` row is followed by a `P` row with two triples of bar time, provider report time and `upsert` or `withdraw`. Evidence triples follow prior, then current close order. Empty triples represent raw or unreported prices. A comparison repeats the `R` and `P` rows for the benchmark and follows them with an `A` row carrying the signed active return in millionths of a percentage point. An empty active field represents an unavailable comparison. [Python SDK](../packages/python-research/README.md#total-returns-with-price-observations) · [Read-only MCP](local-mcp-research.md#price-observations-for-total-returns)
+
 ## Session returns by weekday
 
 Under **Historical replay**, start a replay with an authorized session calendar and raw OHLCV. Open **Session returns by weekday** and step the replay clock. The table groups Monday through Sunday by the calendar’s local trading date. That date uses the UTC offset of the session opening.

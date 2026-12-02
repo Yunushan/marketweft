@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
-from typing import Sequence
+from typing import Literal, Sequence
 
 __all__ = [
     "AmericanOptionValuation", "OptionCashDividend",
@@ -35,6 +35,8 @@ __all__ = [
     "SessionReturnClose", "SessionReturnPoint", "SessionWeekday", "SessionWeekdayDistribution",
     "SessionTotalReturnComparisonPoint", "SessionTotalReturnComparisonSnapshot", "SessionTotalReturnLeg",
     "SessionTotalReturnPoint", "SessionTotalReturnSnapshot",
+    "ObservedSessionTotalReturnLeg", "ObservedSessionTotalReturnPoint", "ObservedSessionTotalReturnSnapshot",
+    "ObservedSessionTotalReturnComparisonPoint", "ObservedSessionTotalReturnComparisonSnapshot", "SessionCloseObservation",
     "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
 ]
@@ -82,6 +84,7 @@ _DIVIDEND_LEDGER_PROTOCOL = "marketweft-dividend-ledger"
 _SESSION_RELATIVE_VOLUME_PROTOCOL = "marketweft-session-relative-volume"
 _SESSION_TOTAL_RETURN_PROTOCOL = "marketweft-session-total-returns"
 _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL = "marketweft-session-total-return-comparison"
+_OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL = "marketweft-observed-session-total-returns"
 _TOTAL_RETURN_STATUSES = (
     "baseline", "complete", "missing-close", "missing-prior",
     "nonpositive-close", "nonpositive-prior", "currency-mismatch",
@@ -612,6 +615,53 @@ class SessionTotalReturnComparisonSnapshot:
     interval_seconds: int
     known_at: int
     sessions: tuple[SessionTotalReturnComparisonPoint, ...]
+
+@dataclass(frozen=True)
+class ObservedSessionTotalReturnLeg:
+    instrument: str
+    price_kind: Literal["raw", "provider"]
+    prices_csv: str
+    splits_csv: str | None = None
+    dividends_csv: str | None = None
+
+
+@dataclass(frozen=True)
+class SessionCloseObservation:
+    bar_at: int
+    observed_at: int
+    action: Literal["upsert", "withdraw"]
+
+
+@dataclass(frozen=True)
+class ObservedSessionTotalReturnPoint(SessionTotalReturnPoint):
+    prior_price_observation: SessionCloseObservation | None
+    current_price_observation: SessionCloseObservation | None
+
+
+@dataclass(frozen=True)
+class ObservedSessionTotalReturnSnapshot:
+    instrument: str
+    currency: str
+    interval_seconds: int
+    known_at: int
+    sessions: tuple[ObservedSessionTotalReturnPoint, ...]
+
+
+@dataclass(frozen=True)
+class ObservedSessionTotalReturnComparisonPoint:
+    series: ObservedSessionTotalReturnPoint
+    benchmark: ObservedSessionTotalReturnPoint
+    active_percent: int | None
+
+
+@dataclass(frozen=True)
+class ObservedSessionTotalReturnComparisonSnapshot:
+    instrument: str
+    benchmark: str
+    currency: str
+    interval_seconds: int
+    known_at: int
+    sessions: tuple[ObservedSessionTotalReturnComparisonPoint, ...]
 
 
 @dataclass(frozen=True)
@@ -1583,20 +1633,82 @@ def _session_total_return_comparison(
     b = _session_total_return_points(lines[2::3], cutoff)
     sessions = []
     for primary, reference, line in zip(a, b, lines[3::3]):
-        if (primary.trading_date, primary.closed_at) != (reference.trading_date, reference.closed_at):
-            raise ResearchError("The comparison legs have different scheduled closes.")
-        tag, separator, value = line.partition("\t")
-        if not separator or tag != "A":
-            raise ResearchError("Invalid active-return row.")
-        active = _i128(value) if value else None
-        left, right = primary.percent, reference.percent
-        if left is None or right is None:
-            if active is not None:
-                raise ResearchError("An active return requires both leg returns.")
-        elif active is None or abs(left - right - active) > 1:
-            raise ResearchError("The active return differs from the leg evidence.")
-        sessions.append(SessionTotalReturnComparisonPoint(primary, reference, active))
+        sessions.append(SessionTotalReturnComparisonPoint(primary, reference, _active_total_return(primary, reference, line)))
     return SessionTotalReturnComparisonSnapshot(series, benchmark, currency, interval, cutoff, tuple(sessions))
+
+def _active_total_return(primary: SessionTotalReturnPoint, reference: SessionTotalReturnPoint, line: str) -> int | None:
+    if (primary.trading_date, primary.closed_at) != (reference.trading_date, reference.closed_at):
+        raise ResearchError("The comparison legs have different scheduled closes.")
+    tag, separator, value = line.partition("\t")
+    if not separator or tag != "A":
+        raise ResearchError("Invalid active-return row.")
+    active = _i128(value) if value else None
+    left, right = primary.percent, reference.percent
+    if left is None or right is None:
+        if active is not None:
+            raise ResearchError("An active return requires both leg returns.")
+    elif active is None or abs(left - right - active) > 1:
+        raise ResearchError("The active return differs from the leg evidence.")
+    return active
+
+
+def _price_observation(fields: list[str], cutoff: int) -> SessionCloseObservation | None:
+    if not any(fields):
+        return None
+    bar, observed, action = fields
+    if not bar or not observed or action not in ("upsert", "withdraw"):
+        raise ResearchError("Invalid provider price observation.")
+    at, known = _whole(bar), _whole(observed)
+    if not _MIN_UTC_SECOND <= at <= known <= cutoff:
+        raise ResearchError("Provider price observation exceeds the cutoff or precedes its bar.")
+    return SessionCloseObservation(at, known, action)
+
+
+def _observed_total_return_points(
+    returns: list[str], evidence: list[str], cutoff: int, interval: int, price_kind: str,
+) -> tuple[ObservedSessionTotalReturnPoint, ...]:
+    result = []
+    previous = None
+    for point, line in zip(_session_total_return_points(returns, cutoff), evidence):
+        fields = line.split("\t")
+        if len(fields) != 7 or fields[0] != "P":
+            raise ResearchError("Invalid total-return price evidence row.")
+        prior = _price_observation(fields[1:4], cutoff)
+        current = _price_observation(fields[4:7], cutoff)
+        if prior != previous or (price_kind == "raw" and current is not None):
+            raise ResearchError("Total-return price evidence differs from the requested history.")
+        if price_kind == "provider":
+            if ((point.current is not None) != (current is not None and current.action == "upsert")
+                    or current is not None and not 0 < point.closed_at - current.bar_at <= interval):
+                raise ResearchError("Provider evidence does not match the final session bar.")
+        result.append(ObservedSessionTotalReturnPoint(
+            **vars(point), prior_price_observation=prior, current_price_observation=current,
+        ))
+        previous = current
+    return tuple(result)
+
+
+def _observed_total_returns(
+    output: bytes, series: ObservedSessionTotalReturnLeg, benchmark: ObservedSessionTotalReturnLeg | None,
+    currency: str, cutoff: int, interval: int,
+) -> ObservedSessionTotalReturnSnapshot | ObservedSessionTotalReturnComparisonSnapshot:
+    count, lines = _response(output, _OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL)
+    count = _whole(count)
+    stride = 2 if benchmark is None else 5
+    if not 0 <= count <= _MAX_WEEKDAY_SESSIONS or len(lines) != count * stride + 1:
+        raise ResearchError("Invalid observed total-return row count.")
+    benchmark_id = benchmark.instrument if benchmark is not None else ""
+    if lines[0].split("\t") != ["S", series.instrument, benchmark_id, currency, str(interval), str(cutoff)]:
+        raise ResearchError("Observed total-return settings differ from the request.")
+    primary = _observed_total_return_points(lines[1::stride], lines[2::stride], cutoff, interval, series.price_kind)
+    if benchmark is None:
+        return ObservedSessionTotalReturnSnapshot(series.instrument, currency, interval, cutoff, primary)
+    reference = _observed_total_return_points(lines[3::stride], lines[4::stride], cutoff, interval, benchmark.price_kind)
+    rows = tuple(
+        ObservedSessionTotalReturnComparisonPoint(left, right, _active_total_return(left, right, line))
+        for left, right, line in zip(primary, reference, lines[5::stride])
+    )
+    return ObservedSessionTotalReturnComparisonSnapshot(series.instrument, benchmark_id, currency, interval, cutoff, rows)
 
 
 def _total_return_cutoff(currency: str, interval_seconds: int, known_at: str) -> int:
@@ -1613,19 +1725,33 @@ def _total_return_cutoff(currency: str, interval_seconds: int, known_at: str) ->
 
 
 def _total_return_leg_bytes(leg: SessionTotalReturnLeg) -> tuple[bytes, bytes, bytes]:
-    if not isinstance(leg, SessionTotalReturnLeg) or not isinstance(leg.bars_csv, str):
+    if not isinstance(leg, SessionTotalReturnLeg):
         raise TypeError("Supply each leg as a SessionTotalReturnLeg with OHLCV CSV contents as text.")
-    if not isinstance(leg.instrument, str) or not _INSTRUMENT.fullmatch(leg.instrument):
+    return _total_return_source_bytes(leg.instrument, leg.bars_csv, leg.splits_csv, leg.dividends_csv)
+
+
+def _total_return_source_bytes(
+    instrument: str, prices_csv: str, splits_csv: str | None, dividends_csv: str | None,
+) -> tuple[bytes, bytes, bytes]:
+    if not isinstance(instrument, str) or not _INSTRUMENT.fullmatch(instrument):
         raise ValueError("Use a canonical VENUE:SYMBOL for total returns.")
-    if any(value is not None and not isinstance(value, str) for value in (leg.splits_csv, leg.dividends_csv)):
+    if not isinstance(prices_csv, str):
+        raise TypeError("Supply the price history CSV contents as text.")
+    if any(value is not None and not isinstance(value, str) for value in (splits_csv, dividends_csv)):
         raise TypeError("Supply the optional split and dividend CSV contents as text.")
-    splits = (leg.splits_csv or "").encode("utf-8")
-    dividends = (leg.dividends_csv or "").encode("utf-8")
-    bars = leg.bars_csv.encode("utf-8")
+    splits = (splits_csv or "").encode("utf-8")
+    dividends = (dividends_csv or "").encode("utf-8")
+    bars = prices_csv.encode("utf-8")
     if max(len(splits), len(dividends)) > _MAX_SESSION_CALENDAR_BYTES or len(bars) > _MAX_CSV:
-        raise ValueError("Use up to 1 MiB per split or dividend CSV and 8 MiB of OHLCV per instrument.")
+        raise ValueError("Use up to 1 MiB per split or dividend CSV and 8 MiB of price history per instrument.")
     return splits, dividends, bars
 
+def _observed_return_leg_bytes(leg: ObservedSessionTotalReturnLeg) -> tuple[bytes, bytes, bytes]:
+    if not isinstance(leg, ObservedSessionTotalReturnLeg):
+        raise TypeError("Supply price histories as ObservedSessionTotalReturnLeg values.")
+    if leg.price_kind not in ("raw", "provider"):
+        raise ValueError("Use raw or provider total-return prices.")
+    return _total_return_source_bytes(leg.instrument, leg.prices_csv, leg.splits_csv, leg.dividends_csv)
 
 def _session_weekday_returns(output: bytes, cutoff: int, interval: int) -> SessionWeekdayReturns:
     count, rows = _response(output, _SESSION_WEEKDAY_RETURNS_PROTOCOL)
@@ -3015,6 +3141,31 @@ class ResearchEngine:
                               "session-total-return-comparison")
         return _session_total_return_comparison(output, series.instrument, benchmark.instrument,
                                                 currency, cutoff, interval_seconds)
+
+    def observed_session_total_returns(
+        self, calendar_csv: str, *, series: ObservedSessionTotalReturnLeg,
+        currency: str, interval_seconds: int, known_at: str,
+        benchmark: ObservedSessionTotalReturnLeg | None = None,
+    ) -> ObservedSessionTotalReturnSnapshot | ObservedSessionTotalReturnComparisonSnapshot:
+        """Replay raw or provider price histories and retain each known final-bar report."""
+        if not isinstance(calendar_csv, str):
+            raise TypeError("Supply the session calendar CSV contents as text.")
+        cutoff = _total_return_cutoff(currency, interval_seconds, known_at)
+        calendar = calendar_csv.encode("utf-8")
+        if len(calendar) > _MAX_SESSION_CALENDAR_BYTES:
+            raise ValueError("Use up to 1 MiB of session calendar CSV.")
+        fields = [_OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL, "1", str(len(calendar)), str(interval_seconds), known_at, currency]
+        payload = [calendar]
+        legs = (series,) if benchmark is None else (series, benchmark)
+        for leg in legs:
+            blocks = _observed_return_leg_bytes(leg)
+            fields.extend((leg.instrument, leg.price_kind, *map(str, map(len, blocks))))
+            payload.extend(blocks)
+        if benchmark is not None and series.instrument == benchmark.instrument:
+            raise ValueError("Choose two different instruments for the total-return comparison.")
+        header = "\t".join(fields).encode("ascii")
+        output = self._invoke(b"".join((header, b"\n", *payload)), "observed-session-total-returns")
+        return _observed_total_returns(output, series, benchmark, currency, cutoff, interval_seconds)
 
     def session_weekday_returns(
         self, calendar_csv: str, bars_csv: str, *, interval_seconds: int, known_at: str,

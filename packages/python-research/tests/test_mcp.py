@@ -75,7 +75,8 @@ class McpTest(unittest.TestCase):
                           mcp.LISTING_DOWNSIDE_RISK_TOOL_NAME, mcp.RECORDED_TRADE_PRINTS_TOOL_NAME,
                           mcp.DIVIDEND_LEDGER_TOOL_NAME, mcp.SESSION_RELATIVE_VOLUME_TOOL_NAME,
                           mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.SESSION_WEEKDAY_RETURNS_TOOL_NAME,
-                          mcp.SESSION_TOTAL_RETURN_TOOL_NAME, mcp.TOTAL_RETURN_COMPARISON_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
+                          mcp.SESSION_TOTAL_RETURN_TOOL_NAME, mcp.TOTAL_RETURN_COMPARISON_TOOL_NAME,
+                          mcp.OBSERVED_TOTAL_RETURN_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
                           mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, mcp.RETURN_DISTRIBUTION_TOOL_NAME,
                           mcp.CANDLE_PATTERN_TOOL_NAME, mcp.SECTOR_HEATMAP_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])
@@ -1070,6 +1071,61 @@ class McpTest(unittest.TestCase):
         self.assertIsNone(last["rows"][1]["active_percent"])
         self.assertEqual(page("rewind"), page("original"))
         self.assertEqual(replies["wrong"]["error"]["code"], -32602)
+
+    def test_observed_total_returns_mcp_keeps_both_tapes_and_continues_at_the_same_cutoff(self):
+        fixtures = ROOT / "crates/core/tests/fixtures"
+
+        def fixture(kind):
+            return (fixtures / f"synthetic-total-return-{kind}.csv").read_text(encoding="utf-8")
+
+        args = dict(
+            calendar_csv=fixture("sessions"), currency="USD", interval_seconds=60, limit=1,
+            series=dict(instrument="DEMO:TOTAL", price_kind="provider", prices_csv=fixture("provider-series"),
+                        splits_csv=fixture("splits"), dividends_csv=fixture("dividends")),
+            benchmark=dict(instrument="DEMO:BENCHMARK", price_kind="provider", prices_csv=fixture("provider-benchmark"),
+                           dividends_csv=fixture("benchmark-dividends")),
+        )
+
+        def query(key, time, **changes):
+            return rpc("tools/call", key, {
+                "name": mcp.OBSERVED_TOTAL_RETURN_TOOL_NAME,
+                "arguments": args | {"known_at": "2025-06-03T" + time + "Z"} | changes,
+            })
+
+        first = "14:01:40"
+        single = query("single", first, offset=1)
+        del single["params"]["arguments"]["benchmark"]
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", "init", INITIALIZE), rpc("notifications/initialized"),
+                       rpc("tools/list", "tools"), query("first", first), query("initial", first, offset=1),
+                       query("corrected", "14:01:50", offset=1), query("withdrawn", "14:02:00", offset=1),
+                       query("restored", "14:02:10", offset=1), query("rewind", first, offset=1), single,
+                       query("invalid", first, benchmark=None)),
+            capture_output=True, check=True, timeout=15,
+        )
+        replies = {row["id"]: row for row in map(json.loads, process.stdout.splitlines())}
+        tool = next(item for item in replies["tools"]["result"]["tools"] if item["name"] == mcp.OBSERVED_TOTAL_RETURN_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+
+        def page(key):
+            result = replies[key]["result"]
+            self.assertEqual(json.loads(result["content"][0]["text"]), result["structuredContent"])
+            return result["structuredContent"]
+
+        self.assertEqual(page("first")["next_offset"], 1)
+        self.assertIsNone(page("initial")["next_offset"])
+        self.assertEqual([page(key)["rows"][0]["active_percent"] for key in ("initial", "corrected", "withdrawn", "restored")],
+                         ["250000", "1250000", None, "750000"])
+        withdrawal = page("withdrawn")["rows"][0]["benchmark"]
+        self.assertIsNone(withdrawal["current"])
+        self.assertEqual(withdrawal["current_price_observation"]["action"], "withdraw")
+        self.assertEqual(page("rewind"), page("initial"))
+        self.assertIsNone(page("single")["benchmark"])
+        self.assertIsNone(page("single")["rows"][0]["active_percent"])
+        self.assertEqual(page("single")["rows"][0]["series"], page("initial")["rows"][0]["series"])
+        self.assertEqual(replies["invalid"]["error"]["code"], -32602)
 
     def test_session_weekday_returns_pages_keep_the_whole_cutoff_and_close_evidence(self):
         fixtures = ROOT / "crates/core/tests/fixtures"

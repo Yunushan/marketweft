@@ -1,10 +1,10 @@
-from datetime import date
+from datetime import date, datetime
 import os
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from marketweft_research import ResearchEngine, ResearchError, SessionTotalReturnLeg
+from marketweft_research import ObservedSessionTotalReturnLeg, ResearchEngine, ResearchError, SessionTotalReturnLeg
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -18,6 +18,10 @@ CALENDAR, BARS, SPLITS, DIVIDENDS = (
 BENCHMARK_BARS, BENCHMARK_DIVIDENDS = (
     (FIXTURES / f"synthetic-total-return-benchmark-{kind}.csv").read_text(encoding="utf-8")
     for kind in ("bars", "dividends")
+)
+PRICE_SERIES, PRICE_BENCHMARK = (
+    (FIXTURES / f"synthetic-total-return-provider-{kind}.csv").read_text(encoding="utf-8")
+    for kind in ("series", "benchmark")
 )
 
 
@@ -37,6 +41,57 @@ class SessionTotalReturnTests(unittest.TestCase):
             currency="USD", interval_seconds=60,
         )
         return self.engine.compare_session_total_returns(CALENDAR, known_at=cutoff, **(options | changes))
+
+    def observed(self, known, **changes):
+        options = dict(
+            series=ObservedSessionTotalReturnLeg("DEMO:TOTAL", "provider", PRICE_SERIES, SPLITS, DIVIDENDS),
+            benchmark=ObservedSessionTotalReturnLeg("DEMO:BENCHMARK", "provider", PRICE_BENCHMARK,
+                                                    dividends_csv=BENCHMARK_DIVIDENDS),
+            currency="USD", interval_seconds=60,
+        )
+        return self.engine.observed_session_total_returns(
+            CALENDAR, known_at="2025-06-03T" + known + "Z", **(options | changes),
+        )
+
+    def test_observed_provider_returns_reconcile_price_times_on_each_leg(self):
+        self.assertEqual(len(self.observed("14:01:29").sessions), 1)
+        late = self.observed("14:01:30").sessions[1]
+        self.assertIsNone(late.series.current_price_observation)
+        self.assertIsNone(late.active_percent)
+        self.assertLess(late.benchmark.current_price_observation.observed_at, late.benchmark.closed_at)
+        before = self.observed("14:01:40")
+        report = before.sessions[1].series.current_price_observation
+        self.assertEqual((before.sessions[1].active_percent, report.action, report.observed_at),
+                         (250_000, "upsert", before.known_at))
+        self.assertEqual(self.observed("14:01:50").sessions[1].active_percent, 1_250_000)
+        absent = self.observed("14:02:00").sessions[1]
+        self.assertEqual((absent.benchmark.current_price_observation.action, absent.benchmark.status, absent.active_percent),
+                         ("withdraw", "missing-close", None))
+        self.assertEqual(self.observed("14:02:10").sessions[1].active_percent, 750_000)
+        self.assertEqual(self.observed("14:01:40"), before)
+        single = self.observed("14:01:40", benchmark=None)
+        self.assertEqual(single.sessions[1], before.sessions[1].series)
+        mixed = self.observed("14:02:10", series=ObservedSessionTotalReturnLeg("DEMO:TOTAL", "raw", BARS, SPLITS, DIVIDENDS))
+        self.assertIsNone(mixed.sessions[1].series.current_price_observation)
+        self.assertEqual(mixed.sessions[1].active_percent, -250_000)
+
+    def test_observed_sdk_rejects_tampered_price_observation_and_unknown_source_kind(self):
+        with self.assertRaisesRegex(ValueError, "raw or provider"):
+            self.observed("14:01:40", series=ObservedSessionTotalReturnLeg("DEMO:TOTAL", "invalid", PRICE_SERIES))
+        invoke = self.engine._invoke
+        now = int(datetime.fromisoformat("2025-06-03T14:01:40+00:00").timestamp())
+        for before, after, message in (
+            (b"\tupsert\n", b"\twithdraw\n", "does not match the final session bar"),
+            (f"\t{now}\tupsert\n".encode(), f"\t{now + 1}\tupsert\n".encode(), "exceeds the cutoff"),
+        ):
+            with self.subTest(message=message):
+                def corrupt(*arguments):
+                    answer = invoke(*arguments)
+                    self.assertIn(before, answer)
+                    return answer.replace(before, after, 1)
+                with patch.object(self.engine, "_invoke", side_effect=corrupt):
+                    with self.assertRaisesRegex(ResearchError, message):
+                        self.observed("14:01:40")
 
     def test_benchmark_sdk_returns_both_vintages_and_independent_session_gaps(self):
         cutoff = "2025-06-03T14:01:30Z"

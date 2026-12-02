@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.375.0 · Native provider price-observation replay
+
+- Native wire tests exercise one and two histories, inclusive observation cutoffs, byte-length validation, distinct instrument identities and rejection of incomplete or unsupported input.
+- The Python SDK verifies scheduled closes and the provider's separate effective and report times. It rejects altered evidence, future observations and incompatible source kinds. Read-only MCP preserves both evidence records, exact decimal strings and rewind across pages.
+
 ## 0.374.0 · Provider price observations in session total returns
 
 - Rust and Wasm verify the exact shortened close, a late first price, independent corrections, provider withdrawals, replacement prices and cutoffs that reproduce the original evidence. A reported final bar stays unavailable until its scheduled close. Raw prices remain supported in both legs.
