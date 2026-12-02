@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.383.0 · Compare gross sector heatmaps
+
+- Rust and Wasm return identical ranked snapshot evidence across twelve paired cutoff queries. The native tests verify the versioned framing and independent observations. The installed TypeScript and Python packages reproduce each single snapshot and the reversed comparison.
+- Offline Chromium verifies missing and late closes, revised classifications and dividends, an absent member and a reused ticker. The before and after contributions are 6.4% and 2.8%. Rewind reproduces the exact evidence CSV, and analysis-only sector reports disable the download.
+
 ## 0.382.0 · Gross total-return sector heatmaps over the research service
 
 - REST, WebSocket and typed gRPC agree at eleven pairs of effective and knowledge cutoffs and on resumed pages. The fixture verifies a late close, revised classification and dividend, missing intermediate close, membership removal, delisting, reused listing identity and rewind.

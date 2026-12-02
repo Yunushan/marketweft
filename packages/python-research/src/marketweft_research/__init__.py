@@ -37,7 +37,7 @@ __all__ = [
     "SessionTotalReturnPoint", "SessionTotalReturnSnapshot",
     "ObservedSessionTotalReturnLeg", "ObservedSessionTotalReturnPoint", "ObservedSessionTotalReturnSnapshot",
     "ObservedSessionTotalReturnComparisonPoint", "ObservedSessionTotalReturnComparisonSnapshot", "SessionCloseObservation",
-    "GrossHeatmapListing", "GrossSectorGroup", "GrossSectorHeatmap",
+    "GrossHeatmapListing", "GrossSectorGroup", "GrossSectorHeatmap", "GrossSectorHeatmapComparison",
     "UniverseTotalReturnScreen", "UniverseTotalReturnRow", "UniverseTotalReturnWindow",
     "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
@@ -60,6 +60,7 @@ _SCREEN_PROTOCOL = "marketweft-screen"
 _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _UNIVERSE_TOTAL_RETURN_PROTOCOL = "marketweft-universe-total-return"
 _GROSS_SECTORS_PROTOCOL = "marketweft-sector-total-return"
+_GROSS_SECTOR_COMPARISON_PROTOCOL = "marketweft-sector-total-return-comparison"
 _GROSS_INDEX_BASE = 100 * 10**12
 _UNIVERSE_TOTAL_RETURN_STATUSES = ("complete", "missing-baseline", "missing-target",
                                    "missing-interior", "currency-mismatch")
@@ -362,6 +363,12 @@ class GrossSectorHeatmap:
     contribution: int | None
     breadth: MarketBreadth
     groups: tuple[GrossSectorGroup, ...]
+
+
+@dataclass(frozen=True)
+class GrossSectorHeatmapComparison:
+    before: GrossSectorHeatmap
+    after: GrossSectorHeatmap
 
 
 @dataclass(frozen=True)
@@ -2410,10 +2417,10 @@ def _validate_universe_ranks(rows: Sequence[UniverseTotalReturnRow]) -> None:
 
 
 def _gross_response(
-    output: bytes, protocol: str, times: tuple[int, int, int], currency: str,
+    output: bytes, protocol: str, times: tuple[int, ...], currency: str, tag: str = "H",
 ) -> tuple[str, list[str]]:
     universe, lines = _response(output, protocol)
-    header = "\t".join(("H", *(str(at) for at in times), currency))
+    header = "\t".join((tag, *(str(at) for at in times), currency))
     if not _IDENTITY.fullmatch(universe) or not lines or lines[0] != header:
         raise ResearchError("Invalid universe total-return response identity or cutoff.")
     return universe, lines[1:]
@@ -2482,6 +2489,27 @@ def _gross_sector_heatmap_result(
     output: bytes, times: tuple[int, int, int], currency: str,
 ) -> GrossSectorHeatmap:
     universe, lines = _gross_response(output, _GROSS_SECTORS_PROTOCOL, times, currency)
+    return _gross_sector_snapshot(universe, lines, times, currency)
+
+
+def _gross_sector_comparison_result(
+    output: bytes, times: tuple[int, ...], currency: str,
+) -> GrossSectorHeatmapComparison:
+    universe, lines = _gross_response(output, _GROSS_SECTOR_COMPARISON_PROTOCOL, times, currency, "C")
+    boundaries = [index for index, line in enumerate(lines) if not line]
+    if len(boundaries) != 1:
+        raise ResearchError("Invalid gross sector comparison snapshot boundary.")
+    split, = boundaries
+    baseline, before_at, before_known, after_at, after_known = times
+    return GrossSectorHeatmapComparison(
+        _gross_sector_snapshot(universe, lines[:split], (baseline, before_at, before_known), currency),
+        _gross_sector_snapshot(universe, lines[split + 1:], (baseline, after_at, after_known), currency),
+    )
+
+
+def _gross_sector_snapshot(
+    universe: str, lines: list[str], times: tuple[int, int, int], currency: str,
+) -> GrossSectorHeatmap:
     summary = lines[0].split("\t") if lines else []
     if len(summary) != 9 or summary[0] != "H" or len(lines) > 10001:
         raise ResearchError("Invalid gross sector heatmap summary or row count.")
@@ -2604,11 +2632,11 @@ def _screen_wire(
 
 
 def _gross_universe_wire(
-    protocol: str, times: tuple[str, str, str], currency: str, texts: tuple,
-) -> tuple[bytes, tuple[int, int, int]]:
+    protocol: str, times: tuple[str, ...], currency: str, texts: tuple,
+) -> tuple[bytes, tuple[int, ...]]:
     if any(not isinstance(value, str) or not _UTC.fullmatch(value) for value in times):
         raise ValueError("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.")
-    baseline, effective, known = (_epoch_second(datetime.fromisoformat(value[:-1])) for value in times)
+    seconds = tuple(_epoch_second(datetime.fromisoformat(value[:-1])) for value in times)
     if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
         raise ValueError("Provide a three-letter uppercase quote currency.")
     if any(not isinstance(text, str) for text in texts):
@@ -2618,7 +2646,7 @@ def _gross_universe_wire(
     if any(len(data) > limit * 1024 * 1024 for data, limit in zip(csvs, limits)):
         raise ValueError("Universe total-return CSVs exceed the input limits.")
     header = "\t".join((protocol, "1", *(str(len(data)) for data in csvs), *times, currency)).encode("ascii")
-    return b"\n".join((header, b"".join(csvs))), (baseline, effective, known)
+    return b"\n".join((header, b"".join(csvs))), seconds
 
 
 def _sector_wire(
@@ -3195,6 +3223,23 @@ class ResearchEngine:
              "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
         )
         return _gross_sector_heatmap_result(self._invoke(request, "sector-total-return"), times, currency)
+
+    def compare_sector_total_return_heatmaps(
+        self, membership_csv: str, prices_csv: str, sectors_csv: str, calendar_csv: str, *,
+        currency: str, baseline_at: str, before_effective_at: str, before_known_at: str,
+        after_effective_at: str, after_known_at: str,
+        splits_csv: str | None = None, dividends_csv: str | None = None,
+    ) -> GrossSectorHeatmapComparison:
+        """Compare gross sector attribution using a shared baseline and independent cutoffs."""
+        request, times = _gross_universe_wire(
+            _GROSS_SECTOR_COMPARISON_PROTOCOL,
+            (baseline_at, before_effective_at, before_known_at, after_effective_at, after_known_at),
+            currency, (sectors_csv, membership_csv, prices_csv, calendar_csv,
+                       "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
+        )
+        return _gross_sector_comparison_result(
+            self._invoke(request, "sector-total-return-compare"), times, currency,
+        )
 
     def market_breadth_series(
         self,

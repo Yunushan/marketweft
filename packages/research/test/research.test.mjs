@@ -1281,3 +1281,32 @@ test('the installed API exposes gross sector weights, full member evidence and c
   assert.equal(foreign.breadth.missing, 1)
   assert.deepEqual(engine.sectorTotalReturnHeatmap(membership, prices, sectors, query), original)
 })
+
+test('gross sector comparisons preserve both ranked snapshots and reverse without new knowledge', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, sectors, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(
+    ['universe', 'universe-sectors', ...['prices', 'calendar', 'splits', 'dividends'].map(kind => 'universe-total-return-' + kind)].map(fixture),
+  )
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T' + time + 'Z'
+  const basis = { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, baselineAt: at('14:00:00') }
+  const cutoff = (effective, known) => ({ effective: at(effective), known: at(known) })
+  const original = cutoff('14:10:00', '14:12:00')
+  const revised = cutoff('14:10:00', '14:18:00')
+  const compare = (before, after) => engine.compareSectorTotalReturnHeatmaps(membership, prices, sectors, basis, before, after)
+  const { before, after } = compare(original, revised)
+  const current = ({ effective, known }) => engine.sectorTotalReturnHeatmap(membership, prices, sectors,
+    { ...basis, effectiveAt: effective, knownAt: known })
+  assert.deepEqual({ before, after }, { before: current(original), after: current(revised) })
+  assert.deepEqual(compare(revised, original), { before: after, after: before })
+  assert.equal(before.contribution, 6400000n)
+  assert.equal(after.contribution, 2800000n)
+  assert.equal(after.groups[0].listings[0].ranking.window.dividendReportAt, Date.parse(revised.known) / 1000)
+  const removed = compare(cutoff('14:20:00', '14:24:59'), cutoff('14:20:00', '14:25:00'))
+  assert.equal(removed.before.coveredWeight, 1000000)
+  assert.equal(removed.after.coveredWeight, 400000)
+  const reused = compare(cutoff('14:30:00', '14:34:59'), cutoff('14:45:00', '14:45:00'))
+  assert.equal(reused.before.groups[0].listings[0].ranking.status, 'missing-interior')
+  assert.equal(reused.after.groups[0].listings[0].ranking.listingId, 'BETA-002')
+  assert.throws(() => compare(original, cutoff('14:10:01', '14:18:00')), /exact session close/)
+})

@@ -4,6 +4,8 @@ import type { MarketCore, ScreenPrice, UniverseTotalReturnQuery } from './market
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import { SectorBreadth } from './SectorBreadth'
+import { SectorTotalReturnComparison } from './SectorTotalReturnComparison'
+import type { GrossSectorComparisonSources, GrossSectorProvenance } from './SectorTotalReturnComparison'
 import { sectorTone, sectorIntensity } from './SectorHeatmap'
 import { universeReturnStatuses } from './universe-return-evidence'
 import demoSectors from '../../../crates/core/tests/fixtures/synthetic-universe-sectors.csv?raw'
@@ -12,16 +14,17 @@ const percent = (value: bigint | null) => value === null ? '—' : fixed(value, 
 const weight = (value: number | null) => value === null ? 'Missing' : fixed(BigInt(value), 4) + '%'
 const close = (price: ScreenPrice | null) => price ? fixed(price.ticks, 6) + ' · ' + utc(price.observedAt) : '—'
 
-export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo, active }: {
+export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo, active, provenance }: {
   core: MarketCore
   membership: string
   prices: string
   query: UniverseTotalReturnQuery
   demo: boolean
   active: boolean
+  provenance: GrossSectorProvenance
 }) {
   const [open, setOpen] = useState(false)
-  const [source, setSource] = useState<{ csv: string; name: string }>()
+  const [source, setSource] = useState<{ csv: string; name: string; redistribute: boolean }>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const result = useMemo(() => {
@@ -33,9 +36,16 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
     }
   }, [active, core, membership, open, prices, query, source])
 
-  function apply(csv: string, name: string) {
+  const { baselineAt, currency, calendarCsv, splitsCsv, dividendsCsv } = query
+  const comparisonSources = useMemo<GrossSectorComparisonSources | undefined>(() => source && ({
+    membership, prices, sectors: source.csv, sectorName: source.name,
+    redistributeSectors: source.redistribute, provenance,
+    query: { baselineAt, currency, calendarCsv, splitsCsv, dividendsCsv },
+  }), [baselineAt, calendarCsv, currency, dividendsCsv, membership, prices, provenance, source, splitsCsv])
+
+  function apply(csv: string, name: string, redistribute: boolean) {
     core.sectorTotalReturnHeatmap(membership, prices, csv, query)
-    setSource({ csv, name })
+    setSource({ csv, name, redistribute })
   }
 
   async function upload(event: FormEvent<HTMLFormElement>) {
@@ -50,7 +60,7 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
       }
       if (!fields.has('authorized')) throw new Error('Confirm permission to display and analyze the sector reports.')
       const csv = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
-      apply(csv, file.name)
+      apply(csv, file.name, fields.has('redistribute'))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load the sector reports.')
     } finally {
@@ -68,7 +78,7 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
       {demo && <button className="outline" type="button" disabled={busy} onClick={() => {
         setError('')
         try {
-          apply(demoSectors, 'Synthetic sector and weight reports')
+          apply(demoSectors, 'Synthetic sector and weight reports', true)
         } catch (cause) {
           setError(cause instanceof Error ? cause.message : 'Could not load demo sector reports.')
         }
@@ -76,6 +86,7 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
       <form className="universe-query" onSubmit={upload}>
         <label>Total-return sector and weight CSV <input name="sectors" type="file" accept=".csv,text/csv" required disabled={busy} /></label>
         <label><input name="authorized" type="checkbox" required disabled={busy} /> I may display and analyze these sector reports.</label>
+        <label><input name="redistribute" type="checkbox" disabled={busy} /> I may redistribute evidence from these sector reports.</label>
         <button className="outline" disabled={busy}>Apply total-return sector reports</button>
       </form>
       {(error || result?.error) && <p className="warning" role="alert">{error || result?.error}</p>}
@@ -130,6 +141,8 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
           </ul>
         </section>)}
       </>}
+      {active && comparisonSources && <SectorTotalReturnComparison core={core} sources={comparisonSources}
+        current={{ effective: query.effectiveAt, known: query.knownAt }} />}
     </section>}
   </details>
 }

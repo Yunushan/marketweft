@@ -268,6 +268,9 @@ Choose Use sample capital returns or upload paper-capital-returns.csv.
 Set both cutoffs to 14:04 UTC for the 5 USD claim on two pre-ex shares,
 then set effective time to 14:06 UTC and move knowledge from 14:06 to
 14:08 UTC to follow payment, the currency correction and cancellation.
+Expand Compare gross sector heatmaps at two cutoffs. Set both effective times
+to 14:10 UTC on June 2, 2025, with known times of 14:12 and 14:18 UTC. Compare
+the 6.4% and 2.8% universe contributions and download both snapshots as CSV.
 
 Select the NVDA chart and open Recorded market depth. Choose Load depth demo
 or open depth.csv. Inspect the sequence gap at 14:00:05 UTC and the recovered

@@ -321,3 +321,98 @@ test('gross sector upload preserves the active map after malformed input', async
   await expect(map.getByText('authorized-sectors.csv', { exact: true })).toBeVisible()
   await expect(map.getByRole('region', { name: 'Technology' })).toBeVisible()
 })
+
+test('offline gross sector comparison preserves both cutoff snapshots and exports exact evidence', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  const screen = await openDemo(page)
+  await screen.getByText('Gross total-return ranking', { exact: true }).click()
+  await screen.getByRole('button', { name: 'Load total-return ranking demo' }).click()
+  await screen.getByText('Gross total-return sector heatmap', { exact: true }).click()
+  const map = screen.getByRole('region', { name: 'Gross total-return sector heatmap' })
+  await map.getByRole('button', { name: 'Load demo total-return sectors' }).click()
+  await map.getByText('Compare gross sector heatmaps at two cutoffs', { exact: true }).click()
+  const comparison = map.locator('.sector-comparison')
+  const run = comparison.getByRole('button', { name: 'Compare gross sectors' })
+  const cutoffs = async (beforeEffective, beforeKnown, afterEffective, afterKnown) => {
+    await comparison.getByLabel('Before effective (UTC)').fill(utc(beforeEffective))
+    await comparison.getByLabel('Before known (UTC)').fill(utc(beforeKnown))
+    await comparison.getByLabel('After effective (UTC)').fill(utc(afterEffective))
+    await comparison.getByLabel('After known (UTC)').fill(utc(afterKnown))
+    await run.click()
+  }
+  const source = ['14:10:00', '14:12:00', '14:10:00', '14:18:00']
+  await cutoffs(...source)
+  const totals = comparison.getByRole('table', { name: 'Gross sector comparison' })
+  const universe = totals.getByRole('row', { name: /Universe total/ }).getByRole('cell')
+  await expect(universe.nth(0)).toContainText('Contribution 6.4%')
+  await expect(universe.nth(1)).toContainText('Contribution 2.8%')
+  await expect(universe.nth(2)).toContainText('Contribution -3.6 pp')
+  const financials = totals.getByRole('row', { name: /Financials/ }).getByRole('cell')
+  await expect(financials.nth(0)).toContainText('Weighted gross return 13%')
+  await expect(financials.nth(1)).toHaveText('No members')
+  await comparison.getByText('Gross sector listing evidence', { exact: true }).click()
+  const listings = comparison.getByRole('table', { name: 'Gross sector listing comparison' })
+  const beta = listings.getByRole('row', { name: /BETA-001/ }).getByRole('cell')
+  await expect(beta.nth(0)).toContainText('Financials')
+  await expect(beta.nth(1)).toContainText('Technology')
+  await expect(beta.nth(1)).toContainText('Dividend known ' + utc('14:18:00'))
+  await expect(beta.nth(2)).toContainText('Gross return -9 pp')
+  const button = comparison.getByRole('button', { name: 'Download gross sector comparison CSV' })
+  async function download() {
+    const [csv] = await Promise.all([page.waitForEvent('download'), button.click()])
+    expect(csv.suggestedFilename()).toBe('gross-sector-heatmap-comparison.csv')
+    return readFile(await csv.path(), 'utf8')
+  }
+  const firstExport = await download()
+  const rows = (bytes) => {
+    const [head, ...lines] = bytes.trimEnd().split('\r\n')
+    const columns = head.split(',')
+    return lines.map(line => Object.fromEntries(line.split(',').map((cell, index) =>
+      [columns[index], cell.replace(/^"|"$/g, '')])))
+  }
+  const betaRows = rows(firstExport).filter(row => row.listing_id === 'BETA-001')
+  expect(betaRows.map(row => [row.side, row.sector, row.linked_index_ticks, row.gross_return_change_ticks,
+    row.classification_observed_at, row.latest_dividend_report_at])).toEqual([
+    ['before', 'Financials', '113000000000000', '-9000000', utc('14:09:00'), utc('14:02:00')],
+    ['after', 'Technology', '104000000000000', '-9000000', utc('14:16:00'), utc('14:18:00')],
+  ])
+  expect(betaRows[0].target_report_at).toBe(utc('14:12:00'))
+  expect(betaRows[0].sector_source).toBe('Synthetic sector and weight reports')
+
+  await comparison.getByLabel('After known (UTC)').fill('invalid')
+  await run.click()
+  await expect(comparison.getByRole('alert')).toContainText('UTC timestamps')
+  await expect(universe.nth(2)).toContainText('-3.6 pp')
+  await cutoffs('14:10:00', '14:18:00', '14:10:00', '14:12:00')
+  await expect(universe.nth(2)).toContainText('+3.6 pp')
+
+  await cutoffs('14:10:00', '14:11:59', '14:10:00', '14:12:00')
+  await expect(beta.nth(0)).toContainText('Missing target close')
+  await expect(beta.nth(1)).toContainText('Gross return 13%')
+  await expect(beta.nth(2)).toContainText('Gross return —')
+  await cutoffs('14:30:00', '14:34:59', '14:45:00', '14:45:00')
+  await expect(beta.nth(0)).toContainText('Missing intermediate close · ' + utc('14:25:00'))
+  await expect(beta.nth(1)).toHaveText('Out of universe')
+  const reused = listings.getByRole('row', { name: /BETA-002/ }).getByRole('cell')
+  await expect(reused.nth(0)).toHaveText('Out of universe')
+  await expect(reused.nth(1)).toContainText('Missing baseline close')
+
+  await cutoffs(...source)
+  expect(await download()).toBe(firstExport)
+  await page.setViewportSize({ width: 360, height: 800 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+
+  const csv = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-universe-sectors.csv', import.meta.url), 'utf8')
+  await map.getByLabel('Total-return sector and weight CSV').setInputFiles({
+    name: 'restricted-sectors.csv', mimeType: 'text/csv', buffer: Buffer.from(csv),
+  })
+  await map.getByLabel('I may display and analyze these sector reports.').check()
+  await map.getByRole('button', { name: 'Apply total-return sector reports' }).click()
+  await expect(comparison.getByText('Sources changed. Run the comparison again.')).toBeVisible()
+  await run.click()
+  await expect(universe.nth(2)).toContainText('-3.6 pp')
+  await expect(button).toBeDisabled()
+})

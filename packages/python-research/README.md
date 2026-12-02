@@ -367,3 +367,22 @@ Call `screen_universe_total_return(membership_csv, prices_csv, calendar_csv, cur
 ## Gross total-return sector heatmap
 
 Use `sector_total_return_heatmap(membership_csv, prices_csv, sectors_csv, calendar_csv, ...)` with the ranking's baseline, effective and known cutoffs and quote currency. Optional split and dividend files apply by listing ID. The report gives exact sector weights, breadth and contributions together with the full ranking and classification evidence. The same wheel exposes the read-only `sector_total_return_heatmap_as_of` MCP tool with resumable listing pages and full totals. [Python and native example](../../docs/sector-heatmap.md#native-and-python-gross-sector-heatmaps) · [MCP heatmap](../../docs/local-mcp-research.md#gross-total-return-sector-heatmap).
+
+## Compare gross sector heatmaps
+
+```python
+report = engine.compare_sector_total_return_heatmaps(
+    membership_csv, prices_csv, sectors_csv, calendar_csv, currency="USD",
+    baseline_at="2025-06-02T14:00:00Z",
+    before_effective_at="2025-06-02T14:10:00Z",
+    before_known_at="2025-06-02T14:12:00Z",
+    after_effective_at="2025-06-02T14:10:00Z",
+    after_known_at="2025-06-02T14:18:00Z",
+    splits_csv=splits_csv,
+    dividends_csv=dividends_csv,
+)
+assert report.before.contribution == 6_400_000
+assert report.after.contribution == 2_800_000
+```
+
+Each side has the same exact fields as `sector_total_return_heatmap`. In the bundled example, the difference is −3.6 percentage points. [Source inputs and native command](../../docs/sector-heatmap.md#compare-gross-sectors-from-the-sdks-and-cli).

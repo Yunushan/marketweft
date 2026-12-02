@@ -1,8 +1,9 @@
 use crate::{
-    sector::{classification_at, parse},
+    sector::{classification_at, parse, Classifications},
     session_total_return::INDEX_BASE,
     wide_unsigned::WideUnsigned,
-    Classification, MarketBreadth, PriceBook, UniverseTotalReturnQuery, UniverseTotalReturnRow,
+    Classification, MarketBreadth, PriceBook, ScreenCutoff, UniverseTotalReturnQuery,
+    UniverseTotalReturnRow,
 };
 use std::collections::BTreeMap;
 
@@ -33,6 +34,12 @@ pub struct GrossSectorHeatmap<'a> {
     pub covered_weight: i64,
     pub breadth: MarketBreadth,
     pub contribution: Option<i128>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct GrossSectorHeatmapComparison<'a> {
+    pub before: GrossSectorHeatmap<'a>,
+    pub after: GrossSectorHeatmap<'a>,
 }
 
 struct Attribution {
@@ -98,13 +105,40 @@ impl<'a> PriceBook<'a> {
         query: UniverseTotalReturnQuery<'_>,
     ) -> Result<GrossSectorHeatmap<'a>, String> {
         let reports = parse(self.universe, metadata)?;
+        self.sector_total_return_at(&reports, query)
+    }
+
+    /// Compare gross attribution under two independent cutoff pairs on the same baseline and reports.
+    pub fn compare_sector_total_return_heatmaps(
+        &self,
+        metadata: &str,
+        before: UniverseTotalReturnQuery<'_>,
+        after: ScreenCutoff,
+    ) -> Result<GrossSectorHeatmapComparison<'a>, String> {
+        let reports = parse(self.universe, metadata)?;
+        let after_query = UniverseTotalReturnQuery {
+            effective_at: after.effective_at,
+            known_at: after.known_at,
+            ..before
+        };
+        Ok(GrossSectorHeatmapComparison {
+            before: self.sector_total_return_at(&reports, before)?,
+            after: self.sector_total_return_at(&reports, after_query)?,
+        })
+    }
+
+    fn sector_total_return_at(
+        &self,
+        reports: &Classifications,
+        query: UniverseTotalReturnQuery<'_>,
+    ) -> Result<GrossSectorHeatmap<'a>, String> {
         let (effective, known) = (query.effective_at, query.known_at);
         let rankings = self.total_return_screen(query)?;
         let classified: Vec<_> = rankings
             .into_iter()
             .map(|row| {
                 let classification =
-                    classification_at(&reports, &row.listing.listing_id, effective, known);
+                    classification_at(reports, &row.listing.listing_id, effective, known);
                 (row, classification)
             })
             .collect();
@@ -172,6 +206,13 @@ impl<'a> PriceBook<'a> {
             contribution: total.percent(known_weight)?,
         })
     }
+}
+
+pub(crate) fn write_gross_heatmap_comparison(maps: GrossSectorHeatmapComparison<'_>) -> String {
+    let mut output = write_gross_heatmap(maps.before);
+    output.push('\n');
+    output.push_str(&write_gross_heatmap(maps.after));
+    output
 }
 
 pub(crate) fn write_gross_heatmap(map: GrossSectorHeatmap<'_>) -> String {

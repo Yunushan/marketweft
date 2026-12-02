@@ -14,7 +14,7 @@ export type {
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   UniverseTotalReturnQuery, UniverseTotalReturnRow, UniverseTotalReturnWindow, GrossHeatmapListing, GrossSectorHeatmap,
-  Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
+  GrossSectorComparisonQuery, GrossSectorHeatmapComparison, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
   SessionTotalReturn, SessionTotalReturnComparison, SessionTotalReturnLeg, SessionTotalReturnSources,
   ObservedSessionTotalReturn, ObservedSessionTotalReturnComparison, ObservedSessionTotalReturnLeg,
@@ -74,6 +74,7 @@ export interface MarketResearch {
   universeScreenReport: MarketCore['universeScreenReport']
   universeTotalReturnScreen: MarketCore['universeTotalReturnScreen']
   sectorTotalReturnHeatmap: MarketCore['sectorTotalReturnHeatmap']
+  compareSectorTotalReturnHeatmaps: MarketCore['compareSectorTotalReturnHeatmaps']
   marketBreadthSeries: MarketCore['marketBreadthSeries']
   sectorHeatmap: MarketCore['sectorHeatmap']
   compareSectorHeatmaps: MarketCore['compareSectorHeatmaps']
@@ -172,6 +173,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     universeScreenReport: core.universeScreenReport,
     universeTotalReturnScreen: core.universeTotalReturnScreen,
     sectorTotalReturnHeatmap: core.sectorTotalReturnHeatmap,
+    compareSectorTotalReturnHeatmaps: core.compareSectorTotalReturnHeatmaps,
     marketBreadthSeries: core.marketBreadthSeries,
     sectorHeatmap: core.sectorHeatmap,
     compareSectorHeatmaps: core.compareSectorHeatmaps,

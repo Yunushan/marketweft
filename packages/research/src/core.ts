@@ -790,6 +790,12 @@ export interface GrossHeatmapListing {
 
 export type GrossSectorHeatmap = Heatmap<GrossHeatmapListing>;
 
+export type GrossSectorComparisonQuery = Omit<UniverseTotalReturnQuery, 'effectiveAt' | 'knownAt'>;
+export interface GrossSectorHeatmapComparison {
+  before: GrossSectorHeatmap;
+  after: GrossSectorHeatmap;
+}
+
 export interface HeatmapComparison {
   before: Heatmap;
   after: Heatmap;
@@ -1933,6 +1939,8 @@ export interface MarketCore {
     effectiveAt: string, knownAt: string): ScreenRow[];
   universeTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseTotalReturnRow[];
   sectorTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): GrossSectorHeatmap;
+  compareSectorTotalReturnHeatmaps(membership: string, prices: string, sectors: string, query: GrossSectorComparisonQuery,
+    before: ScreenCutoff, after: ScreenCutoff): GrossSectorHeatmapComparison;
   universeScreenReport(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): UniverseScreenReport;
   marketBreadthSeries(membership: string, prices: string, fromAt: string,
@@ -2188,6 +2196,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_universe_screen(membershipBytes: number): number;
   mw_universe_screen_report(membershipBytes: number): number;
   mw_universe_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
+  mw_compare_sector_total_return_heatmaps(membershipBytes: number, priceBytes: number, calendarBytes: number,
+    splitBytes: number, sectorBytes: number): number;
   mw_sector_total_return_heatmap(membershipBytes: number, priceBytes: number, calendarBytes: number,
     splitBytes: number, sectorBytes: number): number;
   mw_market_breadth_series(membershipBytes: number, intervalSeconds: number): number;
@@ -2622,10 +2632,12 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     textInput([...times, files.join('')].join('\n'));
   }
 
-  function totalReturnScreenInput(membership: string, prices: string, query: UniverseTotalReturnQuery, sectors = '') {
+  function totalReturnScreenInput(membership: string, prices: string, query: UniverseTotalReturnQuery, sectors = '', after?: ScreenCutoff) {
     const { calendarCsv, currency, baselineAt, effectiveAt, knownAt, splitsCsv = '', dividendsCsv = '' } = query;
     if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
-    screenInput([baselineAt, effectiveAt, knownAt], currency + '\n', sectors, membership, prices, calendarCsv, splitsCsv, dividendsCsv);
+    const times = [baselineAt, effectiveAt, knownAt];
+    if (after) times.push(after.effective, after.known);
+    screenInput(times, currency + '\n', sectors, membership, prices, calendarCsv, splitsCsv, dividendsCsv);
     return [encoder.encode(membership).length, encoder.encode(prices).length,
       encoder.encode(calendarCsv).length, encoder.encode(splitsCsv).length] as const;
   }
@@ -5126,6 +5138,15 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       const sizes = totalReturnScreenInput(membership, prices, query, sectors);
       const text = decoder.decode(output(api.mw_sector_total_return_heatmap(...sizes, encoder.encode(sectors).length)));
       return decodeSectorGroups(text, decodeGrossHeatmapListing);
+    },
+    compareSectorTotalReturnHeatmaps(membership, prices, sectors, query, before, after) {
+      const sizes = totalReturnScreenInput(membership, prices,
+        { ...query, effectiveAt: before.effective, knownAt: before.known }, sectors, after);
+      const text = decoder.decode(output(api.mw_compare_sector_total_return_heatmaps(...sizes, encoder.encode(sectors).length)));
+      const maps = text.split('\n\n');
+      if (maps.length !== 2) throw new Error('Incomplete gross sector comparison from the calculation engine.');
+      return { before: decodeSectorGroups(maps[0], decodeGrossHeatmapListing),
+        after: decodeSectorGroups(maps[1], decodeGrossHeatmapListing) };
     },
     marketBreadthSeries(membership, prices, fromAt, throughAt, knownAt, intervalSeconds) {
       if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 0xffffffff) {

@@ -62,6 +62,37 @@ class GrossSectorHeatmapTest(unittest.TestCase):
         self.assertEqual(self.screen(), original)
         self.assertIn(b"H\t1000000\t1000000\t6400000\t2\t0\t0\t0\t2\n", native_output())
 
+    def test_comparison_reverses_full_ranked_snapshots_and_rejects_a_corrupt_leg(self):
+        inputs = {key: value for key, value in SECTOR_INPUTS.items() if key not in ("effective_at", "known_at")}
+
+        def compare(effective, known, later, observed):
+            return self.engine.compare_sector_total_return_heatmaps(
+                **inputs, before_effective_at=utc(effective), before_known_at=utc(known),
+                after_effective_at=utc(later), after_known_at=utc(observed),
+            )
+
+        original = ("14:10:00", "14:12:00")
+        revised = ("14:10:00", "14:18:00")
+        report = compare(*original, *revised)
+        self.assertEqual((report.before, report.after), (self.screen(*original), self.screen(*revised)))
+        self.assertEqual(compare(*revised, *original).after, report.before)
+        missing = compare("14:30:00", "14:34:59", "14:30:00", "14:35:00")
+        self.assertEqual(missing.before.groups[0].listings[0].ranking.status, "missing-interior")
+        self.assertEqual(missing.after.groups, ())
+
+        with patch.object(self.engine, "_invoke", wraps=self.engine._invoke) as invoke:
+            compare(*original, *revised)
+            arguments = invoke.call_args.args
+        output = self.engine._invoke(*arguments)
+        for broken in (
+            output.replace(b"\n\n", b"\n", 1),
+            output.replace(b"\t2800000\t", b"\t2800001\t", 1),
+            output.replace(str(seconds("14:12:00")).encode(), str(seconds("14:12:01")).encode(), 1),
+        ):
+            with patch.object(self.engine, "_invoke", return_value=broken):
+                with self.assertRaises(ResearchError):
+                    compare(*original, *revised)
+
     def test_rejects_inconsistent_breadth_weights_ranking_and_cutoff_evidence(self):
         raw = native_output()
         for changed in (

@@ -264,3 +264,108 @@ fn native_gross_sector_protocol_retains_totals_rank_evidence_and_validates_frami
         .unwrap_err()
         .contains("sector CSV boundary"));
 }
+
+#[test]
+fn gross_sector_comparison_uses_independent_cutoffs_and_preserves_both_wire_snapshots() {
+    use marketweft_core::{
+        research::{compare_sector_total_return_request, sector_total_return_request},
+        ScreenCutoff,
+    };
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(&universe, PRICES).unwrap();
+    let run = |before: (&str, &str), after: (&str, &str)| {
+        prices
+            .compare_sector_total_return_heatmaps(
+                SECTORS,
+                query(before.0, before.1),
+                ScreenCutoff {
+                    effective_at: at(after.0),
+                    known_at: at(after.1),
+                },
+            )
+            .unwrap()
+    };
+    let early = ("14:10:00", "14:11:59");
+    let original = ("14:10:00", "14:12:00");
+    let revised = ("14:10:00", "14:18:00");
+    let paired = run(original, revised);
+    assert_eq!(paired.before.contribution, Some(6_400_000));
+    assert_eq!(
+        paired.before.groups[1].sector.as_deref(),
+        Some("Financials")
+    );
+    assert_eq!(paired.after.groups[0].sector.as_deref(), Some("Technology"));
+    assert_eq!(paired.after.contribution, Some(2_800_000));
+    let reversed = run(revised, original);
+    assert_eq!(reversed.before, paired.after);
+    assert_eq!(reversed.after, paired.before);
+    let late_close = run(early, original);
+    assert_eq!(late_close.before.breadth.missing, 1);
+    assert_eq!(late_close.after, paired.before);
+    let gap = run(("14:30:00", "14:34:59"), ("14:30:00", "14:35:00"));
+    assert_eq!(gap.before.breadth.missing, 1);
+    assert!(gap.before.contribution.is_none() && gap.after.groups.is_empty());
+    let reused = run(original, ("14:45:00", "14:45:00"));
+    assert_eq!(
+        reused.after.groups[0].listings[0]
+            .ranking
+            .listing
+            .listing_id,
+        "BETA-002"
+    );
+
+    let parts = [SECTORS, MEMBERSHIP, PRICES, CALENDAR, SPLITS, DIVIDENDS];
+    let sizes = parts.map(|data| data.len().to_string()).join("\t");
+    let content = parts.concat();
+    let wire = |tag: &str, cutoffs: &[&str]| {
+        let times = ["14:00:00"]
+            .into_iter()
+            .chain(cutoffs.iter().copied())
+            .map(|time| format!("2025-06-02T{time}Z"))
+            .collect::<Vec<_>>()
+            .join("\t");
+        format!("{tag}\t1\t{sizes}\t{times}\tUSD\n{content}")
+    };
+    let request = wire(
+        "marketweft-sector-total-return-comparison",
+        &[original.0, original.1, revised.0, revised.1],
+    );
+    let output = compare_sector_total_return_request(request.as_bytes()).unwrap();
+    let (header, body) = output.split_once('\n').unwrap();
+    assert_eq!(
+        header,
+        "marketweft-sector-total-return-comparison\t1\tDEMO-BASKET"
+    );
+    let (echo, body) = body.split_once('\n').unwrap();
+    assert_eq!(
+        echo,
+        format!(
+            "C\t{}\t{}\t{}\t{}\t{}\tUSD",
+            at("14:00:00"),
+            at(original.0),
+            at(original.1),
+            at(revised.0),
+            at(revised.1)
+        )
+    );
+    let (before, after) = body.split_once("\n\n").unwrap();
+    for (cutoff, snapshot) in [
+        (original, format!("{before}\n")),
+        (revised, after.to_owned()),
+    ] {
+        let one = wire("marketweft-sector-total-return", &[cutoff.0, cutoff.1]);
+        let single = sector_total_return_request(one.as_bytes()).unwrap();
+        assert_eq!(snapshot, single.splitn(3, '\n').nth(2).unwrap());
+    }
+    for broken in [
+        request.replace("\t2025-06-02T14:18:00Z", ""),
+        request.replace("14:18:00Z", "14:18:00+00:00"),
+        request.replace("\tUSD\n", "\tUSD\textra\n"),
+        request.replace(
+            "14:10:00Z\t2025-06-02T14:18:00Z",
+            "14:10:01Z\t2025-06-02T14:18:00Z",
+        ),
+    ] {
+        assert!(compare_sector_total_return_request(broken.as_bytes()).is_err());
+    }
+}
