@@ -1317,6 +1317,34 @@ test('net sector heatmaps preserve exact contribution and independent gap eviden
   assert.deepEqual(net('14:12:00'), unknown)
 })
 
+test('net sector comparisons reproduce both independent heatmaps and reverse without borrowing evidence', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, sectors, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all([
+    'universe', 'universe-sectors', ...['prices', 'calendar', 'splits'].map(kind => 'universe-total-return-' + kind),
+    'universe-net-total-return-dividends',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const utc = time => '2025-06-02T' + time + 'Z'
+  const query = { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, baselineAt: utc('14:00:00') }
+  const cutoff = (effective, known) => ({ effective: utc(effective), known: utc(known) })
+  const first = cutoff('14:10:00', '14:12:00')
+  const revised = cutoff('14:10:00', '14:18:00')
+  const compare = (before, after) => engine.compareSectorNetTotalReturnHeatmaps(membership, prices, sectors, query, before, after)
+  const standalone = ({ effective, known }) => engine.sectorNetTotalReturnHeatmap(
+    membership, prices, sectors, { ...query, effectiveAt: effective, knownAt: known })
+  const report = compare(first, revised)
+  assert.deepEqual(report, { before: standalone(first), after: standalone(revised) })
+  assert.deepEqual(compare(revised, first), { before: report.after, after: report.before })
+  assert.equal(report.before.groups[1].listings[0].ranking.status, 'missing-withholding')
+  assert.equal(report.before.groups[1].listings[0].ranking.missingWithholdingAt, Date.parse(first.effective) / 1000)
+  assert.equal(report.after.groups[0].weightedReturn, 1840000n)
+  assert.equal(report.after.groups[0].listings[1].ranking.rank, 2)
+  const gap = compare(cutoff('14:30:00', '14:34:59'), cutoff('14:30:00', '14:35:00'))
+  assert.equal(gap.before.groups[0].listings[0].ranking.status, 'missing-interior')
+  assert.deepEqual(gap.after.groups, [])
+  assert.deepEqual(compare(first, revised), report)
+})
+
 test('gross sector comparisons preserve both ranked snapshots and reverse without new knowledge', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
   const [membership, sectors, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(

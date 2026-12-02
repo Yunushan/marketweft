@@ -2437,9 +2437,33 @@ pub(crate) fn sector_total_return_comparison(
     })
 }
 
+pub(crate) fn sector_net_total_return_comparison(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_sector_net_total_return_comparison(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SectorTotalReturnComparison(page))
+    })
+}
+
 pub(crate) fn evaluate_sector_total_return_comparison(
     query: SectorTotalReturnComparisonQuery,
     emit: &mut dyn FnMut(SectorTotalReturnComparisonPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_sector_return_comparison(query, emit, false)
+}
+
+pub(crate) fn evaluate_sector_net_total_return_comparison(
+    query: SectorTotalReturnComparisonQuery,
+    emit: &mut dyn FnMut(SectorTotalReturnComparisonPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_sector_return_comparison(query, emit, true)
+}
+
+fn evaluate_sector_return_comparison(
+    query: SectorTotalReturnComparisonQuery,
+    emit: &mut dyn FnMut(SectorTotalReturnComparisonPage) -> bool,
+    reported_net: bool,
 ) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
     let before = universe_return_query(
@@ -2465,16 +2489,16 @@ pub(crate) fn evaluate_sector_total_return_comparison(
     };
     let universe = parse_universe(&query.membership_csv).map_err(analytical_error)?;
     let prices = PriceBook::parse(&universe, &query.prices_csv).map_err(analytical_error)?;
-    let maps = prices
-        .compare_sector_total_return_heatmaps(
-            &query.sectors_csv,
-            before,
-            ScreenCutoff {
-                effective_at,
-                known_at,
-            },
-        )
-        .map_err(analytical_error)?;
+    let after = ScreenCutoff {
+        effective_at,
+        known_at,
+    };
+    let maps = if reported_net {
+        prices.compare_sector_net_total_return_heatmaps(&query.sectors_csv, before, after)
+    } else {
+        prices.compare_sector_total_return_heatmaps(&query.sectors_csv, before, after)
+    }
+    .map_err(analytical_error)?;
     let settings = SectorReturnSettings {
         universe: universe.name(),
         currency: &query.currency,

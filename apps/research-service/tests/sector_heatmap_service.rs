@@ -806,6 +806,7 @@ async fn gross_heatmap_checks_scope_and_rejects_invalid_cutoffs_and_fields() {
 }
 
 const COMPARE_ROUTE: &str = "/v1/universe/sector-total-return-comparison";
+const NET_COMPARE_ROUTE: &str = "/v1/universe/sector-net-total-return-comparison";
 
 fn comparison_query(before: (&str, &str), after: (&str, &str)) -> Value {
     let mut query = gross_query(before.0, before.1);
@@ -844,51 +845,69 @@ async fn comparison_pages_keep_both_snapshots_and_resume_after_either_side_ends(
     let gap = ("14:30:00", "14:34:59");
     let empty = ("14:30:00", "14:35:00");
     let reused = ("14:45:00", "14:45:00");
-    for (left, right, count) in [
-        (("14:00:00", "14:00:00"), missing_target, 2),
-        (missing_target, original, 2),
-        (original, ("14:10:00", "14:16:00"), 2),
-        (original, revised, 2),
-        (revised, original, 2),
-        (("14:20:00", "14:24:59"), removed, 2),
-        (removed, gap, 1),
-        (gap, empty, 1),
-        (empty, empty, 1),
-        (original, reused, 2),
-        (reused, original, 2),
+    for (route, single, reports) in [
+        (COMPARE_ROUTE, GROSS_ROUTE, DIVIDENDS),
+        (NET_COMPARE_ROUTE, NET_ROUTE, WITHHOLDING),
     ] {
-        let mut comparison = comparison_query(left, right);
-        let mut left_query = gross_query(left.0, left.1);
-        let mut right_query = gross_query(right.0, right.1);
-        let frames = stream_frames(&server, COMPARE_ROUTE, &comparison).await;
-        assert_eq!(frames.len(), count);
-        for (offset, frame) in frames.iter().enumerate() {
-            comparison["offset"] = json!(offset);
-            left_query["offset"] = json!(offset);
-            right_query["offset"] = json!(offset);
-            let left_page = gross_page(&app, &left_query).await;
-            let right_page = gross_page(&app, &right_query).await;
-            let expected = json!({
-                "offset": offset,
-                "next_offset": (offset + 1 < count).then_some(offset + 1),
-                "before": left_page,
-                "after": right_page,
-            });
-            let rest = comparison_page(&app, &comparison).await;
-            assert_eq!(rest, expected);
-            let typed = grpc
-                .compare_sector_total_return_heatmaps(grpc_request(&comparison, Some(SCREEN_TOKEN)))
-                .await
+        for (left, right, count) in [
+            (("14:00:00", "14:00:00"), missing_target, 2),
+            (missing_target, original, 2),
+            (original, ("14:10:00", "14:16:00"), 2),
+            (original, revised, 2),
+            (revised, original, 2),
+            (("14:20:00", "14:24:59"), removed, 2),
+            (removed, gap, 1),
+            (gap, empty, 1),
+            (empty, empty, 1),
+            (original, reused, 2),
+            (reused, original, 2),
+        ] {
+            let mut comparison = comparison_query(left, right);
+            let mut left_query = gross_query(left.0, left.1);
+            let mut right_query = gross_query(right.0, right.1);
+            for request in [&mut comparison, &mut left_query, &mut right_query] {
+                request["dividends_csv"] = json!(reports);
+            }
+            let frames = stream_frames(&server, route, &comparison).await;
+            assert_eq!(frames.len(), count);
+            for (offset, frame) in frames.iter().enumerate() {
+                comparison["offset"] = json!(offset);
+                left_query["offset"] = json!(offset);
+                right_query["offset"] = json!(offset);
+                let (left_status, left_page) =
+                    rest_route(&app, single, Some(SCREEN_TOKEN), &left_query).await;
+                let (right_status, right_page) =
+                    rest_route(&app, single, Some(SCREEN_TOKEN), &right_query).await;
+                assert_eq!(
+                    (left_status, right_status),
+                    (StatusCode::OK, StatusCode::OK)
+                );
+                let expected = json!({
+                    "offset": offset,
+                    "next_offset": (offset + 1 < count).then_some(offset + 1),
+                    "before": left_page,
+                    "after": right_page,
+                });
+                let (status, rest) = rest_route(&app, route, Some(SCREEN_TOKEN), &comparison).await;
+                assert_eq!(status, StatusCode::OK, "{rest}");
+                assert_eq!(rest, expected);
+                let request = grpc_request(&comparison, Some(SCREEN_TOKEN));
+                let typed = if route == NET_COMPARE_ROUTE {
+                    grpc.compare_sector_net_total_return_heatmaps(request).await
+                } else {
+                    grpc.compare_sector_total_return_heatmaps(request).await
+                }
                 .unwrap()
                 .into_inner();
-            assert_eq!(serde_json::to_value(typed).unwrap(), expected);
-            assert_eq!(frame, &json!({"type": "page", "page": expected}));
-        }
-        if count > 1 {
-            assert_eq!(
-                stream_frames(&server, COMPARE_ROUTE, &comparison).await,
-                frames[1..]
-            );
+                assert_eq!(serde_json::to_value(typed).unwrap(), expected);
+                assert_eq!(frame, &json!({"type": "page", "page": expected}));
+            }
+            if count > 1 {
+                assert_eq!(
+                    stream_frames(&server, route, &comparison).await,
+                    frames[1..]
+                );
+            }
         }
     }
 
@@ -919,6 +938,42 @@ async fn comparison_pages_keep_both_snapshots_and_resume_after_either_side_ends(
     }
     query["offset"] = json!(0);
     assert_eq!(comparison_page(&app, &query).await, first);
+
+    query["dividends_csv"] = json!(WITHHOLDING);
+    query["offset"] = json!(1);
+    let (status, net) = rest_route(&app, NET_COMPARE_ROUTE, Some(SCREEN_TOKEN), &query).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(net["before"]["contribution_units"], "1200000");
+    assert_eq!(net["after"]["contribution_units"], "1840000");
+    let before = &net["before"]["groups"][0]["listings"][0]["ranking"];
+    assert_eq!(before["missing_withholding_at"], second(ACTIVE));
+    assert!(before["missing_close_at"].is_null());
+    assert_eq!(
+        net["after"]["groups"][0]["listings"][0]["ranking"]["rank"],
+        2
+    );
+    for (token, http, rpc) in [
+        (None, StatusCode::UNAUTHORIZED, Code::Unauthenticated),
+        (
+            Some(FORMULA_TOKEN),
+            StatusCode::FORBIDDEN,
+            Code::PermissionDenied,
+        ),
+    ] {
+        assert_eq!(
+            rest_route(&app, NET_COMPARE_ROUTE, token, &query).await.0,
+            http
+        );
+        assert!(matches!(
+            timeout(IO_DEADLINE, connect_async(socket_request(&server, NET_COMPARE_ROUTE, token))).await.unwrap(),
+            Err(Error::Http(response)) if response.status() == http
+        ));
+        let error = grpc
+            .compare_sector_net_total_return_heatmaps(grpc_request(&query, token))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), rpc);
+    }
 }
 
 #[tokio::test]

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.389.0 · Compare net sector cutoffs
+
+- Native and WebAssembly comparison bodies match byte for byte across 15 cutoff pairs. REST, resumed WebSocket, typed gRPC and read-only MCP verify preserved ranks and sector totals, reversed cutoffs and pagination through an empty side.
+- The offline terminal verifies separate close and withholding gaps, stable listing IDs across ticker reuse, a +0.64 percentage-point contribution change after revised withholding and exact CSV rewind. Export requires redistribution permission for all selected reports.
+
 ## 0.388.0 · Net sector research transports
 
 - Scoped REST, resumed WebSocket and typed gRPC agree on the net rank, separate close and withholding gaps, and full aggregates when a sector spans pages. The fixture verifies exact zero contribution, membership changes, screen authorization and cutoff rewind.

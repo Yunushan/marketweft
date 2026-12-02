@@ -21,7 +21,6 @@ use crate::recorded_trade_wire::{parse_recorded_trade_sources, write_trade_marko
 use crate::replay::MAX_CALENDAR_CSV_BYTES;
 use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES};
 use crate::sector::MAX_SECTOR_CSV_BYTES;
-use crate::sector_total_return::write_gross_heatmap_comparison;
 use crate::sector_wire::{append_heatmap, heatmap_sources};
 use crate::session_total_return::ReturnCashBasis;
 use crate::tick_bars::write_price_profile;
@@ -1594,6 +1593,7 @@ const NET_RANK_PROTOCOL: &str = "marketweft-universe-net-total-return";
 const GROSS_SECTORS_PROTOCOL: &str = "marketweft-sector-total-return";
 const NET_SECTORS_PROTOCOL: &str = "marketweft-sector-net-total-return";
 const GROSS_SECTOR_COMPARISON_PROTOCOL: &str = "marketweft-sector-total-return-comparison";
+const NET_SECTOR_COMPARISON_PROTOCOL: &str = "marketweft-sector-net-total-return-comparison";
 
 /// Rank effective members by linked gross returns using observed closes and corporate reports.
 pub fn screen_universe_total_return_request(bytes: &[u8]) -> Result<String, String> {
@@ -1656,11 +1656,28 @@ fn sector_return_request(
 
 /// Compare two independently observed gross sector heatmaps using the same reports.
 pub fn compare_sector_total_return_request(bytes: &[u8]) -> Result<String, String> {
-    let request = linked_screen_request(
+    sector_return_comparison_request(
         bytes,
         GROSS_SECTOR_COMPARISON_PROTOCOL,
-        Some(MAX_SECTOR_CSV_BYTES),
-    )?;
+        ReturnCashBasis::Gross,
+    )
+}
+
+/// Compare two net sector snapshots using only withholding visible at each cutoff.
+pub fn compare_sector_net_total_return_request(bytes: &[u8]) -> Result<String, String> {
+    sector_return_comparison_request(
+        bytes,
+        NET_SECTOR_COMPARISON_PROTOCOL,
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn sector_return_comparison_request(
+    bytes: &[u8],
+    protocol: &str,
+    basis: ReturnCashBasis,
+) -> Result<String, String> {
+    let request = linked_screen_request(bytes, protocol, Some(MAX_SECTOR_CSV_BYTES))?;
     let after = request.after.ok_or("Supply both comparison cutoffs.")?;
     let (membership, prices, query) = total_return_screen_sources(
         request.payload,
@@ -1670,15 +1687,15 @@ pub fn compare_sector_total_return_request(bytes: &[u8]) -> Result<String, Strin
     )?;
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
-    let comparison = book.compare_sector_total_return_heatmaps(request.sectors, query, after)?;
+    let body = book.compare_sector_returns_wire(request.sectors, query, after, basis)?;
     let [baseline, before_effective, before_known] = request.times;
     let ScreenCutoff {
         effective_at,
         known_at,
     } = after;
     Ok(format!(
-        "{GROSS_SECTOR_COMPARISON_PROTOCOL}\t{PROTOCOL_VERSION}\t{}\nC\t{baseline}\t{before_effective}\t{before_known}\t{effective_at}\t{known_at}\t{}\n{}",
-        universe.name(), request.currency, write_gross_heatmap_comparison(comparison)
+        "{protocol}\t{PROTOCOL_VERSION}\t{}\nC\t{baseline}\t{before_effective}\t{before_known}\t{effective_at}\t{known_at}\t{}\n{body}",
+        universe.name(), request.currency
     ))
 }
 
@@ -1707,7 +1724,10 @@ fn linked_screen_request<'a>(
     protocol: &str,
     sector_limit: Option<usize>,
 ) -> Result<LinkedScreenRequest<'a>, String> {
-    let comparison = protocol == GROSS_SECTOR_COMPARISON_PROTOCOL;
+    let comparison = matches!(
+        protocol,
+        GROSS_SECTOR_COMPARISON_PROTOCOL | NET_SECTOR_COMPARISON_PROTOCOL
+    );
     let max_bytes = if comparison {
         MAX_GROSS_SECTOR_COMPARISON_REQUEST_BYTES
     } else if sector_limit.is_some() {

@@ -231,6 +231,98 @@ fn net_heatmap_keeps_unknown_withholding_in_known_weight_and_replays_revisions()
 }
 
 #[test]
+fn net_comparison_preserves_independent_vintages_and_matches_the_single_snapshot_wire() {
+    use marketweft_core::{
+        research::{compare_sector_net_total_return_request, sector_net_total_return_request},
+        ScreenCutoff,
+    };
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(&universe, PRICES).unwrap();
+    let net = |(effective, known)| UniverseTotalReturnQuery {
+        dividends_csv: Some(WITHHOLDING),
+        ..query(effective, known)
+    };
+    let run = |before, after: (&str, &str)| {
+        prices
+            .compare_sector_net_total_return_heatmaps(
+                SECTORS,
+                net(before),
+                ScreenCutoff {
+                    effective_at: at(after.0),
+                    known_at: at(after.1),
+                },
+            )
+            .unwrap()
+    };
+    let early = ("14:10:00", "14:12:00");
+    let revised = ("14:10:00", "14:18:00");
+    let original = run(early, revised);
+    assert_eq!(original.before.contribution, Some(1_200_000));
+    assert_eq!(original.after.contribution, Some(1_840_000));
+    let before = &original.before.groups[1].listings[0].ranking;
+    assert_eq!(before.missing_withholding_at, Some(at("14:10:00")));
+    assert!(before.missing_close_at.is_none() && before.rank.is_none());
+    let after = &original.after.groups[0].listings[1].ranking;
+    assert_eq!(after.rank, Some(2));
+    assert_eq!(
+        after.window.as_ref().unwrap().dividend_report_at,
+        Some(at("14:18:00"))
+    );
+    let reversed = run(revised, early);
+    assert_eq!(
+        (reversed.before, reversed.after),
+        (original.after, original.before)
+    );
+    let gap = run(("14:30:00", "14:34:59"), ("14:30:00", "14:35:00"));
+    assert_eq!(
+        gap.before.groups[0].listings[0].ranking.missing_close_at,
+        Some(at("14:25:00"))
+    );
+    assert!(gap.after.groups.is_empty());
+    let reused = run(early, ("14:45:00", "14:45:00"));
+    assert_eq!(
+        reused.after.groups[0].listings[0]
+            .ranking
+            .listing
+            .listing_id,
+        "BETA-002"
+    );
+
+    let parts = [SECTORS, MEMBERSHIP, PRICES, CALENDAR, SPLITS, WITHHOLDING];
+    let sizes = parts.map(|part| part.len().to_string()).join("\t");
+    let payload = parts.concat();
+    let wire = |protocol: &str, cutoffs: &[&str]| {
+        let cutoffs = ["14:00:00"]
+            .into_iter()
+            .chain(cutoffs.iter().copied())
+            .map(|time| format!("2025-06-02T{time}Z"))
+            .collect::<Vec<_>>()
+            .join("\t");
+        format!("{protocol}\t1\t{sizes}\t{cutoffs}\tUSD\n{payload}")
+    };
+    let pair = "marketweft-sector-net-total-return-comparison";
+    let request = wire(pair, &[early.0, early.1, revised.0, revised.1]);
+    let output = compare_sector_net_total_return_request(request.as_bytes()).unwrap();
+    assert!(output.starts_with(&format!("{pair}\t1\tDEMO-BASKET\nC\t")));
+    let (before, after) = output
+        .splitn(3, '\n')
+        .nth(2)
+        .unwrap()
+        .split_once("\n\n")
+        .unwrap();
+    for (times, side) in [(early, format!("{before}\n")), (revised, after.to_owned())] {
+        let request = wire("marketweft-sector-net-total-return", &[times.0, times.1]);
+        let expected = sector_net_total_return_request(request.as_bytes()).unwrap();
+        assert_eq!(side, expected.splitn(3, '\n').nth(2).unwrap());
+    }
+    let short = wire(pair, &[early.0, early.1]);
+    assert!(compare_sector_net_total_return_request(short.as_bytes()).is_err());
+    assert!(
+        marketweft_core::research::compare_sector_total_return_request(request.as_bytes()).is_err()
+    );
+}
+
+#[test]
 fn weighs_the_full_index_before_rounding_and_distinguishes_zero_from_missing() {
     let universe = parse_universe(MEMBERSHIP).unwrap();
     let raw = concat!(

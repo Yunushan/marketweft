@@ -14,6 +14,7 @@ service Research {
   rpc GetSectorTotalReturnHeatmap(SectorTotalReturnHeatmapQuery) returns (SectorTotalReturnHeatmapPage);
   rpc GetSectorNetTotalReturnHeatmap(SectorTotalReturnHeatmapQuery) returns (SectorTotalReturnHeatmapPage);
   rpc CompareSectorTotalReturnHeatmaps(SectorTotalReturnComparisonQuery) returns (SectorTotalReturnComparisonPage);
+  rpc CompareSectorNetTotalReturnHeatmaps(SectorTotalReturnComparisonQuery) returns (SectorTotalReturnComparisonPage);
   rpc GetMarketBreadthSeries(MarketBreadthSeriesQuery) returns (MarketBreadthSeriesPage);
   rpc ScreenUniverseTotalReturn(UniverseTotalReturnScreenQuery) returns (UniverseTotalReturnPage);
   rpc ScreenUniverseNetTotalReturn(UniverseTotalReturnScreenQuery) returns (UniverseTotalReturnPage);

@@ -5,7 +5,7 @@ import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import { SectorTotalReturnHeatmap } from './SectorTotalReturnHeatmap'
-import type { GrossSectorProvenance } from './SectorTotalReturnComparison'
+import type { SectorReturnProvenance } from './SectorTotalReturnComparison'
 import { universeReturnStatuses } from './universe-return-evidence'
 import demoCalendar from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-calendar.csv?raw'
 import demoPrices from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-prices.csv?raw'
@@ -98,7 +98,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
     baselineAt: settings.baselineAt, effectiveAt: effective, knownAt: known,
     splitsCsv: settings.splits?.csv, dividendsCsv: settings.dividends?.csv,
   }), [effective, known, settings])
-  const provenance = useMemo<GrossSectorProvenance | undefined>(() => settings && ({
+  const provenance = useMemo<SectorReturnProvenance | undefined>(() => settings && ({
     membership: membershipSource, prices: settings.prices.source, calendar: settings.calendar.source,
     splits: settings.splits?.source ?? '', dividends: settings.dividends?.source ?? '', redistribute: settings.redistribute,
   }), [membershipSource, settings])

@@ -38,7 +38,7 @@ __all__ = [
     "ObservedSessionTotalReturnLeg", "ObservedSessionTotalReturnPoint", "ObservedSessionTotalReturnSnapshot",
     "ObservedSessionTotalReturnComparisonPoint", "ObservedSessionTotalReturnComparisonSnapshot", "SessionCloseObservation",
     "GrossHeatmapListing", "GrossSectorGroup", "GrossSectorHeatmap", "GrossSectorHeatmapComparison",
-    "NetHeatmapListing", "NetSectorGroup", "NetSectorHeatmap",
+    "NetHeatmapListing", "NetSectorGroup", "NetSectorHeatmap", "NetSectorHeatmapComparison",
     "UniverseTotalReturnScreen", "UniverseTotalReturnRow", "UniverseNetTotalReturnRow", "UniverseNetTotalReturnScreen", "UniverseTotalReturnWindow",
     "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
@@ -64,6 +64,7 @@ _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL = "marketweft-universe-net-total-return"
 _GROSS_SECTORS_PROTOCOL = "marketweft-sector-total-return"
 _NET_SECTORS_PROTOCOL = "marketweft-sector-net-total-return"
 _GROSS_SECTOR_COMPARISON_PROTOCOL = "marketweft-sector-total-return-comparison"
+_NET_SECTOR_COMPARISON_PROTOCOL = "marketweft-sector-net-total-return-comparison"
 _GROSS_INDEX_BASE = 100 * 10**12
 _UNIVERSE_TOTAL_RETURN_STATUSES = ("complete", "missing-baseline", "missing-target",
                                    "missing-interior", "currency-mismatch")
@@ -397,6 +398,12 @@ class NetSectorHeatmap(GrossSectorHeatmap):
 class GrossSectorHeatmapComparison:
     before: GrossSectorHeatmap
     after: GrossSectorHeatmap
+
+
+@dataclass(frozen=True)
+class NetSectorHeatmapComparison(GrossSectorHeatmapComparison):
+    before: NetSectorHeatmap
+    after: NetSectorHeatmap
 
 
 @dataclass(frozen=True)
@@ -2557,19 +2564,23 @@ def _net_sector_heatmap_result(
     return cast(NetSectorHeatmap, _sector_return_snapshot(universe, lines, times, currency, reported_net=True))
 
 
-def _gross_sector_comparison_result(
-    output: bytes, times: tuple[int, ...], currency: str,
+def _sector_comparison_result(
+    output: bytes, times: tuple[int, ...], currency: str, *, reported_net: bool = False,
 ) -> GrossSectorHeatmapComparison:
-    universe, lines = _universe_return_response(output, _GROSS_SECTOR_COMPARISON_PROTOCOL, times, currency, "C")
+    protocol = _NET_SECTOR_COMPARISON_PROTOCOL if reported_net else _GROSS_SECTOR_COMPARISON_PROTOCOL
+    universe, lines = _universe_return_response(output, protocol, times, currency, "C")
     boundaries = [index for index, line in enumerate(lines) if not line]
     if len(boundaries) != 1:
-        raise ResearchError("Invalid gross sector comparison snapshot boundary.")
+        raise ResearchError("Invalid sector comparison snapshot boundary.")
     split, = boundaries
     baseline, before_at, before_known, after_at, after_known = times
-    return GrossSectorHeatmapComparison(
-        _sector_return_snapshot(universe, lines[:split], (baseline, before_at, before_known), currency),
-        _sector_return_snapshot(universe, lines[split + 1:], (baseline, after_at, after_known), currency),
-    )
+    before = _sector_return_snapshot(universe, lines[:split], (baseline, before_at, before_known),
+                                     currency, reported_net=reported_net)
+    after = _sector_return_snapshot(universe, lines[split + 1:], (baseline, after_at, after_known),
+                                    currency, reported_net=reported_net)
+    if reported_net:
+        return NetSectorHeatmapComparison(cast(NetSectorHeatmap, before), cast(NetSectorHeatmap, after))
+    return GrossSectorHeatmapComparison(before, after)
 
 
 def _sector_return_snapshot(
@@ -3332,9 +3343,26 @@ class ResearchEngine:
             currency, (sectors_csv, membership_csv, prices_csv, calendar_csv,
                        "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
         )
-        return _gross_sector_comparison_result(
+        return _sector_comparison_result(
             self._invoke(request, "sector-total-return-compare"), times, currency,
         )
+
+    def compare_sector_net_total_return_heatmaps(
+        self, membership_csv: str, prices_csv: str, sectors_csv: str, calendar_csv: str, *,
+        currency: str, baseline_at: str, before_effective_at: str, before_known_at: str,
+        after_effective_at: str, after_known_at: str,
+        splits_csv: str | None = None, dividends_csv: str | None = None,
+    ) -> NetSectorHeatmapComparison:
+        """Compare net sector attribution using reported withholding at independent cutoffs."""
+        request, times = _universe_return_wire(
+            _NET_SECTOR_COMPARISON_PROTOCOL,
+            (baseline_at, before_effective_at, before_known_at, after_effective_at, after_known_at),
+            currency, (sectors_csv, membership_csv, prices_csv, calendar_csv,
+                       "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
+        )
+        return cast(NetSectorHeatmapComparison, _sector_comparison_result(
+            self._invoke(request, "sector-net-total-return-compare"), times, currency, reported_net=True,
+        ))
 
     def market_breadth_series(
         self,

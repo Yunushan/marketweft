@@ -230,6 +230,10 @@ basis. With the same sectors, query effective 14:10 and known 14:12 to see
 60% covered weight and BETA-001 missing withholding. Known 14:13 gives
 6.24% observed contribution. At known 14:18 Technology returns 1.84%.
 Download the net sector heatmap CSV and rewind to reproduce its bytes.
+Expand Compare net sector heatmaps at two cutoffs. With both effective
+times at 14:10, compare known 14:12 and 14:18. Contribution increases by
+0.64 percentage points. Export both snapshots, reverse the cutoffs and
+rewind to reproduce the original net comparison CSV.
 Expand Relative returns to compare two listing IDs. Select ALFA-001 and
 BETA-001 at an effective and known time of 14:20 UTC. Use 14:10 UTC as
 the comparison baseline and advance knowledge to 14:25 UTC to see the

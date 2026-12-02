@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.38.0"
+SERVER_VERSION = "0.39.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -35,6 +35,7 @@ SECTOR_HEATMAP_TOOL_NAME = "sector_heatmap_as_of"
 GROSS_SECTOR_HEATMAP_TOOL_NAME = "sector_total_return_heatmap_as_of"
 NET_SECTOR_HEATMAP_TOOL_NAME = "sector_net_total_return_heatmap_as_of"
 GROSS_SECTOR_COMPARISON_TOOL_NAME = "compare_sector_total_return_heatmaps_as_of"
+NET_SECTOR_COMPARISON_TOOL_NAME = "compare_sector_net_total_return_heatmaps_as_of"
 BREADTH_SERIES_TOOL_NAME = "market_breadth_series_as_of"
 RANK_COMPARISON_TOOL_NAME = "compare_universe_ranks_as_of"
 FINANCIAL_TOOL_NAME = "financial_snapshot_as_of"
@@ -475,23 +476,34 @@ NET_SECTOR_HEATMAP_TOOL = {
     "outputSchema": _NET_SECTOR_PAGE,
 }
 
-_GROSS_SECTOR_COMPARISON_PROPERTIES = {
+_SECTOR_COMPARISON_PROPERTIES = {
     **{key: value for key, value in _SECTOR_RETURN_PROPERTIES.items() if key not in ("effective_at", "known_at")},
     **{f"{side}_{key}": _UTC_SCHEMA for side in ("before", "after") for key in ("effective_at", "known_at")},
 }
-_GROSS_SECTOR_COMPARISON_REQUIRED = [
-    key for key in _GROSS_SECTOR_COMPARISON_PROPERTIES if key not in _SECTOR_RETURN_OPTIONAL
+_SECTOR_COMPARISON_REQUIRED = [
+    key for key in _SECTOR_COMPARISON_PROPERTIES if key not in _SECTOR_RETURN_OPTIONAL
 ]
+
+def _sector_comparison_schema(page: dict) -> dict:
+    return _object_schema({
+        **{key: _SCREEN_PAGE_PROPERTIES[key] for key in ("offset", "next_offset")},
+        "before": page,
+        "after": page,
+    })
+
+
 GROSS_SECTOR_COMPARISON_TOOL = {
     "name": GROSS_SECTOR_COMPARISON_TOOL_NAME,
     "description": "Compare gross sector snapshots at two independent cutoff pairs. Each side keeps its full aggregates. Use the shared next_offset to continue while either side has listings.",
     "annotations": TOOL["annotations"],
-    "inputSchema": _object_schema(_GROSS_SECTOR_COMPARISON_PROPERTIES, optional=_SECTOR_RETURN_OPTIONAL),
-    "outputSchema": _object_schema({
-        **{key: _SCREEN_PAGE_PROPERTIES[key] for key in ("offset", "next_offset")},
-        "before": _GROSS_SECTOR_PAGE,
-        "after": _GROSS_SECTOR_PAGE,
-    }),
+    "inputSchema": _object_schema(_SECTOR_COMPARISON_PROPERTIES, optional=_SECTOR_RETURN_OPTIONAL),
+    "outputSchema": _sector_comparison_schema(_GROSS_SECTOR_PAGE),
+}
+NET_SECTOR_COMPARISON_TOOL = {
+    **GROSS_SECTOR_COMPARISON_TOOL,
+    "name": NET_SECTOR_COMPARISON_TOOL_NAME,
+    "description": "Compare net sector snapshots at two independent cutoff pairs using reported dividend withholding. Both sides retain full aggregates and evidence with a shared continuation offset.",
+    "outputSchema": _sector_comparison_schema(_NET_SECTOR_PAGE),
 }
 
 
@@ -1614,7 +1626,7 @@ class ResearchServer:
             if params.get("cursor") is not None:
                 raise RequestError(-32602, "The tool list fits on a single page.")
             return {"tools": [TOOL, SCREEN_TOOL, UNIVERSE_TOTAL_RETURN_TOOL, UNIVERSE_NET_TOTAL_RETURN_TOOL,
-                              GROSS_SECTOR_HEATMAP_TOOL, NET_SECTOR_HEATMAP_TOOL, GROSS_SECTOR_COMPARISON_TOOL,
+                              GROSS_SECTOR_HEATMAP_TOOL, NET_SECTOR_HEATMAP_TOOL, GROSS_SECTOR_COMPARISON_TOOL, NET_SECTOR_COMPARISON_TOOL,
                               RANK_COMPARISON_TOOL, FINANCIAL_TOOL, OPTION_SNAPSHOT_TOOL,
                               AMERICAN_OPTION_TOOL, MONTHLY_RETURNS_TOOL, MACRO_CALENDAR_TOOL, PORTFOLIO_SCENARIOS_TOOL,
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
@@ -1635,8 +1647,8 @@ class ResearchServer:
                 return self._universe_total_return(arguments, reported_net=name == UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME)
             if name in (GROSS_SECTOR_HEATMAP_TOOL_NAME, NET_SECTOR_HEATMAP_TOOL_NAME):
                 return self._sector_return_heatmap(arguments, reported_net=name == NET_SECTOR_HEATMAP_TOOL_NAME)
-            if name == GROSS_SECTOR_COMPARISON_TOOL_NAME:
-                return self._gross_sector_comparison(arguments)
+            if name in (GROSS_SECTOR_COMPARISON_TOOL_NAME, NET_SECTOR_COMPARISON_TOOL_NAME):
+                return self._sector_comparison(arguments, reported_net=name == NET_SECTOR_COMPARISON_TOOL_NAME)
             if name == SECTOR_HEATMAP_TOOL_NAME:
                 return self._sector_heatmap(arguments)
             if name == BREADTH_SERIES_TOOL_NAME:
@@ -2411,12 +2423,14 @@ class ResearchServer:
             return {"content": _text(str(error)), "isError": True}
         return _structured(_sector_return_page(report, inputs, offset, limit))
 
-    def _gross_sector_comparison(self, arguments) -> dict:
-        inputs = _universe_return_inputs(arguments, _GROSS_SECTOR_COMPARISON_PROPERTIES, _GROSS_SECTOR_COMPARISON_REQUIRED)
+    def _sector_comparison(self, arguments, *, reported_net: bool) -> dict:
+        inputs = _universe_return_inputs(arguments, _SECTOR_COMPARISON_PROPERTIES, _SECTOR_COMPARISON_REQUIRED)
         offset = _integer(arguments, "offset", 0, 0, 5000)
         limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        compare = (self._engine.compare_sector_net_total_return_heatmaps if reported_net
+                   else self._engine.compare_sector_total_return_heatmaps)
         try:
-            report = self._engine.compare_sector_total_return_heatmaps(**inputs)
+            report = compare(**inputs)
         except (ResearchError, ValueError) as error:
             return {"content": _text(str(error)), "isError": True}
 

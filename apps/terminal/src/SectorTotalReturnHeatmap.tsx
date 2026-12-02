@@ -7,7 +7,7 @@ import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import { SectorBreadth } from './SectorBreadth'
 import { SectorTotalReturnComparison } from './SectorTotalReturnComparison'
-import type { GrossSectorComparisonSources, GrossSectorProvenance } from './SectorTotalReturnComparison'
+import type { SectorComparisonSources, SectorReturnProvenance } from './SectorTotalReturnComparison'
 import { sectorTone, sectorIntensity } from './SectorHeatmap'
 import { universeReturnStatuses } from './universe-return-evidence'
 import demoSectors from '../../../crates/core/tests/fixtures/synthetic-universe-sectors.csv?raw'
@@ -17,7 +17,7 @@ const weight = (value: number | null) => value === null ? 'Missing' : fixed(BigI
 const close = (price: ScreenPrice | null) => price ? fixed(price.ticks, 6) + ' · ' + utc(price.observedAt) : '—'
 
 function exportNetSectorHeatmap(map: GrossSectorHeatmap | NetSectorHeatmap, query: UniverseTotalReturnQuery,
-  sectorSource: string, provenance: GrossSectorProvenance) {
+  sectorSource: string, provenance: SectorReturnProvenance) {
   const columns = [
     'scope', 'baseline_at', 'effective_at', 'known_at', 'currency', 'sector', 'listing_id', 'instrument',
     'known_weight_units', 'covered_weight_units', 'reported_weight_units', 'contribution_ticks',
@@ -79,7 +79,7 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
   query: UniverseTotalReturnQuery
   demo: boolean
   active: boolean
-  provenance: GrossSectorProvenance
+  provenance: SectorReturnProvenance
 }) {
   const [open, setOpen] = useState(false)
   const [net, setNet] = useState(false)
@@ -99,7 +99,7 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
   }, [active, evaluate, membership, open, prices, query, source])
 
   const { baselineAt, currency, calendarCsv, splitsCsv, dividendsCsv } = query
-  const comparisonSources = useMemo<GrossSectorComparisonSources | undefined>(() => source && ({
+  const comparisonSources = useMemo<SectorComparisonSources | undefined>(() => source && ({
     membership, prices, sectors: source.csv, sectorName: source.name,
     redistributeSectors: source.redistribute, provenance,
     query: { baselineAt, currency, calendarCsv, splitsCsv, dividendsCsv },
@@ -211,8 +211,8 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
           </ul>
         </section>)}
       </>}
-      {active && !net && comparisonSources && <SectorTotalReturnComparison core={core} sources={comparisonSources}
-        current={{ effective: query.effectiveAt, known: query.knownAt }} />}
+      {active && comparisonSources && <SectorTotalReturnComparison key={basis} core={core} sources={comparisonSources}
+        current={{ effective: query.effectiveAt, known: query.knownAt }} basis={basis} />}
     </section>}
   </details>
 }

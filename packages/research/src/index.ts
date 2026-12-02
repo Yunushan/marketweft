@@ -14,7 +14,7 @@ export type {
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   UniverseTotalReturnQuery, UniverseTotalReturnRow, UniverseTotalReturnWindow, UniverseNetTotalReturnRow, GrossHeatmapListing, GrossSectorHeatmap,
-  NetHeatmapListing, NetSectorHeatmap,
+  NetHeatmapListing, NetSectorHeatmap, NetSectorHeatmapComparison, SectorReturnComparisonQuery,
   GrossSectorComparisonQuery, GrossSectorHeatmapComparison, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
   SessionTotalReturn, SessionTotalReturnComparison, SessionTotalReturnLeg, SessionTotalReturnSources,
@@ -78,6 +78,7 @@ export interface MarketResearch {
   sectorTotalReturnHeatmap: MarketCore['sectorTotalReturnHeatmap']
   sectorNetTotalReturnHeatmap: MarketCore['sectorNetTotalReturnHeatmap']
   compareSectorTotalReturnHeatmaps: MarketCore['compareSectorTotalReturnHeatmaps']
+  compareSectorNetTotalReturnHeatmaps: MarketCore['compareSectorNetTotalReturnHeatmaps']
   marketBreadthSeries: MarketCore['marketBreadthSeries']
   sectorHeatmap: MarketCore['sectorHeatmap']
   compareSectorHeatmaps: MarketCore['compareSectorHeatmaps']
@@ -179,6 +180,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     sectorTotalReturnHeatmap: core.sectorTotalReturnHeatmap,
     sectorNetTotalReturnHeatmap: core.sectorNetTotalReturnHeatmap,
     compareSectorTotalReturnHeatmaps: core.compareSectorTotalReturnHeatmaps,
+    compareSectorNetTotalReturnHeatmaps: core.compareSectorNetTotalReturnHeatmaps,
     marketBreadthSeries: core.marketBreadthSeries,
     sectorHeatmap: core.sectorHeatmap,
     compareSectorHeatmaps: core.compareSectorHeatmaps,

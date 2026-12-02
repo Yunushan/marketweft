@@ -4,7 +4,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from marketweft_research import NetSectorHeatmap, ResearchEngine, ResearchError
+from marketweft_research import NetSectorHeatmap, NetSectorHeatmapComparison, ResearchEngine, ResearchError
 from marketweft_research import mcp
 from test_universe_total_return import ENGINE, INPUTS, fixture, mcp_request, seconds, utc
 
@@ -290,6 +290,77 @@ class SectorTotalReturnHeatmapTest(unittest.TestCase):
         self.assertNotIn("missing_withholding_at", tile(13)["ranking"])
         for number in (14, 15, 16):
             self.assertEqual(replies[number]["error"]["code"], -32602)
+
+    def test_net_comparison_keeps_independent_snapshots_and_resumes_both_mcp_sides(self):
+        source = {key: value for key, value in SECTOR_INPUTS.items() if key not in ("effective_at", "known_at")}
+        source["dividends_csv"] = fixture("universe-net-total-return-dividends")
+        original = ("14:10:00", "14:12:00")
+        revised = ("14:10:00", "14:18:00")
+        empty = ("14:30:00", "14:35:00")
+
+        def inputs(left, right):
+            return {**source, "before_effective_at": utc(left[0]), "before_known_at": utc(left[1]),
+                    "after_effective_at": utc(right[0]), "after_known_at": utc(right[1])}
+
+        compare = self.engine.compare_sector_net_total_return_heatmaps
+        snapshot = self.engine.sector_net_total_return_heatmap
+        arguments = inputs(original, revised)
+        report = compare(**arguments)
+        self.assertIsInstance(report, NetSectorHeatmapComparison)
+        self.assertEqual(report.before, snapshot(**source, effective_at=utc(original[0]), known_at=utc(original[1])))
+        self.assertEqual(report.after, snapshot(**source, effective_at=utc(revised[0]), known_at=utc(revised[1])))
+        self.assertEqual(compare(**inputs(revised, original)).after, report.before)
+        self.assertEqual(compare(**inputs(revised, empty)).after.groups, ())
+        with patch.object(self.engine, "_invoke", wraps=self.engine._invoke) as invoke:
+            compare(**arguments)
+        raw = self.engine._invoke(*invoke.call_args.args)
+        for damaged in (raw.replace(b"\n\n", b"\n", 1),
+                        raw.replace(b"\t1840000\t", b"\t1840001\t", 1),
+                        raw.replace(b"missing-withholding", b"currency-mismatch")):
+            self.assertNotEqual(raw, damaged)
+            with patch.object(self.engine, "_invoke", return_value=damaged):
+                with self.assertRaises(ResearchError):
+                    compare(**arguments)
+
+        name = mcp.NET_SECTOR_COMPARISON_TOOL_NAME
+
+        def query(number, left=original, right=revised, **fields):
+            args = {**inputs(left, right), "limit": 1, **fields}
+            return mcp_request("tools/call", number, {"name": name, "arguments": args})
+
+        requests = [
+            mcp_request("initialize", 1, {"protocolVersion": "2025-11-25", "capabilities": {},
+                                          "clientInfo": {"name": "net-sector-comparison", "version": "1"}}),
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            mcp_request("tools/list", 2, {}),
+            query(3), query(4, offset=1), query(5, revised, empty, offset=1),
+            query(6, revised, original), query(7), query(8, limit=0),
+        ]
+        run = subprocess.run([sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(ENGINE)],
+                             input=b"".join(json.dumps(request).encode() + b"\n" for request in requests),
+                             capture_output=True, check=True, timeout=15)
+        self.assertEqual(run.stderr, b"")
+        replies = {row["id"]: row for row in map(json.loads, run.stdout.splitlines())}
+        tool = next(tool for tool in replies[2]["result"]["tools"] if tool["name"] == name)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+        self.assertEqual(set(tool["outputSchema"]["required"]), {"offset", "next_offset", "before", "after"})
+
+        def page(number):
+            response = replies[number]["result"]
+            self.assertEqual(json.loads(response["content"][0]["text"]), response["structuredContent"])
+            return response["structuredContent"]
+
+        first, tail = page(3), page(4)
+        self.assertEqual((first["next_offset"], tail["next_offset"]), (1, None))
+        self.assertEqual((first["before"]["contribution"], first["after"]["contribution"]), ("1200000", "1840000"))
+        self.assertEqual(tail["after"]["groups"][0]["weighted_return"], "1840000")
+        rank = tail["before"]["groups"][0]["listings"][0]["ranking"]
+        self.assertEqual((rank["status"], rank["missing_withholding_at"]), ("missing-withholding", seconds("14:10:00")))
+        self.assertEqual(page(5)["after"]["groups"], [])
+        self.assertEqual((page(6)["before"], page(6)["after"]), (first["after"], first["before"]))
+        self.assertEqual(page(7), first)
+        self.assertEqual(replies[8]["error"]["code"], -32602)
 
     def test_read_only_stdio_pages_retain_full_totals_even_within_one_sector(self):
         def request(method, number, params):

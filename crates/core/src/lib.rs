@@ -314,7 +314,8 @@ pub use screen::{
 pub use sector::{Classification, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup};
 pub use sector_total_return::{
     GrossHeatmapListing, GrossSectorGroup, GrossSectorHeatmap, GrossSectorHeatmapComparison,
-    SectorTotalReturnGroup, SectorTotalReturnHeatmap, SectorTotalReturnListing,
+    SectorTotalReturnGroup, SectorTotalReturnHeatmap, SectorTotalReturnHeatmapComparison,
+    SectorTotalReturnListing,
 };
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};
 pub use session_total_return::{

@@ -24,6 +24,7 @@ The service prints the bound loopback address. The port defaults to 4174. Set `M
 | `POST /v1/universe/sector-total-return` | `MARKETWEFT_SCREEN_TOKEN` | Membership, raw closes, sector and session calendar CSVs with a quote currency, three UTC cutoffs and optional corporate reports |
 | `POST /v1/universe/sector-net-total-return` | `MARKETWEFT_SCREEN_TOKEN` | Sector attribution for net total returns using reported dividend withholding |
 | `POST /v1/universe/sector-total-return-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Gross sector heatmap inputs with a shared baseline and two independent effective and knowledge cutoff pairs |
+| `POST /v1/universe/sector-net-total-return-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Net sector heatmap inputs with two independent cutoff pairs and reported withholding |
 | `POST /v1/universe/breadth-series` | `MARKETWEFT_SCREEN_TOKEN` | Membership and prices CSV, UTC start, end and known cutoffs, and a whole-second interval |
 | `POST /v1/universe/total-return` | `MARKETWEFT_SCREEN_TOKEN` | Membership, raw closes and session calendar CSVs with a quote currency, three UTC cutoffs and optional corporate reports |
 | `POST /v1/universe/net-total-return` | `MARKETWEFT_SCREEN_TOKEN` | Net ranking by reported dividend withholding at the selected knowledge cutoff |
@@ -116,6 +117,12 @@ Send `POST /v1/universe/sector-net-total-return` with the screen credential. Sup
 Pages keep full snapshot totals and the complete totals for each represented sector. Each listing keeps its full-universe net rank and sector classification. The `missing-withholding` status carries the first affected session close in `missing_withholding_at` as UTC epoch seconds. Other rows omit this field in JSON and leave it absent in Protobuf. Each missing price keeps its existing status and `missing_close_at`. Repeat the original source reports and cutoffs with `next_offset` to continue, including after a WebSocket reconnect. [Reported withholding rules and fixture](sector-heatmap.md#net-total-return-sector-heatmap).
 
 In the fixture at effective 14:10 UTC on June 2, 2025, known 14:12 leaves 60% covered weight and 1.2% contribution. At known 14:13 the universe contribution is 6.24%. At known 14:18, both pages with `limit` set to 1 carry Technology's 1.84% weighted net total return. [Read-only MCP](local-mcp-research.md#net-total-return-sector-heatmap).
+
+## Compare net total-return sector heatmaps
+
+Send `POST /v1/universe/sector-net-total-return-comparison` with a screen credential, the authorized sector reports and both UTC cutoff pairs. Connect to `/v1/universe/sector-net-total-return-comparison/stream` and send the same inputs for WebSocket pages. Call `marketweft.research.v1.Research/CompareSectorNetTotalReturnHeatmaps` with `SectorTotalReturnComparisonQuery` for typed gRPC. [Common inputs, pagination and access rules](#compare-gross-total-return-sector-heatmaps) · [Research Protobuf](../apps/research-service/proto/research.proto).
+
+The outer `next_offset` remains available while either snapshot still has listings. Each snapshot keeps its own full-universe and represented sector totals, including when one side runs out of listings. An affected net row carries its first withholding gap in `missing_withholding_at`. The missing-price timestamp remains in `missing_close_at`. Send the same reports and cutoffs to resume. [Fixture and CSV evidence](sector-heatmap.md#compare-two-net-sector-heatmaps) · [Read-only MCP](local-mcp-research.md#compare-net-sector-heatmaps).
 
 ## Compare gross total-return sector heatmaps
 
@@ -334,6 +341,7 @@ Use a Protobuf client over HTTP/2 at the printed service address. The default lo
 | `GetSectorTotalReturnHeatmap` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetSectorNetTotalReturnHeatmap` | `MARKETWEFT_SCREEN_TOKEN` |
 | `CompareSectorTotalReturnHeatmaps` | `MARKETWEFT_SCREEN_TOKEN` |
+| `CompareSectorNetTotalReturnHeatmaps` | `MARKETWEFT_SCREEN_TOKEN` |
 | `ScreenUniverseTotalReturn` | `MARKETWEFT_SCREEN_TOKEN` |
 | `ScreenUniverseNetTotalReturn` | `MARKETWEFT_SCREEN_TOKEN` |
 | `CompareUniverseRanks` | `MARKETWEFT_SCREEN_TOKEN` |

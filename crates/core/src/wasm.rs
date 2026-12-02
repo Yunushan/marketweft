@@ -2332,26 +2332,50 @@ pub extern "C" fn mw_compare_sector_total_return_heatmaps(
     split_bytes: usize,
     sector_bytes: usize,
 ) -> u32 {
+    compare_sector_total_returns(
+        [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+        sector_bytes,
+        ReturnCashBasis::Gross,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_compare_sector_net_total_return_heatmaps(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    sector_bytes: usize,
+) -> u32 {
+    compare_sector_total_returns(
+        [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+        sector_bytes,
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn compare_sector_total_returns(
+    sizes: [usize; 4],
+    sector_bytes: usize,
+    basis: ReturnCashBasis,
+) -> u32 {
     process(|input| {
         let ([baseline, effective, known, after_effective, after_known], data) =
             screen_times(input)?;
-        let (metadata, membership, prices, query) = sector_total_return_sources(
-            data,
-            [membership_bytes, price_bytes, calendar_bytes, split_bytes],
-            sector_bytes,
-            [baseline, effective, known],
-        )?;
+        let (metadata, membership, prices, query) =
+            sector_total_return_sources(data, sizes, sector_bytes, [baseline, effective, known])?;
         let universe = parse_universe(membership)?;
         let prices = PriceBook::parse(&universe, prices)?;
-        let maps = prices.compare_sector_total_return_heatmaps(
+        let body = prices.compare_sector_returns_wire(
             metadata,
             query,
             crate::ScreenCutoff {
                 effective_at: after_effective,
                 known_at: after_known,
             },
+            basis,
         )?;
-        Ok(crate::sector_total_return::write_gross_heatmap_comparison(maps).into_bytes())
+        Ok(body.into_bytes())
     })
 }
 

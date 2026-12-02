@@ -218,3 +218,5 @@ Use `universeNetTotalReturnScreen(membershipCsv, pricesCsv, query)` with the sam
 ## Net total-return sector heatmap
 
 Use `sectorNetTotalReturnHeatmap(membershipCsv, pricesCsv, sectorsCsv, query)` with the same calendar, split, dividend and cutoff inputs as the net rank. The returned `NetSectorHeatmap` contains exact `bigint` attribution, covered and known weights, and a `missingWithholdingAt` value on affected ranking rows. [Net sector methodology and fixture](../../docs/sector-heatmap.md#net-total-return-sector-heatmap).
+
+Use `compareSectorNetTotalReturnHeatmaps(membershipCsv, pricesCsv, sectorsCsv, query, before, after)` with separate `ScreenCutoff` pairs. Both snapshots carry exact `bigint` attribution and independent withholding evidence. [Net sector comparison](../../docs/sector-heatmap.md#compare-two-net-sector-heatmaps).

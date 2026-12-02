@@ -41,10 +41,12 @@ pub type GrossSectorGroup<'a> = SectorTotalReturnGroup<'a>;
 pub type GrossSectorHeatmap<'a> = SectorTotalReturnHeatmap<'a>;
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct GrossSectorHeatmapComparison<'a> {
-    pub before: GrossSectorHeatmap<'a>,
-    pub after: GrossSectorHeatmap<'a>,
+pub struct SectorTotalReturnHeatmapComparison<'a> {
+    pub before: SectorTotalReturnHeatmap<'a>,
+    pub after: SectorTotalReturnHeatmap<'a>,
 }
+
+pub type GrossSectorHeatmapComparison<'a> = SectorTotalReturnHeatmapComparison<'a>;
 
 struct Attribution {
     index_sum: WideUnsigned,
@@ -129,16 +131,50 @@ impl<'a> PriceBook<'a> {
         before: UniverseTotalReturnQuery<'_>,
         after: ScreenCutoff,
     ) -> Result<GrossSectorHeatmapComparison<'a>, String> {
+        self.compare_sector_returns(metadata, before, after, ReturnCashBasis::Gross)
+    }
+
+    /// Compare reported net attribution under two independent cutoff pairs.
+    pub fn compare_sector_net_total_return_heatmaps(
+        &self,
+        metadata: &str,
+        before: UniverseTotalReturnQuery<'_>,
+        after: ScreenCutoff,
+    ) -> Result<SectorTotalReturnHeatmapComparison<'a>, String> {
+        self.compare_sector_returns(metadata, before, after, ReturnCashBasis::ReportedNet)
+    }
+
+    fn compare_sector_returns(
+        &self,
+        metadata: &str,
+        before: UniverseTotalReturnQuery<'_>,
+        after: ScreenCutoff,
+        basis: ReturnCashBasis,
+    ) -> Result<SectorTotalReturnHeatmapComparison<'a>, String> {
         let reports = parse(self.universe, metadata)?;
         let after_query = UniverseTotalReturnQuery {
             effective_at: after.effective_at,
             known_at: after.known_at,
             ..before
         };
-        Ok(GrossSectorHeatmapComparison {
-            before: self.sector_total_return_at(&reports, before, ReturnCashBasis::Gross)?,
-            after: self.sector_total_return_at(&reports, after_query, ReturnCashBasis::Gross)?,
+        Ok(SectorTotalReturnHeatmapComparison {
+            before: self.sector_total_return_at(&reports, before, basis)?,
+            after: self.sector_total_return_at(&reports, after_query, basis)?,
         })
+    }
+
+    pub(crate) fn compare_sector_returns_wire(
+        &self,
+        metadata: &str,
+        before: UniverseTotalReturnQuery<'_>,
+        after: ScreenCutoff,
+        basis: ReturnCashBasis,
+    ) -> Result<String, String> {
+        let maps = self.compare_sector_returns(metadata, before, after, basis)?;
+        let mut output = write_sector_total_return_heatmap(maps.before, basis);
+        output.push('\n');
+        output.push_str(&write_sector_total_return_heatmap(maps.after, basis));
+        Ok(output)
     }
 
     pub(crate) fn sector_total_return_wire(
@@ -232,16 +268,6 @@ impl<'a> PriceBook<'a> {
             contribution: total.percent(known_weight)?,
         })
     }
-}
-
-pub(crate) fn write_gross_heatmap_comparison(maps: GrossSectorHeatmapComparison<'_>) -> String {
-    let mut output = write_sector_total_return_heatmap(maps.before, ReturnCashBasis::Gross);
-    output.push('\n');
-    output.push_str(&write_sector_total_return_heatmap(
-        maps.after,
-        ReturnCashBasis::Gross,
-    ));
-    output
 }
 
 pub(crate) fn write_sector_total_return_heatmap(

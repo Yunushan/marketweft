@@ -225,6 +225,10 @@ Call `sector_net_total_return_heatmap_as_of` with the membership, raw prices, se
 
 Every page preserves the full universe and represented sector totals while returning a slice of the listings. Contributions and net returns use exact decimal strings. An unavailable net rank may carry `missing_withholding_at` for the first affected close or `missing_close_at` for an unavailable price. Reuse the same CSVs and cutoffs and pass `next_offset` as `offset` to continue. [Scoped REST, WebSocket and gRPC](local-rest-research.md#net-total-return-sector-heatmaps).
 
+## Compare net sector heatmaps
+
+Call `compare_sector_net_total_return_heatmaps_as_of` with the shared membership, raw prices, sectors, calendar, currency and optional corporate reports. Supply `baseline_at` and the separate before and after effective and knowledge times. The page returns both net snapshots with independent coverage and a shared `next_offset`. An exhausted side contributes an empty group list and retains its snapshot totals. Withholding and close gaps carry separate timestamps. [Fixture replay](sector-heatmap.md#compare-two-net-sector-heatmaps) · [Scoped service](local-rest-research.md#compare-net-total-return-sector-heatmaps).
+
 ## Compare gross sector heatmaps
 
 Call `compare_sector_total_return_heatmaps_as_of` with the authorized membership, raw close, sector and session calendar CSV texts. The baseline, quote currency and optional split and dividend reports are shared. Supply `before_effective_at`, `before_known_at`, `after_effective_at` and `after_known_at` as exact UTC times. The read-only tool returns each side's original ranked snapshot and cutoff evidence. [Comparison inputs and example](sector-heatmap.md#compare-two-gross-sector-heatmaps).
