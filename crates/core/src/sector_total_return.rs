@@ -1,6 +1,6 @@
 use crate::{
     sector::{classification_at, parse, Classifications},
-    session_total_return::INDEX_BASE,
+    session_total_return::{ReturnCashBasis, INDEX_BASE},
     wide_unsigned::WideUnsigned,
     Classification, MarketBreadth, PriceBook, ScreenCutoff, UniverseTotalReturnQuery,
     UniverseTotalReturnRow,
@@ -8,7 +8,7 @@ use crate::{
 use std::collections::BTreeMap;
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct GrossHeatmapListing<'a> {
+pub struct SectorTotalReturnListing<'a> {
     pub ranking: UniverseTotalReturnRow<'a>,
     pub classification: Option<Classification>,
     /// Millionths of a percentage point.
@@ -16,9 +16,9 @@ pub struct GrossHeatmapListing<'a> {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct GrossSectorGroup<'a> {
+pub struct SectorTotalReturnGroup<'a> {
     pub sector: Option<String>,
-    pub listings: Vec<GrossHeatmapListing<'a>>,
+    pub listings: Vec<SectorTotalReturnListing<'a>>,
     pub known_weight: i64,
     pub covered_weight: i64,
     pub breadth: MarketBreadth,
@@ -28,13 +28,17 @@ pub struct GrossSectorGroup<'a> {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct GrossSectorHeatmap<'a> {
-    pub groups: Vec<GrossSectorGroup<'a>>,
+pub struct SectorTotalReturnHeatmap<'a> {
+    pub groups: Vec<SectorTotalReturnGroup<'a>>,
     pub known_weight: i64,
     pub covered_weight: i64,
     pub breadth: MarketBreadth,
     pub contribution: Option<i128>,
 }
+
+pub type GrossHeatmapListing<'a> = SectorTotalReturnListing<'a>;
+pub type GrossSectorGroup<'a> = SectorTotalReturnGroup<'a>;
+pub type GrossSectorHeatmap<'a> = SectorTotalReturnHeatmap<'a>;
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct GrossSectorHeatmapComparison<'a> {
@@ -93,7 +97,7 @@ fn signed_percent(index_sum: WideUnsigned, covered: i64, denominator: i64) -> Re
     let units = magnitude
         .rounded_div_u64(denominator as u64 * 1_000_000)
         .and_then(|value| i128::try_from(value).ok())
-        .ok_or("Gross sector attribution exceeds supported precision.")?;
+        .ok_or("Sector attribution exceeds supported precision.")?;
     Ok(if negative { -units } else { units })
 }
 
@@ -105,7 +109,17 @@ impl<'a> PriceBook<'a> {
         query: UniverseTotalReturnQuery<'_>,
     ) -> Result<GrossSectorHeatmap<'a>, String> {
         let reports = parse(self.universe, metadata)?;
-        self.sector_total_return_at(&reports, query)
+        self.sector_total_return_at(&reports, query, ReturnCashBasis::Gross)
+    }
+
+    /// Attribute returns after reported withholding using the sector reports known at the cutoff.
+    pub fn sector_net_total_return_heatmap(
+        &self,
+        metadata: &str,
+        query: UniverseTotalReturnQuery<'_>,
+    ) -> Result<SectorTotalReturnHeatmap<'a>, String> {
+        let reports = parse(self.universe, metadata)?;
+        self.sector_total_return_at(&reports, query, ReturnCashBasis::ReportedNet)
     }
 
     /// Compare gross attribution under two independent cutoff pairs on the same baseline and reports.
@@ -122,18 +136,30 @@ impl<'a> PriceBook<'a> {
             ..before
         };
         Ok(GrossSectorHeatmapComparison {
-            before: self.sector_total_return_at(&reports, before)?,
-            after: self.sector_total_return_at(&reports, after_query)?,
+            before: self.sector_total_return_at(&reports, before, ReturnCashBasis::Gross)?,
+            after: self.sector_total_return_at(&reports, after_query, ReturnCashBasis::Gross)?,
         })
+    }
+
+    pub(crate) fn sector_total_return_wire(
+        &self,
+        metadata: &str,
+        query: UniverseTotalReturnQuery<'_>,
+        basis: ReturnCashBasis,
+    ) -> Result<String, String> {
+        let reports = parse(self.universe, metadata)?;
+        let map = self.sector_total_return_at(&reports, query, basis)?;
+        Ok(write_sector_total_return_heatmap(map, basis))
     }
 
     fn sector_total_return_at(
         &self,
         reports: &Classifications,
         query: UniverseTotalReturnQuery<'_>,
-    ) -> Result<GrossSectorHeatmap<'a>, String> {
+        basis: ReturnCashBasis,
+    ) -> Result<SectorTotalReturnHeatmap<'a>, String> {
         let (effective, known) = (query.effective_at, query.known_at);
-        let rankings = self.total_return_screen(query)?;
+        let rankings = self.rank_total_returns(query, basis)?;
         let classified: Vec<_> = rankings
             .into_iter()
             .map(|row| {
@@ -148,7 +174,7 @@ impl<'a> PriceBook<'a> {
             .sum();
         let mut total = Attribution::default();
         let mut by_sector =
-            BTreeMap::<Option<&str>, (Attribution, Vec<GrossHeatmapListing<'a>>)>::new();
+            BTreeMap::<Option<&str>, (Attribution, Vec<SectorTotalReturnListing<'a>>)>::new();
         for (ranking, classification) in classified {
             let sector = classification.and_then(|report| report.sector.as_deref());
             let weight = classification.and_then(|report| report.weight);
@@ -170,7 +196,7 @@ impl<'a> PriceBook<'a> {
             } else {
                 None
             };
-            listings.push(GrossHeatmapListing {
+            listings.push(SectorTotalReturnListing {
                 ranking,
                 classification: classification.cloned(),
                 contribution,
@@ -180,7 +206,7 @@ impl<'a> PriceBook<'a> {
         let mut groups: Vec<_> = by_sector
             .into_iter()
             .map(|(sector, (group, listings))| {
-                Ok::<_, String>(GrossSectorGroup {
+                Ok::<_, String>(SectorTotalReturnGroup {
                     sector: sector.map(str::to_owned),
                     weighted_return: group.percent(group.covered_weight)?,
                     contribution: group.percent(known_weight)?,
@@ -198,7 +224,7 @@ impl<'a> PriceBook<'a> {
                 .then_with(|| left.sector.is_none().cmp(&right.sector.is_none()))
                 .then_with(|| left.sector.cmp(&right.sector))
         });
-        Ok(GrossSectorHeatmap {
+        Ok(SectorTotalReturnHeatmap {
             groups,
             known_weight,
             covered_weight: total.covered_weight,
@@ -209,13 +235,19 @@ impl<'a> PriceBook<'a> {
 }
 
 pub(crate) fn write_gross_heatmap_comparison(maps: GrossSectorHeatmapComparison<'_>) -> String {
-    let mut output = write_gross_heatmap(maps.before);
+    let mut output = write_sector_total_return_heatmap(maps.before, ReturnCashBasis::Gross);
     output.push('\n');
-    output.push_str(&write_gross_heatmap(maps.after));
+    output.push_str(&write_sector_total_return_heatmap(
+        maps.after,
+        ReturnCashBasis::Gross,
+    ));
     output
 }
 
-pub(crate) fn write_gross_heatmap(map: GrossSectorHeatmap<'_>) -> String {
+pub(crate) fn write_sector_total_return_heatmap(
+    map: SectorTotalReturnHeatmap<'_>,
+    basis: ReturnCashBasis,
+) -> String {
     use crate::{screen::append_breadth_fields, universe_total_return::append_rank_row};
     use std::fmt::Write;
 
@@ -258,7 +290,7 @@ pub(crate) fn write_gross_heatmap(map: GrossSectorHeatmap<'_>) -> String {
                 optional(listing.contribution),
             )
             .unwrap();
-            append_rank_row(&mut output, &listing.ranking);
+            append_rank_row(&mut output, &listing.ranking, basis);
         }
     }
     output

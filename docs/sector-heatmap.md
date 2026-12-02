@@ -147,3 +147,26 @@ For the native command, run `marketweft-research sector-total-return-compare`. S
 ### Scoped comparison and read-only MCP
 
 Use the same five UTC cutoffs in the scoped service or read-only MCP. The paired result pages each snapshot in its original sector and listing order. Full aggregates stay available when one side uses fewer pages. Collect both sides and match rows by `listing_id` to reproduce the comparison. [REST, WebSocket and gRPC](local-rest-research.md#compare-gross-total-return-sector-heatmaps) · [Read-only MCP](local-mcp-research.md#compare-gross-sector-heatmaps).
+
+## Net total-return sector heatmap
+
+In **Gross total-return ranking**, load the net ranking demo or apply authorized raw closes, sessions, splits and dividend reports with withholding. Open the sector heatmap, select **Net total return** under **Sector return basis**, and load the demo sectors or an authorized sector and weight CSV. Both bases use the same selected sector report, replay cutoffs and quote currency. [Net ranking inputs](universe-screen.md#net-total-return-ranking).
+
+The map groups the net ranking by the classifications visible at the effective and knowledge cutoffs. Known weight includes the reported weights of all effective members. Covered weight requires a complete linked net return and a reported weight. A listing with an unavailable return remains in its sector with the first missing close or withholding time and any observed endpoint closes. A weighted sector return divides the covered return numerator by the sector's covered weight. Sector and listing contributions use the whole universe's known weight. All calculations use the full linked index before rounding to a millionth of a percentage point. Zero weight contributes zero when the universe has weight and the listing has a return. A weighted return with zero covered weight appears as unavailable.
+
+| Knowledge time on June 2, 2025 (UTC) | Result with baseline 14:00 and effective 14:10 |
+| --- | --- |
+| 14:11:59 | BETA-001 is missing its target close. Known weight is 100%, covered weight is 60%, and the observed contribution is 1.2%. |
+| 14:12:00 | The close arrives. BETA-001 is missing withholding at the 14:10 close and the same weight gap remains. |
+| 14:13:00 | BETA-001 ranks first with 12.6% in Financials. Its contribution is 5.04%, and the universe contribution is 6.24%. |
+| 14:16:00 | The classification revision groups both listings in Technology. Both rank first at 2%. |
+| 14:18:00 | BETA-001 ranks second at 1.6%, and Technology's weighted net return is 1.84%. |
+| 14:21:00 | The latest BETA-001 report leaves withholding blank. Technology still has 100% known weight and 60% covered weight. |
+
+The **Download net sector heatmap CSV** action requires redistribution permission for the ranking and sector inputs. The CSV contains universe, sector and listing records with weight and exact integer return ticks, evidence times, status and source labels. Rewind to 14:12:00 to reproduce the original bytes.
+
+### Native CLI and SDKs
+
+Use `PriceBook::sector_net_total_return_heatmap` in Rust, `sectorNetTotalReturnHeatmap` in TypeScript, and `ResearchEngine.sector_net_total_return_heatmap` in Python. They return the same grouped net ranks, contributions, classification times and missing-withholding evidence. [TypeScript SDK](../packages/research/README.md#net-total-return-sector-heatmap) · [Python SDK](../packages/python-research/README.md#net-total-return-sector-heatmap).
+
+Send the CLI `sector-net-total-return` command the `marketweft-sector-net-total-return` version 1 frame. Use the gross sector input order and its six byte lengths. The response echoes the net protocol, universe, cutoffs and quote currency, then emits the existing heatmap summary and sector records. Each listing record has one extra trailing field for `missing_withholding_at`, an integer UTC epoch second when present. The remaining records use the same exact decimal units as the gross heatmap. [Gross sector wire fields](#native-and-python-gross-sector-heatmaps).

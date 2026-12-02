@@ -3,6 +3,7 @@
 use crate::depth::depth_status_text;
 use crate::formula::{decode_formula_library, MAX_FORMULA_LIBRARY_BYTES};
 use crate::option_wire::{option_cash_status, option_dividend_rows, option_snapshot_rows};
+use crate::session_total_return::ReturnCashBasis;
 use crate::{
     aggregate_session_timeframe, aggregate_timeframe, measure_drawing, AlertBook, AlertDirection,
     Comparator, DrawingEndpoint, TimeframeBar,
@@ -1411,7 +1412,7 @@ pub extern "C" fn mw_universe_total_return_screen(
 ) -> u32 {
     universe_total_return_screen(
         [membership_bytes, price_bytes, calendar_bytes, split_bytes],
-        crate::session_total_return::ReturnCashBasis::Gross,
+        ReturnCashBasis::Gross,
     )
 }
 
@@ -1424,14 +1425,11 @@ pub extern "C" fn mw_universe_net_total_return_screen(
 ) -> u32 {
     universe_total_return_screen(
         [membership_bytes, price_bytes, calendar_bytes, split_bytes],
-        crate::session_total_return::ReturnCashBasis::ReportedNet,
+        ReturnCashBasis::ReportedNet,
     )
 }
 
-fn universe_total_return_screen(
-    sizes: [usize; 4],
-    basis: crate::session_total_return::ReturnCashBasis,
-) -> u32 {
+fn universe_total_return_screen(sizes: [usize; 4], basis: ReturnCashBasis) -> u32 {
     process(|input| {
         let (times, csvs) = screen_inputs(input)?;
         let (currency, csvs) = csvs
@@ -2287,18 +2285,42 @@ pub extern "C" fn mw_sector_total_return_heatmap(
     split_bytes: usize,
     sector_bytes: usize,
 ) -> u32 {
+    sector_total_return_heatmap(
+        [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+        sector_bytes,
+        ReturnCashBasis::Gross,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_sector_net_total_return_heatmap(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    sector_bytes: usize,
+) -> u32 {
+    sector_total_return_heatmap(
+        [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+        sector_bytes,
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn sector_total_return_heatmap(
+    sizes: [usize; 4],
+    sector_bytes: usize,
+    basis: ReturnCashBasis,
+) -> u32 {
     process(|input| {
         let (times, data) = screen_inputs(input)?;
-        let (metadata, membership, prices, query) = gross_sector_sources(
-            data,
-            [membership_bytes, price_bytes, calendar_bytes, split_bytes],
-            sector_bytes,
-            times,
-        )?;
+        let (metadata, membership, prices, query) =
+            sector_total_return_sources(data, sizes, sector_bytes, times)?;
         let universe = parse_universe(membership)?;
         let prices = PriceBook::parse(&universe, prices)?;
-        let map = prices.sector_total_return_heatmap(metadata, query)?;
-        Ok(crate::sector_total_return::write_gross_heatmap(map).into_bytes())
+        Ok(prices
+            .sector_total_return_wire(metadata, query, basis)?
+            .into_bytes())
     })
 }
 
@@ -2313,7 +2335,7 @@ pub extern "C" fn mw_compare_sector_total_return_heatmaps(
     process(|input| {
         let ([baseline, effective, known, after_effective, after_known], data) =
             screen_times(input)?;
-        let (metadata, membership, prices, query) = gross_sector_sources(
+        let (metadata, membership, prices, query) = sector_total_return_sources(
             data,
             [membership_bytes, price_bytes, calendar_bytes, split_bytes],
             sector_bytes,
@@ -2333,7 +2355,7 @@ pub extern "C" fn mw_compare_sector_total_return_heatmaps(
     })
 }
 
-fn gross_sector_sources(
+fn sector_total_return_sources(
     data: &str,
     sizes: [usize; 4],
     sector_bytes: usize,

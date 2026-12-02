@@ -225,6 +225,11 @@ Load demo total-return sectors, or load universe-sectors.csv. At effective
 14:10 UTC and known 14:11:59, covered weight is 60% and contribution is 1.2%.
 At known 14:12, Financials returns 13% and contribution across both sectors
 is 6.4%. At known 14:18, both members are in Technology, returning 2.8%.
+Load the net ranking demo and select Net total return under Sector return
+basis. With the same sectors, query effective 14:10 and known 14:12 to see
+60% covered weight and BETA-001 missing withholding. Known 14:13 gives
+6.24% observed contribution. At known 14:18 Technology returns 1.84%.
+Download the net sector heatmap CSV and rewind to reproduce its bytes.
 Expand Relative returns to compare two listing IDs. Select ALFA-001 and
 BETA-001 at an effective and known time of 14:20 UTC. Use 14:10 UTC as
 the comparison baseline and advance knowledge to 14:25 UTC to see the

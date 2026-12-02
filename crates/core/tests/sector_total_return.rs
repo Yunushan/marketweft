@@ -7,6 +7,8 @@ const PRICES: &str = include_str!("fixtures/synthetic-universe-total-return-pric
 const CALENDAR: &str = include_str!("fixtures/synthetic-universe-total-return-calendar.csv");
 const SPLITS: &str = include_str!("fixtures/synthetic-universe-total-return-splits.csv");
 const DIVIDENDS: &str = include_str!("fixtures/synthetic-universe-total-return-dividends.csv");
+const WITHHOLDING: &str =
+    include_str!("fixtures/synthetic-universe-net-total-return-dividends.csv");
 const SECTORS: &str = include_str!("fixtures/synthetic-universe-sectors.csv");
 
 fn at(time: &str) -> i64 {
@@ -128,6 +130,107 @@ fn heatmap_replays_revised_members_and_classifications_with_exact_weight_coverag
 }
 
 #[test]
+fn net_heatmap_keeps_unknown_withholding_in_known_weight_and_replays_revisions() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(&universe, PRICES).unwrap();
+    let net_query = |effective, known| UniverseTotalReturnQuery {
+        dividends_csv: Some(WITHHOLDING),
+        ..query(effective, known)
+    };
+    let net = |effective, known| {
+        prices
+            .sector_net_total_return_heatmap(SECTORS, net_query(effective, known))
+            .unwrap()
+    };
+    assert_eq!(net("14:05:00", "14:05:00").known_weight, 600_000);
+    let missing_price = net("14:10:00", "14:11:59");
+    let beta = &missing_price.groups[1].listings[0].ranking;
+    assert_eq!(beta.status, UniverseTotalReturnStatus::MissingTarget);
+    assert_eq!(beta.missing_close_at, Some(at("14:10:00")));
+    assert_eq!(beta.missing_withholding_at, None);
+
+    let missing_terms = net("14:10:00", "14:12:00");
+    let financials = &missing_terms.groups[1];
+    let beta = &financials.listings[0];
+    assert_eq!(financials.sector.as_deref(), Some("Financials"));
+    assert_eq!(
+        (financials.known_weight, financials.covered_weight),
+        (400_000, 0)
+    );
+    assert_eq!(
+        (financials.weighted_return, beta.contribution),
+        (None, None)
+    );
+    assert_eq!(
+        beta.ranking.status,
+        UniverseTotalReturnStatus::MissingWithholding
+    );
+    assert_eq!(beta.ranking.missing_withholding_at, Some(at("14:10:00")));
+    assert_eq!(beta.ranking.current.unwrap().ticks, 28_000_000);
+    assert_eq!(
+        (missing_terms.covered_weight, missing_terms.contribution),
+        (600_000, Some(1_200_000))
+    );
+
+    let covered = net("14:10:00", "14:13:00");
+    assert_eq!(
+        (covered.covered_weight, covered.contribution),
+        (1_000_000, Some(6_240_000))
+    );
+    assert_eq!(covered.groups[1].listings[0].contribution, Some(5_040_000));
+    assert_eq!(covered.groups[1].listings[0].ranking.rank, Some(1));
+    let tie = net("14:10:00", "14:16:00");
+    assert_eq!(tie.groups.len(), 1);
+    assert_eq!(tie.groups[0].weighted_return, Some(2_000_000));
+    assert_eq!(tie.groups[0].listings[1].ranking.rank, Some(1));
+    assert_eq!(
+        tie.groups[0].listings[1]
+            .classification
+            .as_ref()
+            .unwrap()
+            .observed_at,
+        at("14:16:00")
+    );
+    let revised = net("14:10:00", "14:18:00");
+    assert_eq!(revised.groups[0].weighted_return, Some(1_840_000));
+    assert_eq!(revised.groups[0].listings[1].contribution, Some(640_000));
+    assert_eq!(revised.groups[0].listings[1].ranking.rank, Some(2));
+    let gross = prices
+        .sector_total_return_heatmap(SECTORS, net_query("14:10:00", "14:18:00"))
+        .unwrap();
+    assert_eq!(gross.groups[0].weighted_return, Some(2_800_000));
+    assert_eq!(net("14:10:00", "14:19:00").contribution, Some(1_600_000));
+    let withdrawn = net("14:10:00", "14:21:00");
+    assert_eq!(
+        (withdrawn.covered_weight, withdrawn.contribution),
+        (600_000, Some(1_200_000))
+    );
+    assert_eq!(
+        withdrawn.groups[0].listings[1]
+            .ranking
+            .missing_withholding_at,
+        Some(at("14:10:00"))
+    );
+    assert_eq!(net("14:10:00", "14:23:00").contribution, Some(2_560_000));
+    assert_eq!(net("14:20:00", "14:25:00").known_weight, 400_000);
+    let gap = net("14:30:00", "14:34:59");
+    assert_eq!(
+        gap.groups[0].listings[0].ranking.missing_close_at,
+        Some(at("14:25:00"))
+    );
+    assert_eq!(gap.contribution, None);
+    assert!(net("14:30:00", "14:35:00").groups.is_empty());
+    assert_eq!(
+        net("14:45:00", "14:45:00").groups[0].listings[0]
+            .ranking
+            .listing
+            .listing_id,
+        "BETA-002"
+    );
+    assert_eq!(net("14:10:00", "14:12:00"), missing_terms);
+}
+
+#[test]
 fn weighs_the_full_index_before_rounding_and_distinguishes_zero_from_missing() {
     let universe = parse_universe(MEMBERSHIP).unwrap();
     let raw = concat!(
@@ -153,6 +256,12 @@ fn weighs_the_full_index_before_rounding_and_distinguishes_zero_from_missing() {
     let map = prices
         .sector_total_return_heatmap(sectors, price_only())
         .unwrap();
+    assert_eq!(
+        prices
+            .sector_net_total_return_heatmap(sectors, price_only())
+            .unwrap(),
+        map
+    );
     assert_eq!(
         map.groups[0].listings[0]
             .ranking

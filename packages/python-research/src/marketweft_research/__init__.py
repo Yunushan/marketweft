@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
-from typing import Literal, Sequence
+from typing import Literal, Sequence, cast
 
 __all__ = [
     "AmericanOptionValuation", "OptionCashDividend",
@@ -38,6 +38,7 @@ __all__ = [
     "ObservedSessionTotalReturnLeg", "ObservedSessionTotalReturnPoint", "ObservedSessionTotalReturnSnapshot",
     "ObservedSessionTotalReturnComparisonPoint", "ObservedSessionTotalReturnComparisonSnapshot", "SessionCloseObservation",
     "GrossHeatmapListing", "GrossSectorGroup", "GrossSectorHeatmap", "GrossSectorHeatmapComparison",
+    "NetHeatmapListing", "NetSectorGroup", "NetSectorHeatmap",
     "UniverseTotalReturnScreen", "UniverseTotalReturnRow", "UniverseNetTotalReturnRow", "UniverseNetTotalReturnScreen", "UniverseTotalReturnWindow",
     "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
@@ -61,6 +62,7 @@ _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _UNIVERSE_TOTAL_RETURN_PROTOCOL = "marketweft-universe-total-return"
 _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL = "marketweft-universe-net-total-return"
 _GROSS_SECTORS_PROTOCOL = "marketweft-sector-total-return"
+_NET_SECTORS_PROTOCOL = "marketweft-sector-net-total-return"
 _GROSS_SECTOR_COMPARISON_PROTOCOL = "marketweft-sector-total-return-comparison"
 _GROSS_INDEX_BASE = 100 * 10**12
 _UNIVERSE_TOTAL_RETURN_STATUSES = ("complete", "missing-baseline", "missing-target",
@@ -374,6 +376,21 @@ class GrossSectorHeatmap:
     contribution: int | None
     breadth: MarketBreadth
     groups: tuple[GrossSectorGroup, ...]
+
+
+@dataclass(frozen=True)
+class NetHeatmapListing(GrossHeatmapListing):
+    ranking: UniverseNetTotalReturnRow
+
+
+@dataclass(frozen=True)
+class NetSectorGroup(GrossSectorGroup):
+    listings: tuple[NetHeatmapListing, ...]
+
+
+@dataclass(frozen=True)
+class NetSectorHeatmap(GrossSectorHeatmap):
+    groups: tuple[NetSectorGroup, ...]
 
 
 @dataclass(frozen=True)
@@ -2435,7 +2452,7 @@ def _validate_universe_ranks(rows: Sequence[UniverseTotalReturnRow]) -> None:
         previous_order, previous_index, previous_rank = order, index, row.rank
 
 
-def _gross_response(
+def _universe_return_response(
     output: bytes, protocol: str, times: tuple[int, ...], currency: str, tag: str = "H",
 ) -> tuple[str, list[str]]:
     universe, lines = _response(output, protocol)
@@ -2448,7 +2465,7 @@ def _gross_response(
 def _universe_total_return_result(
     output: bytes, times: tuple[int, int, int], currency: str,
 ) -> UniverseTotalReturnScreen:
-    universe, lines = _gross_response(output, _UNIVERSE_TOTAL_RETURN_PROTOCOL, times, currency)
+    universe, lines = _universe_return_response(output, _UNIVERSE_TOTAL_RETURN_PROTOCOL, times, currency)
     if len(lines) > 5000:
         raise ResearchError("Invalid universe total-return response row count.")
     rows = tuple(_universe_rank_row(line.split("\t"), times) for line in lines)
@@ -2459,29 +2476,30 @@ def _universe_total_return_result(
 def _universe_net_total_return_result(
     output: bytes, times: tuple[int, int, int], currency: str,
 ) -> UniverseNetTotalReturnScreen:
-    universe, lines = _gross_response(output, _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL, times, currency)
+    universe, lines = _universe_return_response(output, _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL, times, currency)
     if len(lines) > 5000:
         raise ResearchError("Invalid universe total-return response row count.")
-    rows = []
-    for line in lines:
-        fields = line.split("\t")
-        if len(fields) != 17:
-            raise ResearchError("Invalid universe net total-return response row.")
-        missing = _whole(fields[16]) if fields[16] else None
-        row = _universe_rank_row(fields[:16], times, missing_withholding_at=missing)
-        rows.append(UniverseNetTotalReturnRow(**vars(row), missing_withholding_at=missing))
+    rows = tuple(_universe_net_rank_row(line.split("\t"), times) for line in lines)
     _validate_universe_ranks(rows)
-    return UniverseNetTotalReturnScreen(universe, *times, currency, tuple(rows))
+    return UniverseNetTotalReturnScreen(universe, *times, currency, rows)
 
 
-def _gross_weighted_delta(listing: GrossHeatmapListing) -> int | None:
+def _universe_net_rank_row(fields: list[str], times: tuple[int, int, int]) -> UniverseNetTotalReturnRow:
+    if len(fields) != 17:
+        raise ResearchError("Invalid universe net total-return response row.")
+    missing = _whole(fields[16]) if fields[16] else None
+    row = _universe_rank_row(fields[:16], times, missing_withholding_at=missing)
+    return UniverseNetTotalReturnRow(**vars(row), missing_withholding_at=missing)
+
+
+def _sector_weighted_delta(listing: GrossHeatmapListing) -> int | None:
     window = listing.ranking.window
     if listing.weight is None or window is None:
         return None
     return listing.weight * (window.index_ticks - _GROSS_INDEX_BASE)
 
 
-def _gross_attribution(listings: Sequence[GrossHeatmapListing]) -> tuple[int, int, MarketBreadth, int]:
+def _sector_return_attribution(listings: Sequence[GrossHeatmapListing]) -> tuple[int, int, MarketBreadth, int]:
     known = covered = advancing = declining = unchanged = missing = numerator = 0
     for listing in listings:
         known += listing.weight or 0
@@ -2494,62 +2512,75 @@ def _gross_attribution(listings: Sequence[GrossHeatmapListing]) -> tuple[int, in
         declining += delta < 0
         unchanged += delta == 0
         covered += listing.weight or 0
-        numerator += _gross_weighted_delta(listing) or 0
+        numerator += _sector_weighted_delta(listing) or 0
     breadth = MarketBreadth(advancing, declining, unchanged, missing,
                             advancing - declining if advancing + declining + unchanged else None)
     return known, covered, breadth, numerator
 
 
-def _gross_percent(numerator: int, weight: int) -> int:
+def _sector_return_percent(numerator: int, weight: int) -> int:
     divisor = weight * 1_000_000
     magnitude = (abs(numerator) + divisor // 2) // divisor
     return -magnitude if numerator < 0 else magnitude
 
 
-def _gross_sector_listing(
-    fields: list[str], times: tuple[int, int, int], sector: str | None,
+def _sector_return_listing(
+    fields: list[str], times: tuple[int, int, int], sector: str | None, reported_net: bool,
 ) -> GrossHeatmapListing:
-    if len(fields) != 21 or fields[0] != "L":
-        raise ResearchError("Invalid gross sector listing response.")
+    basis = "net" if reported_net else "gross"
+    if len(fields) != (22 if reported_net else 21) or fields[0] != "L":
+        raise ResearchError(f"Invalid {basis} sector listing response.")
     weight, effective, observed = (_whole(field) if field else None for field in fields[1:4])
     if (weight is not None and not 0 <= weight <= 1_000_000
             or (effective is None) != (observed is None)
             or (effective is None and (sector is not None or weight is not None))
             or (effective is not None and not _MIN_UTC_SECOND <= effective <= times[1])
             or (observed is not None and not _MIN_UTC_SECOND <= observed <= times[2])):
-        raise ResearchError("Invalid gross sector classification evidence.")
+        raise ResearchError(f"Invalid {basis} sector classification evidence.")
     contribution = _i128(fields[4]) if fields[4] else None
+    if reported_net:
+        return NetHeatmapListing(_universe_net_rank_row(fields[5:], times), weight, effective, observed, contribution)
     return GrossHeatmapListing(_universe_rank_row(fields[5:], times), weight, effective, observed, contribution)
 
 
 def _gross_sector_heatmap_result(
     output: bytes, times: tuple[int, int, int], currency: str,
 ) -> GrossSectorHeatmap:
-    universe, lines = _gross_response(output, _GROSS_SECTORS_PROTOCOL, times, currency)
-    return _gross_sector_snapshot(universe, lines, times, currency)
+    universe, lines = _universe_return_response(output, _GROSS_SECTORS_PROTOCOL, times, currency)
+    return _sector_return_snapshot(universe, lines, times, currency)
+
+
+def _net_sector_heatmap_result(
+    output: bytes, times: tuple[int, int, int], currency: str,
+) -> NetSectorHeatmap:
+    universe, lines = _universe_return_response(output, _NET_SECTORS_PROTOCOL, times, currency)
+    return cast(NetSectorHeatmap, _sector_return_snapshot(universe, lines, times, currency, reported_net=True))
 
 
 def _gross_sector_comparison_result(
     output: bytes, times: tuple[int, ...], currency: str,
 ) -> GrossSectorHeatmapComparison:
-    universe, lines = _gross_response(output, _GROSS_SECTOR_COMPARISON_PROTOCOL, times, currency, "C")
+    universe, lines = _universe_return_response(output, _GROSS_SECTOR_COMPARISON_PROTOCOL, times, currency, "C")
     boundaries = [index for index, line in enumerate(lines) if not line]
     if len(boundaries) != 1:
         raise ResearchError("Invalid gross sector comparison snapshot boundary.")
     split, = boundaries
     baseline, before_at, before_known, after_at, after_known = times
     return GrossSectorHeatmapComparison(
-        _gross_sector_snapshot(universe, lines[:split], (baseline, before_at, before_known), currency),
-        _gross_sector_snapshot(universe, lines[split + 1:], (baseline, after_at, after_known), currency),
+        _sector_return_snapshot(universe, lines[:split], (baseline, before_at, before_known), currency),
+        _sector_return_snapshot(universe, lines[split + 1:], (baseline, after_at, after_known), currency),
     )
 
 
-def _gross_sector_snapshot(
-    universe: str, lines: list[str], times: tuple[int, int, int], currency: str,
+def _sector_return_snapshot(
+    universe: str, lines: list[str], times: tuple[int, int, int], currency: str, *, reported_net: bool = False,
 ) -> GrossSectorHeatmap:
+    group_type = NetSectorGroup if reported_net else GrossSectorGroup
+    snapshot_type = NetSectorHeatmap if reported_net else GrossSectorHeatmap
+    basis = "net" if reported_net else "gross"
     summary = lines[0].split("\t") if lines else []
     if len(summary) != 9 or summary[0] != "H" or len(lines) > 10001:
-        raise ResearchError("Invalid gross sector heatmap summary or row count.")
+        raise ResearchError(f"Invalid {basis} sector heatmap summary or row count.")
     known, covered = map(_whole, summary[1:3])
     contribution = _i128(summary[3]) if summary[3] else None
     breadth = _breadth_counts(summary[4:])
@@ -2564,16 +2595,16 @@ def _gross_sector_snapshot(
         group_breadth = _breadth_counts(counts)
         weighted_return = _i128(weighted) if weighted else None
         group_contribution = _i128(net) if net else None
-        observed_known, observed_covered, observed_breadth, numerator = _gross_attribution(listings)
-        expected_return = _gross_percent(numerator, observed_covered) if observed_covered else None
-        expected_contribution = _gross_percent(numerator, known) if observed_covered and known > 0 else None
+        observed_known, observed_covered, observed_breadth, numerator = _sector_return_attribution(listings)
+        expected_return = _sector_return_percent(numerator, observed_covered) if observed_covered else None
+        expected_contribution = _sector_return_percent(numerator, known) if observed_covered and known > 0 else None
         if (not listings or (group_known, group_covered, group_breadth)
                 != (observed_known, observed_covered, observed_breadth)
                 or (weighted_return, group_contribution) != (expected_return, expected_contribution)):
-            raise ResearchError("Gross sector totals do not reconcile with the listings.")
+            raise ResearchError(f"{basis.capitalize()} sector totals do not reconcile with the listings.")
         if sorted(listings, key=lambda item: _universe_rank_order(item.ranking)) != listings:
-            raise ResearchError("Invalid gross sector listing order.")
-        groups.append(GrossSectorGroup(label or None, group_known, group_covered, weighted_return,
+            raise ResearchError(f"Invalid {basis} sector listing order.")
+        groups.append(group_type(label or None, group_known, group_covered, weighted_return,
                                        group_contribution, group_breadth, tuple(listings)))
 
     for line in lines[1:]:
@@ -2584,30 +2615,30 @@ def _gross_sector_snapshot(
             label = fields[1] if len(fields) == 11 else None
             if (label is None or label in sector_ids or label and (
                     not _SECTOR_LABEL.fullmatch(label) or not any(char.isalnum() for char in label))):
-                raise ResearchError("Invalid or duplicate gross sector record.")
+                raise ResearchError(f"Invalid or duplicate {basis} sector record.")
             sector_ids.add(label)
             group_header, listings = fields, []
         elif group_header:
-            listings.append(_gross_sector_listing(fields, times, group_header[1] or None))
+            listings.append(_sector_return_listing(fields, times, group_header[1] or None, reported_net))
         else:
-            raise ResearchError("Gross sector result lists a member before its sector.")
+            raise ResearchError(f"{basis.capitalize()} sector result lists a member before its sector.")
     if group_header:
         finish_group()
     if sorted(groups, key=lambda group: (-group.known_weight, group.sector is None, group.sector or "")) != groups:
-        raise ResearchError("Invalid gross sector group order.")
+        raise ResearchError(f"Invalid {basis} sector group order.")
 
     all_listings = [listing for group in groups for listing in group.listings]
     _validate_universe_ranks(sorted((item.ranking for item in all_listings), key=_universe_rank_order))
-    expected_known, expected_covered, expected_breadth, numerator = _gross_attribution(all_listings)
-    expected_total = _gross_percent(numerator, expected_known) if expected_covered else None
+    expected_known, expected_covered, expected_breadth, numerator = _sector_return_attribution(all_listings)
+    expected_total = _sector_return_percent(numerator, expected_known) if expected_covered else None
     if (known, covered, breadth, contribution) != (expected_known, expected_covered, expected_breadth, expected_total):
-        raise ResearchError("Gross sector heatmap totals do not reconcile.")
+        raise ResearchError(f"{basis.capitalize()} sector heatmap totals do not reconcile.")
     for listing in all_listings:
-        value = _gross_weighted_delta(listing)
-        expected = _gross_percent(value, known) if value is not None and known else None
+        value = _sector_weighted_delta(listing)
+        expected = _sector_return_percent(value, known) if value is not None and known else None
         if listing.contribution != expected:
-            raise ResearchError("Invalid gross sector listing contribution.")
-    return GrossSectorHeatmap(universe, *times, currency, known, covered, contribution, breadth, tuple(groups))
+            raise ResearchError(f"Invalid {basis} sector listing contribution.")
+    return snapshot_type(universe, *times, currency, known, covered, contribution, breadth, tuple(groups))
 
 
 def _breadth_counts(fields: list[str]) -> MarketBreadth:
@@ -2668,7 +2699,7 @@ def _screen_wire(
     return header + membership + prices
 
 
-def _gross_universe_wire(
+def _universe_return_wire(
     protocol: str, times: tuple[str, ...], currency: str, texts: tuple,
 ) -> tuple[bytes, tuple[int, ...]]:
     if any(not isinstance(value, str) or not _UTC.fullmatch(value) for value in times):
@@ -3242,7 +3273,7 @@ class ResearchEngine:
         dividends_csv: str | None = None,
     ) -> UniverseTotalReturnScreen:
         """Rank effective members by linked gross return using reports at the knowledge cutoff."""
-        request, times = _gross_universe_wire(
+        request, times = _universe_return_wire(
             _UNIVERSE_TOTAL_RETURN_PROTOCOL, (baseline_at, effective_at, known_at), currency,
             (membership_csv, prices_csv, calendar_csv,
              "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
@@ -3255,7 +3286,7 @@ class ResearchEngine:
         splits_csv: str | None = None, dividends_csv: str | None = None,
     ) -> UniverseNetTotalReturnScreen:
         """Rank effective members using dividend cash after reported withholding."""
-        request, times = _gross_universe_wire(
+        request, times = _universe_return_wire(
             _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL, (baseline_at, effective_at, known_at), currency,
             (membership_csv, prices_csv, calendar_csv,
              "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
@@ -3268,12 +3299,25 @@ class ResearchEngine:
         splits_csv: str | None = None, dividends_csv: str | None = None,
     ) -> GrossSectorHeatmap:
         """Attribute observed gross return windows to known sectors and weights."""
-        request, times = _gross_universe_wire(
+        request, times = _universe_return_wire(
             _GROSS_SECTORS_PROTOCOL, (baseline_at, effective_at, known_at), currency,
             (sectors_csv, membership_csv, prices_csv, calendar_csv,
              "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
         )
         return _gross_sector_heatmap_result(self._invoke(request, "sector-total-return"), times, currency)
+
+    def sector_net_total_return_heatmap(
+        self, membership_csv: str, prices_csv: str, sectors_csv: str, calendar_csv: str, *,
+        currency: str, baseline_at: str, effective_at: str, known_at: str,
+        splits_csv: str | None = None, dividends_csv: str | None = None,
+    ) -> NetSectorHeatmap:
+        """Attribute observed return windows after reported withholding to known sectors and weights."""
+        request, times = _universe_return_wire(
+            _NET_SECTORS_PROTOCOL, (baseline_at, effective_at, known_at), currency,
+            (sectors_csv, membership_csv, prices_csv, calendar_csv,
+             "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
+        )
+        return _net_sector_heatmap_result(self._invoke(request, "sector-net-total-return"), times, currency)
 
     def compare_sector_total_return_heatmaps(
         self, membership_csv: str, prices_csv: str, sectors_csv: str, calendar_csv: str, *,
@@ -3282,7 +3326,7 @@ class ResearchEngine:
         splits_csv: str | None = None, dividends_csv: str | None = None,
     ) -> GrossSectorHeatmapComparison:
         """Compare gross sector attribution using a shared baseline and independent cutoffs."""
-        request, times = _gross_universe_wire(
+        request, times = _universe_return_wire(
             _GROSS_SECTOR_COMPARISON_PROTOCOL,
             (baseline_at, before_effective_at, before_known_at, after_effective_at, after_known_at),
             currency, (sectors_csv, membership_csv, prices_csv, calendar_csv,

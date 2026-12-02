@@ -66,7 +66,7 @@ function RankingTable({ rows, net = false }: { rows: ReturnRow[]; net?: boolean 
         <th scope="col">{net ? 'Net total return' : 'Gross total return'}</th><th scope="col">Evidence</th></tr></thead>
       <tbody>{rows.map(row => {
         const gap = row.missingCloseAt ?? ('missingWithholdingAt' in row ? row.missingWithholdingAt : null)
-        const status = row.status === 'missing-withholding' ? 'Missing reported withholding' : universeReturnStatuses[row.status]
+        const status = universeReturnStatuses[row.status]
         return <tr key={row.listingId}>
           <td>{row.rank ?? 'Unranked'}</td><th scope="row">{row.listingId}</th><td>{row.instrument}</td>
           <td>{row.window ? fixed(row.window.percentTicks, 6) + '%' : 'Unavailable'}</td>

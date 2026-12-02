@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.387.0 · Point-in-time net sector attribution
+
+- Native and WebAssembly heatmap bodies match byte for byte across sixteen cutoff queries. Rust and the SDKs verify known versus covered weight, late closes and withheld amounts, the sector move, removals and delisting.
+- Offline terminal replay verifies separate gap evidence, 6.24% contribution at the first withholding report and 1.84% weighted Technology return after revision. The CSV requires redistribution permission and rewinds byte for byte.
+
 ## 0.386.0 · Net total-return research transports
 
 - Scoped REST, resumable WebSocket and typed gRPC agree across fourteen historical queries. The fixture verifies exact net ranks, missing withholding and close evidence, membership changes, screen authorization and byte-identical REST rewind.

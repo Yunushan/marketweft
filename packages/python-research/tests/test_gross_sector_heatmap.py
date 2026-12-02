@@ -4,7 +4,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from marketweft_research import ResearchEngine, ResearchError
+from marketweft_research import NetSectorHeatmap, ResearchEngine, ResearchError
 from marketweft_research import mcp
 from test_universe_total_return import ENGINE, INPUTS, fixture, seconds, utc
 
@@ -20,7 +20,7 @@ def native_output() -> bytes:
                           capture_output=True, check=True, timeout=15).stdout
 
 
-class GrossSectorHeatmapTest(unittest.TestCase):
+class SectorTotalReturnHeatmapTest(unittest.TestCase):
     def setUp(self):
         self.engine = ResearchEngine(ENGINE)
 
@@ -92,6 +92,50 @@ class GrossSectorHeatmapTest(unittest.TestCase):
             with patch.object(self.engine, "_invoke", return_value=broken):
                 with self.assertRaises(ResearchError):
                     compare(*original, *revised)
+
+    def test_net_attribution_reconciles_returns_and_rejects_invalid_gap_evidence(self):
+        inputs = {**SECTOR_INPUTS, "dividends_csv": fixture("universe-net-total-return-dividends")}
+
+        def snapshot(known="14:12:00", effective="14:10:00"):
+            return self.engine.sector_net_total_return_heatmap(
+                **{**inputs, "known_at": utc(known), "effective_at": utc(effective)})
+
+        original = snapshot()
+        self.assertIsInstance(original, NetSectorHeatmap)
+        self.assertEqual((original.known_weight, original.covered_weight, original.contribution),
+                         (1_000_000, 600_000, 1_200_000))
+        beta = original.groups[1].listings[0]
+        self.assertEqual((beta.ranking.status, beta.ranking.missing_withholding_at, beta.contribution),
+                         ("missing-withholding", seconds("14:10:00"), None))
+        self.assertIsNone(beta.ranking.missing_close_at)
+        self.assertEqual(beta.ranking.current.ticks, 28_000_000)
+        self.assertEqual(snapshot("14:11:59").groups[1].listings[0].ranking.status, "missing-target")
+        self.assertEqual(snapshot("14:13:00").contribution, 6_240_000)
+        self.assertEqual(snapshot("14:16:00").groups[0].weighted_return, 2_000_000)
+        revised, = snapshot("14:18:00").groups
+        self.assertEqual((revised.sector, revised.weighted_return), ("Technology", 1_840_000))
+        self.assertEqual((revised.listings[1].ranking.rank, revised.listings[1].contribution), (2, 640_000))
+        self.assertEqual(snapshot("14:21:00").covered_weight, 600_000)
+        self.assertEqual(snapshot("14:25:00", "14:20:00").known_weight, 400_000)
+        self.assertEqual(snapshot("14:35:00", "14:30:00").groups, ())
+        self.assertEqual(snapshot(), original)
+
+        with patch.object(self.engine, "_invoke", wraps=self.engine._invoke) as invoke:
+            snapshot()
+        request, command = invoke.call_args.args
+        self.assertEqual(command, "sector-net-total-return")
+        wire = self.engine._invoke(request, command)
+        self.assertTrue(wire.startswith(b"marketweft-sector-net-total-return\t1\tDEMO-BASKET\n"))
+        for changed in (
+            wire.replace(b"\t1200000\t", b"\t1200001\t", 1),
+            wire.replace(b"missing-withholding", b"currency-mismatch"),
+            wire.replace(f"\t{seconds('14:10:00')}\n".encode(), f"\t{seconds('14:00:00')}\n".encode()),
+            wire.replace(b"marketweft-sector-net-total-return", b"marketweft-sector-total-return"),
+        ):
+            self.assertNotEqual(changed, wire)
+            with patch.object(self.engine, "_invoke", return_value=changed):
+                with self.assertRaises(ResearchError):
+                    snapshot()
 
     def test_rejects_inconsistent_breadth_weights_ranking_and_cutoff_evidence(self):
         raw = native_output()

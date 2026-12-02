@@ -1282,6 +1282,41 @@ test('the installed API exposes gross sector weights, full member evidence and c
   assert.deepEqual(engine.sectorTotalReturnHeatmap(membership, prices, sectors, query), original)
 })
 
+test('net sector heatmaps preserve exact contribution and independent gap evidence', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, sectors, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all([
+    'universe', 'universe-sectors', ...['prices', 'calendar', 'splits'].map(kind => 'universe-total-return-' + kind),
+    'universe-net-total-return-dividends',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T' + time + 'Z'
+  const settings = (known, effective) => ({ currency: 'USD', calendarCsv, splitsCsv, dividendsCsv,
+    baselineAt: at('14:00:00'), effectiveAt: at(effective), knownAt: at(known) })
+  const net = (known, effective = '14:10:00') => engine.sectorNetTotalReturnHeatmap(
+    membership, prices, sectors, settings(known, effective))
+  const unknown = net('14:12:00')
+  const pending = unknown.groups[1].listings[0]
+  assert.deepEqual([unknown.knownWeight, unknown.coveredWeight, unknown.contribution], [1000000, 600000, 1200000n])
+  assert.equal(pending.ranking.status, 'missing-withholding')
+  assert.equal(pending.ranking.missingWithholdingAt, Date.parse(at('14:10:00')) / 1000)
+  assert.equal(pending.ranking.missingCloseAt, null)
+  assert.equal(pending.contribution, null)
+  assert.equal(net('14:11:59').groups[1].listings[0].ranking.status, 'missing-target')
+  assert.equal(net('14:13:00').contribution, 6240000n)
+  assert.equal(net('14:16:00').groups[0].weightedReturn, 2000000n)
+  const revised = net('14:18:00')
+  const group = revised.groups[0]
+  assert.deepEqual([group.sector, group.weightedReturn, group.contribution], ['Technology', 1840000n, 1840000n])
+  const ranks = engine.universeNetTotalReturnScreen(membership, prices, settings('14:18:00', '14:10:00'))
+  assert.deepEqual(group.listings.map(tile => tile.ranking), ranks)
+  assert.equal(group.listings[1].contribution, 640000n)
+  assert.equal(net('14:21:00').coveredWeight, 600000)
+  assert.equal(net('14:25:00', '14:20:00').knownWeight, 400000)
+  assert.equal(net('14:34:59', '14:30:00').groups[0].listings[0].ranking.status, 'missing-interior')
+  assert.deepEqual(net('14:35:00', '14:30:00').groups, [])
+  assert.deepEqual(net('14:12:00'), unknown)
+})
+
 test('gross sector comparisons preserve both ranked snapshots and reverse without new knowledge', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
   const [membership, sectors, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(

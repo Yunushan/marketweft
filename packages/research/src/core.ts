@@ -796,6 +796,12 @@ export interface GrossHeatmapListing {
 
 export type GrossSectorHeatmap = Heatmap<GrossHeatmapListing>;
 
+export interface NetHeatmapListing extends Omit<GrossHeatmapListing, 'ranking'> {
+  ranking: UniverseNetTotalReturnRow;
+}
+
+export type NetSectorHeatmap = Heatmap<NetHeatmapListing>;
+
 export type GrossSectorComparisonQuery = Omit<UniverseTotalReturnQuery, 'effectiveAt' | 'knownAt'>;
 export interface GrossSectorHeatmapComparison {
   before: GrossSectorHeatmap;
@@ -1946,6 +1952,7 @@ export interface MarketCore {
   universeTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseTotalReturnRow[];
   universeNetTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseNetTotalReturnRow[];
   sectorTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): GrossSectorHeatmap;
+  sectorNetTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): NetSectorHeatmap;
   compareSectorTotalReturnHeatmaps(membership: string, prices: string, sectors: string, query: GrossSectorComparisonQuery,
     before: ScreenCutoff, after: ScreenCutoff): GrossSectorHeatmapComparison;
   universeScreenReport(membership: string, prices: string, baselineAt: string,
@@ -2207,6 +2214,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_compare_sector_total_return_heatmaps(membershipBytes: number, priceBytes: number, calendarBytes: number,
     splitBytes: number, sectorBytes: number): number;
   mw_sector_total_return_heatmap(membershipBytes: number, priceBytes: number, calendarBytes: number,
+    splitBytes: number, sectorBytes: number): number;
+  mw_sector_net_total_return_heatmap(membershipBytes: number, priceBytes: number, calendarBytes: number,
     splitBytes: number, sectorBytes: number): number;
   mw_market_breadth_series(membershipBytes: number, intervalSeconds: number): number;
   mw_compare_universe_ranks(membershipBytes: number): number;
@@ -2682,14 +2691,20 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     return row as UniverseTotalReturnRow;
   }
 
-  function decodeGrossHeatmapListing(fields: string[]): GrossHeatmapListing {
+  function decodeSectorReturnListing<Row extends UniverseTotalReturnRow | UniverseNetTotalReturnRow>(
+    fields: string[], decodeRanking: (fields: string[]) => Row,
+  ): Omit<GrossHeatmapListing, 'ranking'> & { ranking: Row } {
     const [weight, effective, observed, contribution] = fields;
     return {
       weight: optionalHeatmapNumber(weight), effectiveAt: optionalHeatmapNumber(effective),
       observedAt: optionalHeatmapNumber(observed), contribution: optionalHeatmapBigInt(contribution),
-      ranking: decodeUniverseTotalReturnRow(fields.slice(4)),
+      ranking: decodeRanking(fields.slice(4)),
     };
   }
+
+  const decodeGrossHeatmapListing = (fields: string[]) => decodeSectorReturnListing(fields, decodeUniverseTotalReturnRow);
+  const decodeNetHeatmapListing = (fields: string[]) =>
+    decodeSectorReturnListing(fields, rank => decodeReturnRankFields(rank, true));
 
   function decodeHeatmap(text: string): Heatmap {
     return decodeSectorGroups(text, fields => {
@@ -5163,6 +5178,11 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       const sizes = totalReturnScreenInput(membership, prices, query, sectors);
       const text = decoder.decode(output(api.mw_sector_total_return_heatmap(...sizes, encoder.encode(sectors).length)));
       return decodeSectorGroups(text, decodeGrossHeatmapListing);
+    },
+    sectorNetTotalReturnHeatmap(membership, prices, sectors, query) {
+      const sizes = totalReturnScreenInput(membership, prices, query, sectors);
+      const text = decoder.decode(output(api.mw_sector_net_total_return_heatmap(...sizes, encoder.encode(sectors).length)));
+      return decodeSectorGroups(text, decodeNetHeatmapListing);
     },
     compareSectorTotalReturnHeatmaps(membership, prices, sectors, query, before, after) {
       const sizes = totalReturnScreenInput(membership, prices,

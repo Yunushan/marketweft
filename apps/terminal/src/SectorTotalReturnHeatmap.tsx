@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
-import type { MarketCore, ScreenPrice, UniverseTotalReturnQuery } from './market-core'
+import type { GrossSectorHeatmap, MarketCore, NetSectorHeatmap, ScreenPrice, UniverseTotalReturnQuery } from './market-core'
+import { quoteText } from './chart-export'
+import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import { SectorBreadth } from './SectorBreadth'
@@ -14,6 +16,62 @@ const percent = (value: bigint | null) => value === null ? '—' : fixed(value, 
 const weight = (value: number | null) => value === null ? 'Missing' : fixed(BigInt(value), 4) + '%'
 const close = (price: ScreenPrice | null) => price ? fixed(price.ticks, 6) + ' · ' + utc(price.observedAt) : '—'
 
+function exportNetSectorHeatmap(map: GrossSectorHeatmap | NetSectorHeatmap, query: UniverseTotalReturnQuery,
+  sectorSource: string, provenance: GrossSectorProvenance) {
+  const columns = [
+    'scope', 'baseline_at', 'effective_at', 'known_at', 'currency', 'sector', 'listing_id', 'instrument',
+    'known_weight_units', 'covered_weight_units', 'reported_weight_units', 'contribution_ticks',
+    'weighted_net_return_ticks', 'advancing', 'declining', 'unchanged', 'missing', 'net_advances', 'rank',
+    'status', 'missing_close_at', 'missing_withholding_at', 'linked_index_ticks', 'net_return_ticks',
+    'membership_change_id', 'membership_effective_at', 'membership_observed_at', 'classification_effective_at',
+    'classification_observed_at', 'baseline_close_ticks', 'baseline_report_at', 'target_close_ticks',
+    'target_report_at', 'split_count', 'dividend_count', 'latest_split_report_at', 'latest_dividend_report_at',
+    'membership_source', 'price_source', 'sector_source', 'calendar_source', 'split_source', 'dividend_source',
+  ] as const
+  type Fields = Partial<Record<typeof columns[number], string | number | bigint | null>>
+  const time = (value: number | null | undefined) => value == null ? null : utc(value)
+  const common: Fields = {
+    baseline_at: query.baselineAt, effective_at: query.effectiveAt, known_at: query.knownAt, currency: query.currency,
+    membership_source: provenance.membership, price_source: provenance.prices, sector_source: sectorSource,
+    calendar_source: provenance.calendar, split_source: provenance.splits, dividend_source: provenance.dividends,
+  }
+  const totals = (item: Pick<GrossSectorHeatmap, 'knownWeight' | 'coveredWeight' | 'contribution' | 'breadth'>): Fields => ({
+    known_weight_units: item.knownWeight, covered_weight_units: item.coveredWeight, contribution_ticks: item.contribution,
+    advancing: item.breadth.advancing, declining: item.breadth.declining, unchanged: item.breadth.unchanged,
+    missing: item.breadth.missing, net_advances: item.breadth.netAdvances,
+  })
+  const rows = [columns.join(',')]
+  const append = (fields: Fields) => {
+    const row = { ...common, ...fields }
+    rows.push(columns.map(key => {
+      const value = row[key]
+      return value == null ? '' : typeof value === 'string' ? quoteText(value) : String(value)
+    }).join(','))
+  }
+  append({ scope: 'universe', ...totals(map) })
+  for (const group of map.groups) {
+    append({ scope: 'sector', sector: group.sector, ...totals(group), weighted_net_return_ticks: group.weightedReturn })
+    for (const { ranking, weight, effectiveAt, observedAt, contribution } of group.listings) {
+      const { window, baseline, current } = ranking
+      append({
+        scope: 'listing', sector: group.sector, listing_id: ranking.listingId, instrument: ranking.instrument,
+        reported_weight_units: weight, contribution_ticks: contribution, rank: ranking.rank, status: ranking.status,
+        missing_close_at: time(ranking.missingCloseAt),
+        missing_withholding_at: time('missingWithholdingAt' in ranking ? ranking.missingWithholdingAt : null),
+        linked_index_ticks: window?.indexTicks, net_return_ticks: window?.percentTicks,
+        membership_change_id: ranking.changeId, membership_effective_at: utc(ranking.membershipEffectiveAt),
+        membership_observed_at: utc(ranking.membershipObservedAt),
+        classification_effective_at: time(effectiveAt), classification_observed_at: time(observedAt),
+        baseline_close_ticks: baseline?.ticks, baseline_report_at: time(baseline?.observedAt),
+        target_close_ticks: current?.ticks, target_report_at: time(current?.observedAt),
+        split_count: window?.splitCount, dividend_count: window?.dividendCount,
+        latest_split_report_at: time(window?.splitReportAt), latest_dividend_report_at: time(window?.dividendReportAt),
+      })
+    }
+  }
+  downloadFile('net-sector-heatmap.csv', new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }))
+}
+
 export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo, active, provenance }: {
   core: MarketCore
   membership: string
@@ -24,17 +82,21 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
   provenance: GrossSectorProvenance
 }) {
   const [open, setOpen] = useState(false)
+  const [net, setNet] = useState(false)
+  const basis = net ? 'net' : 'gross'
+  const heading = net ? 'Net total-return sector heatmap' : 'Gross total-return sector heatmap'
+  const evaluate = net ? core.sectorNetTotalReturnHeatmap : core.sectorTotalReturnHeatmap
   const [source, setSource] = useState<{ csv: string; name: string; redistribute: boolean }>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const result = useMemo(() => {
     if (!active || !open || !source) return null
     try {
-      return { map: core.sectorTotalReturnHeatmap(membership, prices, source.csv, query) }
+      return { map: evaluate(membership, prices, source.csv, query) }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not build the sector heatmap.' }
     }
-  }, [active, core, membership, open, prices, query, source])
+  }, [active, evaluate, membership, open, prices, query, source])
 
   const { baselineAt, currency, calendarCsv, splitsCsv, dividendsCsv } = query
   const comparisonSources = useMemo<GrossSectorComparisonSources | undefined>(() => source && ({
@@ -44,7 +106,7 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
   }), [baselineAt, calendarCsv, currency, dividendsCsv, membership, prices, provenance, source, splitsCsv])
 
   function apply(csv: string, name: string, redistribute: boolean) {
-    core.sectorTotalReturnHeatmap(membership, prices, csv, query)
+    evaluate(membership, prices, csv, query)
     setSource({ csv, name, redistribute })
   }
 
@@ -73,8 +135,11 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
     (count, group) => count + group.listings.filter(listing => listing.weight === null).length, 0,
   )
   return <details className="replay-panel" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Gross total-return sector heatmap</summary>
-    {open && <section aria-label="Gross total-return sector heatmap">
+    <summary>{heading}</summary>
+    {open && <section aria-label={heading}>
+      <label>Sector return basis <select value={basis} onChange={event => setNet(event.target.value === 'net')}>
+        <option value="gross">Gross total return</option><option value="net">Net total return</option>
+      </select></label>
       {demo && <button className="outline" type="button" disabled={busy} onClick={() => {
         setError('')
         try {
@@ -92,6 +157,10 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
       {(error || result?.error) && <p className="warning" role="alert">{error || result?.error}</p>}
       {map && <>
         <p>{source?.name}</p>
+        {net && source && <button className="outline" type="button" disabled={!provenance.redistribute || !source.redistribute}
+          onClick={() => {
+            if (provenance.redistribute && source.redistribute) exportNetSectorHeatmap(map, query, source.name, provenance)
+          }}>Download net sector heatmap CSV</button>}
         <p className="heatmap-totals" role="status">
           <span>Known weight <strong>{weight(map.knownWeight)}</strong></span>
           <span>Covered weight <strong>{weight(map.coveredWeight)}</strong></span>
@@ -104,25 +173,26 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
           <header className="sector-group-heading">
             <h4>{group.sector ?? 'Unclassified'}</h4>
             <p>{weight(group.coveredWeight)} of {weight(group.knownWeight)} weight covered</p>
-            <p>Weighted gross total return <strong>{percent(group.weightedReturn)}</strong></p>
+            <p>Weighted {basis} total return <strong>{percent(group.weightedReturn)}</strong></p>
             <p>Contribution <strong>{percent(group.contribution)}</strong></p>
             <p><SectorBreadth {...group.breadth} /></p>
           </header>
           <ul className="sector-tiles">
             {group.listings.map(({ ranking, weight: reportedWeight, effectiveAt, observedAt, contribution }) => {
               const value = ranking.window?.percentTicks ?? null
+              const gap = ranking.missingCloseAt ?? ('missingWithholdingAt' in ranking ? ranking.missingWithholdingAt : null)
               return <li key={ranking.listingId} className="sector-tile" data-return={sectorTone(value)}
                 style={{ '--tile-weight': reportedWeight ?? 0, '--tile-intensity': sectorIntensity(value, 10_000_000n) } as CSSProperties}>
                 <details>
                   <summary>
                     <strong>{ranking.instrument}</strong>
-                    <span>{value === null ? 'Return unavailable' : percent(value) + ' gross return'}</span>
+                    <span>{value === null ? 'Return unavailable' : percent(value) + ' ' + basis + ' return'}</span>
                     <span>{ranking.listingId} · {weight(reportedWeight)} weight</span>
                   </summary>
                   <dl>
                     <div><dt>Screen rank</dt><dd>{ranking.rank ?? 'Unranked'}</dd></div>
                     <div><dt>Contribution</dt><dd>{percent(contribution)}</dd></div>
-                    <div><dt>Coverage</dt><dd>{universeReturnStatuses[ranking.status]}{ranking.missingCloseAt !== null && ' · ' + utc(ranking.missingCloseAt)}</dd></div>
+                    <div><dt>Coverage</dt><dd>{universeReturnStatuses[ranking.status]}{gap !== null && ' · ' + utc(gap)}</dd></div>
                     <div><dt>Baseline close and report</dt><dd>{close(ranking.baseline)}</dd></div>
                     <div><dt>Target close and report</dt><dd>{close(ranking.current)}</dd></div>
                     {ranking.window && <>
@@ -141,7 +211,7 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
           </ul>
         </section>)}
       </>}
-      {active && comparisonSources && <SectorTotalReturnComparison core={core} sources={comparisonSources}
+      {active && !net && comparisonSources && <SectorTotalReturnComparison core={core} sources={comparisonSources}
         current={{ effective: query.effectiveAt, known: query.knownAt }} />}
     </section>}
   </details>

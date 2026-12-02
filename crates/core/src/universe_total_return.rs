@@ -77,7 +77,7 @@ impl<'a> PriceBook<'a> {
         self.rank_total_returns(query, ReturnCashBasis::ReportedNet)
     }
 
-    fn rank_total_returns(
+    pub(crate) fn rank_total_returns(
         &self,
         query: UniverseTotalReturnQuery<'_>,
         basis: ReturnCashBasis,
@@ -267,20 +267,23 @@ pub(crate) fn screen_report(
     let prices = PriceBook::parse(&universe, prices)?;
     let mut output = String::new();
     for row in prices.rank_total_returns(query, basis)? {
-        write_rank_fields(&mut output, &row);
-        if matches!(basis, ReturnCashBasis::ReportedNet) {
-            output.push('\t');
-            if let Some(at) = row.missing_withholding_at {
-                write!(output, "{at}").unwrap();
-            }
-        }
-        output.push('\n');
+        append_rank_row(&mut output, &row, basis);
     }
     Ok((universe.name().to_string(), output))
 }
 
-pub(crate) fn append_rank_row(output: &mut String, row: &UniverseTotalReturnRow<'_>) {
+pub(crate) fn append_rank_row(
+    output: &mut String,
+    row: &UniverseTotalReturnRow<'_>,
+    basis: ReturnCashBasis,
+) {
     write_rank_fields(output, row);
+    if matches!(basis, ReturnCashBasis::ReportedNet) {
+        output.push('\t');
+        if let Some(at) = row.missing_withholding_at {
+            write!(output, "{at}").unwrap();
+        }
+    }
     output.push('\n');
 }
 
