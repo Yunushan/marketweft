@@ -99,6 +99,8 @@ Use **Load price observation demo** from the total-return sample and enter these
 
 Return to 14:01:40 for the original evidence. The TypeScript SDK accepts provider or raw prices independently for each leg and returns the same observation timestamps. [SDK methods](../packages/research/README.md#session-total-returns-with-price-observations)
 
+The scoped research service accepts the same raw and provider histories for a single series or a benchmark pair. [REST, WebSocket and gRPC](local-rest-research.md#observed-price-histories-for-session-total-returns)
+
 #### Native price observation replay
 
 Send one UTF-8 request to `marketweft-research observed-session-total-returns`. Start with a tab-separated header containing `marketweft-observed-session-total-returns`, protocol version `1`, the calendar byte length, interval seconds, an exact UTC cutoff and quote currency. Append five header fields per leg in series-first order. They are canonical instrument ID, `raw` or `provider`, and the split, dividend and price CSV byte lengths. A second leg is optional.

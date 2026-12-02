@@ -8,14 +8,14 @@ use crate::{
         EquityTargetDriftPage, EquityTargetDriftQuery, FormulaPage, FormulaQuery,
         ListingDownsideRiskPage, ListingDownsideRiskQuery, MacroCalendarPage, MacroCalendarQuery,
         MarketBreadthSeriesPage, MarketBreadthSeriesQuery, MonthlyReturnsPage, MonthlyReturnsQuery,
-        OptionPage, OptionQuery, PortfolioAllocationQuery, PortfolioAllocationResponse,
-        PortfolioFxPage, PortfolioFxQuery, PortfolioScenariosPage, PortfolioScenariosQuery,
-        RankComparisonPage, RankComparisonQuery, RecordedNotionalBarsPage,
-        RecordedNotionalBarsQuery, RecordedPriceProfilePage, RecordedPriceProfileQuery,
-        RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery, RecordedTradePrintsPage,
-        RecordedTradePrintsQuery, ReturnDistributionPage, ReturnDistributionQuery, ScreenPage,
-        ScreenQuery, SectorHeatmapPage, SectorHeatmapQuery, SessionRelativeVolumePage,
-        SessionRelativeVolumeQuery, SessionTotalReturnComparisonPage,
+        ObservedSessionTotalReturnsPage, ObservedSessionTotalReturnsQuery, OptionPage, OptionQuery,
+        PortfolioAllocationQuery, PortfolioAllocationResponse, PortfolioFxPage, PortfolioFxQuery,
+        PortfolioScenariosPage, PortfolioScenariosQuery, RankComparisonPage, RankComparisonQuery,
+        RecordedNotionalBarsPage, RecordedNotionalBarsQuery, RecordedPriceProfilePage,
+        RecordedPriceProfileQuery, RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery,
+        RecordedTradePrintsPage, RecordedTradePrintsQuery, ReturnDistributionPage,
+        ReturnDistributionQuery, ScreenPage, ScreenQuery, SectorHeatmapPage, SectorHeatmapQuery,
+        SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionTotalReturnComparisonPage,
         SessionTotalReturnComparisonQuery, SessionTotalReturnsPage, SessionTotalReturnsQuery,
         SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery,
     },
@@ -113,6 +113,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                 )
                 .route_service(
                     "/marketweft.research.v1.Research/CompareSessionTotalReturns",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/GetObservedSessionTotalReturns",
                     service.clone(),
                 )
                 .route_service(
@@ -368,6 +372,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<SessionTotalReturnComparisonQuery>,
     ) -> Result<GrpcResponse<SessionTotalReturnComparisonPage>, Status> {
         unary(request, analytics::evaluate_session_total_return_comparison).await
+    }
+
+    async fn get_observed_session_total_returns(
+        &self,
+        request: GrpcRequest<ObservedSessionTotalReturnsQuery>,
+    ) -> Result<GrpcResponse<ObservedSessionTotalReturnsPage>, Status> {
+        unary(request, analytics::evaluate_observed_session_total_returns).await
     }
 
     async fn get_listing_downside_risk(

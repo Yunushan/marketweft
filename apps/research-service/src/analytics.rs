@@ -8,7 +8,9 @@ use crate::{
         ListingDownsideRiskPage, ListingDownsideRiskQuery, ListingDownsideRiskRow,
         MacroCalendarPage, MacroCalendarQuery, MacroCalendarRow, MarketBreadthSeriesPage,
         MarketBreadthSeriesPoint, MarketBreadthSeriesQuery, MonthlyReturnsClose,
-        MonthlyReturnsPage, MonthlyReturnsQuery, MonthlyReturnsRow, OptionModel, OptionPage,
+        MonthlyReturnsPage, MonthlyReturnsQuery, MonthlyReturnsRow, ObservedSessionTotalReturnLeg,
+        ObservedSessionTotalReturnLegRow, ObservedSessionTotalReturnRow,
+        ObservedSessionTotalReturnsPage, ObservedSessionTotalReturnsQuery, OptionModel, OptionPage,
         OptionQuery, OptionRow, OptionUnderlying, PortfolioAllocationListing,
         PortfolioAllocationQuery, PortfolioAllocationResponse, PortfolioAllocationSample,
         PortfolioFxPage, PortfolioFxQuery, PortfolioFxRate, PortfolioFxRow,
@@ -22,8 +24,8 @@ use crate::{
         RecordedTradePrintsQuery, ReturnDistributionBin, ReturnDistributionPage,
         ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
         SectorClassification, SectorHeatmapGroup, SectorHeatmapListing, SectorHeatmapPage,
-        SectorHeatmapQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
-        SessionRelativeVolumeRow, SessionTotalReturnComparisonPage,
+        SectorHeatmapQuery, SessionCloseObservation, SessionRelativeVolumePage,
+        SessionRelativeVolumeQuery, SessionRelativeVolumeRow, SessionTotalReturnComparisonPage,
         SessionTotalReturnComparisonQuery, SessionTotalReturnComparisonRow, SessionTotalReturnRow,
         SessionTotalReturnsPage, SessionTotalReturnsQuery, SessionWeekdayDistribution,
         SessionWeekdayReturnRow, SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery,
@@ -35,16 +37,18 @@ use axum::http::StatusCode;
 use marketweft_core::{
     monthly_returns, observed_candle_patterns, observed_return_distribution, parse_csv,
     parse_dividend_positions, parse_dividends, parse_exact_utc, parse_replay_dividends,
-    parse_sessions, parse_universe, session_relative_volume, AmericanValuationRequest, BestQuote,
-    CashOptionError, DepthStatus, DepthTape, DividendKind, EquityTargetBook, ExerciseStyle,
-    Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount, FxBook, Instrument,
-    ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose, OptionAnalytics,
-    OptionBook, OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery,
-    PriceBook, PriceObservation, ProfileArea, ReportKind, ScenarioAllocation, ScenarioConfig,
+    parse_sessions, parse_universe, session_relative_volume, AmericanValuationRequest, Bar,
+    BestQuote, CashOptionError, DepthStatus, DepthTape, DividendKind, EquityTargetBook,
+    ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount, FxBook,
+    Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose,
+    ObservedSessionTotalReturn, ObservedSessionTotalReturnSeries, OptionAnalytics, OptionBook,
+    OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook,
+    PriceObservation, ProfileArea, ProviderHistory, ReportKind, ScenarioAllocation, ScenarioConfig,
     ScreenComparisonLeg, ScreenCutoff, SessionReturnClose, SessionTotalReturn,
-    SessionTotalReturnQuery, SessionTotalReturnSeries, StampedDepthLevel, ThreeQuantiles,
-    TradeClassificationConfig, TradeTape, UniverseAction, FORMULA_VERSION, MAX_AMERICAN_STEPS,
-    MAX_BARS, MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
+    SessionTotalReturnPriceSource, SessionTotalReturnQuery, SessionTotalReturnSeries,
+    StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction,
+    FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS, MAX_CANDLE_PATTERN_HITS,
+    MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -74,6 +78,7 @@ pub(crate) enum ResearchPage {
     SessionRelativeVolume(SessionRelativeVolumePage),
     SessionTotalReturns(SessionTotalReturnsPage),
     SessionTotalReturnComparison(SessionTotalReturnComparisonPage),
+    ObservedSessionTotalReturns(ObservedSessionTotalReturnsPage),
     SessionWeekdayReturns(SessionWeekdayReturnsPage),
     ListingDownsideRisk(ListingDownsideRiskPage),
     PortfolioAllocation(PortfolioAllocationResponse),
@@ -111,6 +116,35 @@ impl From<&SessionTotalReturn> for SessionTotalReturnRow {
             percent: row.percent.map(|value| value.to_string()),
             index_ticks: row.index_ticks.map(|value| value.to_string()),
             status: row.status.as_str().to_owned(),
+        }
+    }
+}
+
+impl From<marketweft_core::SessionCloseObservation> for SessionCloseObservation {
+    fn from(observation: marketweft_core::SessionCloseObservation) -> Self {
+        Self {
+            bar_at: observation.bar_at,
+            observed_at: observation.observed_at,
+            action: if observation.withdrawn {
+                "withdraw"
+            } else {
+                "upsert"
+            }
+            .into(),
+        }
+    }
+}
+
+impl From<&ObservedSessionTotalReturn> for ObservedSessionTotalReturnLegRow {
+    fn from(row: &ObservedSessionTotalReturn) -> Self {
+        Self {
+            total_return: Some(SessionTotalReturnRow::from(&row.row)),
+            prior_price_observation: row
+                .prior_price_observation
+                .map(SessionCloseObservation::from),
+            current_price_observation: row
+                .current_price_observation
+                .map(SessionCloseObservation::from),
         }
     }
 }
@@ -1443,6 +1477,154 @@ pub(crate) fn evaluate_session_total_return_comparison(
         },
     );
     Ok(())
+}
+
+pub(crate) fn observed_session_total_returns(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_observed_session_total_returns(request(bytes)?, &mut |page| {
+        emit(ResearchPage::ObservedSessionTotalReturns(page))
+    })
+}
+
+pub(crate) fn evaluate_observed_session_total_returns(
+    query: ObservedSessionTotalReturnsQuery,
+    emit: &mut dyn FnMut(ObservedSessionTotalReturnsPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, MAX_REPLAY_SESSIONS)?;
+    let known = total_return_cutoff(&query.known_at)?;
+    let series = query.series.as_ref().ok_or_else(|| {
+        ApiError::new(StatusCode::BAD_REQUEST, "Provide the series price history.")
+    })?;
+    let series = ParsedObservedReturnLeg::parse(series)?;
+    let benchmark = query
+        .benchmark
+        .as_ref()
+        .map(ParsedObservedReturnLeg::parse)
+        .transpose()?;
+    let sessions = parse_sessions(&query.calendar_csv).map_err(analytical_error)?;
+    let primary = series.as_series();
+    let report: Vec<_> = if let Some(benchmark) = &benchmark {
+        marketweft_core::compare_observed_session_total_returns(
+            &sessions,
+            query.interval_seconds,
+            known,
+            &query.currency,
+            primary,
+            benchmark.as_series(),
+        )
+        .map_err(analytical_error)?
+        .into_iter()
+        .map(|row| (row.series, Some(row.benchmark), row.active_percent))
+        .collect()
+    } else {
+        marketweft_core::observed_session_total_returns(
+            &sessions,
+            primary.prices,
+            SessionTotalReturnQuery {
+                instrument: primary.instrument,
+                currency: &query.currency,
+                interval_seconds: query.interval_seconds,
+                known_through: known,
+                splits_csv: primary.splits_csv,
+                dividends_csv: primary.dividends_csv,
+            },
+        )
+        .map_err(analytical_error)?
+        .into_iter()
+        .map(|row| (row, None, None))
+        .collect()
+    };
+    let series_instrument = series.instrument.to_string();
+    let benchmark_instrument = benchmark.as_ref().map(|leg| leg.instrument.to_string());
+    pages(
+        offset,
+        limit,
+        report.len(),
+        emit,
+        |offset, range, next_offset| ObservedSessionTotalReturnsPage {
+            series_instrument: series_instrument.clone(),
+            benchmark_instrument: benchmark_instrument.clone(),
+            currency: query.currency.clone(),
+            known_at: query.known_at.clone(),
+            interval_seconds: query.interval_seconds,
+            total_rows: report.len() as u32,
+            offset,
+            next_offset,
+            rows: report[range]
+                .iter()
+                .map(
+                    |(series, benchmark, active_percent)| ObservedSessionTotalReturnRow {
+                        series: Some(ObservedSessionTotalReturnLegRow::from(series)),
+                        benchmark: benchmark
+                            .as_ref()
+                            .map(ObservedSessionTotalReturnLegRow::from),
+                        active_percent: active_percent.map(|value| value.to_string()),
+                    },
+                )
+                .collect(),
+        },
+    );
+    Ok(())
+}
+
+enum ObservedReturnPrices {
+    Raw(Vec<Bar>),
+    Provider(ProviderHistory),
+}
+
+struct ParsedObservedReturnLeg<'a> {
+    instrument: Instrument,
+    prices: ObservedReturnPrices,
+    source: &'a ObservedSessionTotalReturnLeg,
+}
+
+impl<'a> ParsedObservedReturnLeg<'a> {
+    fn parse(source: &'a ObservedSessionTotalReturnLeg) -> Result<Self, ApiError> {
+        let instrument = total_return_instrument(&source.instrument)?;
+        let prices = match source.price_kind.as_str() {
+            "raw" => {
+                ObservedReturnPrices::Raw(parse_csv(&source.prices_csv).map_err(analytical_error)?)
+            }
+            "provider" => ObservedReturnPrices::Provider(
+                ProviderHistory::parse(&source.prices_csv).map_err(analytical_error)?,
+            ),
+            _ => {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "Use raw or provider total-return prices.",
+                ))
+            }
+        };
+        Ok(Self {
+            instrument,
+            prices,
+            source,
+        })
+    }
+
+    fn as_series(&self) -> ObservedSessionTotalReturnSeries<'_> {
+        ObservedSessionTotalReturnSeries {
+            instrument: &self.instrument,
+            prices: match &self.prices {
+                ObservedReturnPrices::Raw(bars) => SessionTotalReturnPriceSource::Raw(bars),
+                ObservedReturnPrices::Provider(history) => {
+                    SessionTotalReturnPriceSource::Provider(history)
+                }
+            },
+            splits_csv: self
+                .source
+                .splits_csv
+                .as_deref()
+                .filter(|csv| !csv.is_empty()),
+            dividends_csv: self
+                .source
+                .dividends_csv
+                .as_deref()
+                .filter(|csv| !csv.is_empty()),
+        }
+    }
 }
 
 fn total_return_cutoff(value: &str) -> Result<i64, ApiError> {

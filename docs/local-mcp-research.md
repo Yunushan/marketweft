@@ -141,7 +141,7 @@ Call the read-only `observed_session_total_returns` tool with `calendar_csv`, `c
 
 The response preserves scheduled closes and both provider timestamps. Each `prior_price_observation` or `current_price_observation` contains `bar_at`, `observed_at` and an `upsert` or `withdraw` action. A withdrawn close keeps its observation evidence while the price and any dependent return are null. Raw prices carry null provider evidence. Single-history requests leave the benchmark and active result null. Active returns with two available legs are signed decimal strings in millionths of a percentage point.
 
-The default page contains 200 rows and the maximum is 1,000. Reuse the same inputs and cutoff with `next_offset`. The existing 16 MiB MCP frame limit applies to both histories together. [Replay example](historical-replay.md#price-observation-history-for-total-returns) · [Native wire protocol](historical-replay.md#native-price-observation-replay)
+The default page contains 200 rows and the maximum is 1,000. Reuse the same inputs and cutoff with `next_offset`. The existing 16 MiB MCP frame limit applies to both histories together. [Replay example](historical-replay.md#price-observation-history-for-total-returns) · [Native wire protocol](historical-replay.md#native-price-observation-replay) · [Scoped REST, WebSocket and gRPC](local-rest-research.md#observed-price-histories-for-session-total-returns)
 
 ## Session returns by weekday
 

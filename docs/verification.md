@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.376.0 · Observed total returns over the research service
+
+- The optimized service replays late and corrected final prices, withdrawals, replacements and exact rewind over REST. Tests verify authorized mixed sources, single-series use and rejection of unsupported request fields and source kinds.
+- The WebSocket and gRPC tests match the REST evidence at each cutoff and resume from the returned offset. Formula credentials are refused by all three transports.
+
 ## 0.375.0 · Native provider price-observation replay
 
 - Native wire tests exercise one and two histories, inclusive observation cutoffs, byte-length validation, distinct instrument identities and rejection of incomplete or unsupported input.
