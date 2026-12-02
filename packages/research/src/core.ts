@@ -688,6 +688,42 @@ export interface ScreenRow {
 }
 
 export type ScreenCutoff = { effective: string; known: string };
+
+const universeTotalReturnStatuses = ['complete', 'missing-baseline', 'missing-target', 'missing-interior', 'currency-mismatch'] as const;
+
+export type UniverseTotalReturnQuery = {
+  calendarCsv: string;
+  currency: string;
+  baselineAt: string;
+  effectiveAt: string;
+  knownAt: string;
+  splitsCsv?: string;
+  dividendsCsv?: string;
+};
+
+export type UniverseTotalReturnWindow = {
+  /** Linked index in trillionths of an index point. A complete window starts at 100. */
+  indexTicks: bigint;
+  percentTicks: bigint;
+  splitCount: number;
+  dividendCount: number;
+  splitReportAt: number | null;
+  dividendReportAt: number | null;
+};
+
+export type UniverseTotalReturnRow = {
+  listingId: string;
+  instrument: string;
+  changeId: string;
+  membershipEffectiveAt: number;
+  membershipObservedAt: number;
+  rank: number | null;
+  status: typeof universeTotalReturnStatuses[number];
+  missingCloseAt: number | null;
+  baseline: ScreenPrice | null;
+  current: ScreenPrice | null;
+  window: UniverseTotalReturnWindow | null;
+};
 export interface MarketBreadth {
   advancing: number;
   declining: number;
@@ -1885,6 +1921,7 @@ export interface MarketCore {
     before: ScreenCutoff, after: ScreenCutoff): ScreenComparisonRow[];
   universeScreen(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): ScreenRow[];
+  universeTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseTotalReturnRow[];
   universeScreenReport(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): UniverseScreenReport;
   marketBreadthSeries(membership: string, prices: string, fromAt: string,
@@ -2139,6 +2176,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_portfolio_spin_off_basis_as_of(membershipBytes: number, holdingsBytes: number, actionBytes: number): number;
   mw_universe_screen(membershipBytes: number): number;
   mw_universe_screen_report(membershipBytes: number): number;
+  mw_universe_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
   mw_market_breadth_series(membershipBytes: number, intervalSeconds: number): number;
   mw_compare_universe_ranks(membershipBytes: number): number;
   mw_relative_series(membershipBytes: number): number;
@@ -5024,6 +5062,33 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       const firstBreak = text.indexOf('\n');
       return { breadth: decodeMarketBreadth(text.slice(0, firstBreak).split('\t')),
         rows: decodeScreenRows(text.slice(firstBreak + 1)) };
+    },
+    universeTotalReturnScreen(membership, prices, query) {
+      const { calendarCsv, currency, baselineAt, effectiveAt, knownAt, splitsCsv = '', dividendsCsv = '' } = query;
+      if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
+      screenInput([baselineAt, effectiveAt, knownAt], currency + '\n', membership, prices, calendarCsv, splitsCsv, dividendsCsv);
+      const [memberBytes, priceBytes, calendarBytes, splitBytes] =
+        [membership, prices, calendarCsv, splitsCsv].map(csv => encoder.encode(csv).length);
+      const text = decoder.decode(output(api.mw_universe_total_return_screen(memberBytes, priceBytes, calendarBytes, splitBytes)));
+      if (!text) return [];
+      const asTime = (value: string) => value === '' ? null : Number(value);
+      return text.slice(0, -1).split('\n').map(line => {
+        const fields = line.split('\t');
+        const [listingId, instrument, changeId, effective, observed, rank, status, missing, baseline, current,
+          index, percent, splitCount, dividendCount, splitAt, dividendAt] = fields;
+        if (fields.length !== 16 || !universeTotalReturnStatuses.some(value => value === status)) {
+          throw new Error('Invalid universe total-return evidence.');
+        }
+        return {
+          listingId, instrument, changeId, membershipEffectiveAt: Number(effective), membershipObservedAt: Number(observed),
+          rank: rank === '' ? null : Number(rank), status: status as UniverseTotalReturnRow['status'], missingCloseAt: asTime(missing),
+          baseline: decodeScreenPrice(baseline), current: decodeScreenPrice(current),
+          window: index === '' ? null : {
+            indexTicks: BigInt(index), percentTicks: BigInt(percent), splitCount: Number(splitCount),
+            dividendCount: Number(dividendCount), splitReportAt: asTime(splitAt), dividendReportAt: asTime(dividendAt),
+          },
+        };
+      });
     },
     marketBreadthSeries(membership, prices, fromAt, throughAt, knownAt, intervalSeconds) {
       if (!Number.isInteger(intervalSeconds) || intervalSeconds < 1 || intervalSeconds > 0xffffffff) {

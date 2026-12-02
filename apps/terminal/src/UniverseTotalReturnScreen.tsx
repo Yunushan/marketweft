@@ -1,0 +1,163 @@
+import { useMemo, useState } from 'react'
+import type { MarketCore, ScreenPrice, UniverseTotalReturnRow } from './market-core'
+import { quoteText } from './chart-export'
+import { downloadFile } from './download'
+import { fixed } from './fixed-point'
+import { utc } from './workspace'
+import demoCalendar from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-calendar.csv?raw'
+import demoPrices from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-prices.csv?raw'
+import demoSplits from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-splits.csv?raw'
+import demoDividends from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-dividends.csv?raw'
+
+type Source = { csv: string; source: string }
+type Settings = {
+  membership: string
+  prices: Source
+  calendar: Source
+  splits?: Source
+  dividends?: Source
+  currency: string
+  baselineAt: string
+  redistribute: boolean
+}
+
+const rowStatuses: Record<UniverseTotalReturnRow['status'], string> = {
+  complete: 'Complete',
+  'missing-baseline': 'Missing baseline close',
+  'missing-target': 'Missing target close',
+  'missing-interior': 'Missing intermediate close',
+  'currency-mismatch': 'Dividend currency differs',
+}
+
+const optionalTime = (value: number | null | undefined) => value == null ? '' : utc(value)
+const closeEvidence = (close: ScreenPrice | null) => close ? [fixed(close.ticks, 6), utc(close.observedAt)] : ['', '']
+
+async function readSource(value: FormDataEntryValue | null, label: string, limit: number) {
+  if (!(value instanceof File) || !value.name) return undefined
+  if (!value.size || value.size > limit * 1024 * 1024) throw new Error(label + ' must be a nonempty CSV of at most ' + limit + ' MiB.')
+  const csv = new TextDecoder('utf-8', { fatal: true }).decode(await value.arrayBuffer())
+  return { csv, source: value.name }
+}
+
+function exportRanks(rows: UniverseTotalReturnRow[], settings: Settings, membershipSource: string, effective: string, known: string) {
+  const header = ['listing_id', 'instrument', 'membership_change_id', 'membership_effective_at', 'membership_observed_at',
+    'baseline_at', 'effective_at', 'known_at', 'currency', 'rank', 'status', 'missing_close_at', 'gross_total_return_percent',
+    'linked_index', 'baseline_close', 'baseline_report_at', 'target_close', 'target_report_at', 'split_count',
+    'dividend_count', 'latest_split_report_at', 'latest_dividend_report_at', 'membership_source', 'price_source',
+    'calendar_source', 'split_source', 'dividend_source']
+  const sources = [membershipSource, settings.prices.source, settings.calendar.source,
+    settings.splits?.source ?? '', settings.dividends?.source ?? ''].map(quoteText)
+  const lines = rows.map(row => [
+    quoteText(row.listingId), quoteText(row.instrument), quoteText(row.changeId),
+    utc(row.membershipEffectiveAt), utc(row.membershipObservedAt),
+    settings.baselineAt, effective, known, settings.currency, row.rank ?? '', row.status, optionalTime(row.missingCloseAt),
+    row.window ? fixed(row.window.percentTicks, 6) : '', row.window ? fixed(row.window.indexTicks, 12) : '',
+    ...closeEvidence(row.baseline), ...closeEvidence(row.current), row.window?.splitCount ?? '', row.window?.dividendCount ?? '',
+    optionalTime(row.window?.splitReportAt), optionalTime(row.window?.dividendReportAt), ...sources,
+  ].join(','))
+  downloadFile('universe-total-return-rankings.csv', new Blob([[header.join(','), ...lines].join('\r\n') + '\r\n'],
+    { type: 'text/csv;charset=utf-8' }))
+}
+
+export function UniverseTotalReturnScreen({ core, membership, membershipSource, prices, demo, initialBaseline, effective, known }: {
+  core: MarketCore
+  membership: string
+  membershipSource: string
+  prices: Source | null
+  demo: boolean
+  initialBaseline: string
+  effective: string
+  known: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [applied, setApplied] = useState<Settings>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const settings = applied?.membership === membership ? applied : undefined
+  const report = useMemo(() => {
+    if (!open || !settings) return null
+    try {
+      return { rows: core.universeTotalReturnScreen(membership, settings.prices.csv, {
+        calendarCsv: settings.calendar.csv, currency: settings.currency,
+        baselineAt: settings.baselineAt, effectiveAt: effective, knownAt: known,
+        splitsCsv: settings.splits?.csv, dividendsCsv: settings.dividends?.csv,
+      }) }
+    } catch (cause) {
+      return { error: cause instanceof Error ? cause.message : 'Could not rank the total returns.' }
+    }
+  }, [core, effective, known, membership, open, settings])
+
+  return <details className="replay-panel" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Gross total-return ranking</summary>
+    {open && <>
+      <p>Rank members at the replay cutoff using every scheduled close from the baseline. Splits change the share count and gross dividends are reinvested at the applicable close.</p>
+      {demo && <button className="outline" type="button" disabled={busy} onClick={() => {
+        setError('')
+        setApplied({
+          membership, currency: 'USD', baselineAt: initialBaseline, redistribute: true,
+          prices: { csv: demoPrices, source: 'Synthetic raw closes' },
+          calendar: { csv: demoCalendar, source: 'Synthetic calendar' },
+          splits: { csv: demoSplits, source: 'Synthetic split reports' },
+          dividends: { csv: demoDividends, source: 'Synthetic dividend reports' },
+        })
+      }}>Load total-return ranking demo</button>}
+      <form className="universe-query" onSubmit={async event => {
+        event.preventDefault()
+        const form = new FormData(event.currentTarget)
+        setBusy(true)
+        setError('')
+        try {
+          const [calendar, explicitPrices, splits, dividends] = await Promise.all([
+            readSource(form.get('calendar'), 'Total-return calendar', 1),
+            readSource(form.get('prices'), 'Total-return raw closes', 2),
+            readSource(form.get('splits'), 'Universe split reports', 1),
+            readSource(form.get('dividends'), 'Universe dividend reports', 1),
+          ])
+          const raw = explicitPrices ?? prices
+          if (!calendar || !raw) throw new Error('Supply a session calendar and raw close data.')
+          if (!form.has('authorized')) throw new Error('Confirm permission to display and analyze the selected sources.')
+          const currency = String(form.get('currency')).trim()
+          const baselineAt = String(form.get('baseline')).trim()
+          core.universeTotalReturnScreen(membership, raw.csv, {
+            calendarCsv: calendar.csv, currency, baselineAt, effectiveAt: effective, knownAt: known,
+            splitsCsv: splits?.csv, dividendsCsv: dividends?.csv,
+          })
+          setApplied({ membership, prices: raw, calendar, splits, dividends, currency, baselineAt, redistribute: form.has('redistribute') })
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : 'Could not use these total-return sources.')
+        } finally {
+          setBusy(false)
+        }
+      }}>
+        <label>Total-return baseline (UTC) <input name="baseline" required defaultValue={initialBaseline} disabled={busy} /></label>
+        <label>Total-return quote currency <input name="currency" required pattern="[A-Z]{3}" maxLength={3} defaultValue="USD" disabled={busy} /></label>
+        <label>Total-return calendar CSV <input name="calendar" type="file" accept=".csv,text/csv" required disabled={busy} /></label>
+        <label>Total-return raw closes CSV <input name="prices" type="file" accept=".csv,text/csv" required={!prices} disabled={busy} /></label>
+        {prices && <p>With no closes file selected, use the loaded universe prices after confirming their raw basis.</p>}
+        <label>Universe split reports CSV <input name="splits" type="file" accept=".csv,text/csv" disabled={busy} /></label>
+        <label>Universe dividend reports CSV <input name="dividends" type="file" accept=".csv,text/csv" disabled={busy} /></label>
+        <label><input type="checkbox" name="authorized" required disabled={busy} /> The closes are raw in the selected currency, and I may display and analyze these sources.</label>
+        <label><input type="checkbox" name="redistribute" disabled={busy} /> I may redistribute the evidence from every selected source.</label>
+        <button className="outline" disabled={busy}>Apply total-return sources</button>
+      </form>
+      {(error || report?.error) && <p className="warning" role="alert">{error || report?.error}</p>}
+      {settings && report?.rows && <>
+        <p role="status">Baseline {settings.baselineAt} · Effective {effective} · Known {known}.</p>
+        {report.rows.length === 0 ? <p>No members at these cutoffs.</p> : <div className="replay-table-scroll">
+          <table className="universe-table" aria-label="Universe total-return rankings">
+            <thead><tr><th scope="col">Rank</th><th scope="col">Listing</th><th scope="col">Instrument</th>
+              <th scope="col">Gross total return</th><th scope="col">Evidence</th></tr></thead>
+            <tbody>{report.rows.map(row => <tr key={row.listingId}>
+              <td>{row.rank ?? 'Unranked'}</td><th scope="row">{row.listingId}</th><td>{row.instrument}</td>
+              <td>{row.window ? fixed(row.window.percentTicks, 6) + '%' : 'Unavailable'}</td>
+              <td>{rowStatuses[row.status]}{row.missingCloseAt !== null && <> · <time dateTime={utc(row.missingCloseAt)}>{utc(row.missingCloseAt)}</time></>}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+        <button className="outline" type="button" disabled={!settings.redistribute} onClick={() => {
+          if (settings.redistribute && report.rows) exportRanks(report.rows, settings, membershipSource, effective, known)
+        }}>Download total-return rankings CSV</button>
+      </>}
+    </>}
+  </details>
+}

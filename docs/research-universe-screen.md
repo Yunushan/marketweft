@@ -152,3 +152,21 @@ Call read-only MCP `compare_universe_ranks_as_of` with the same named fields as 
 The Python SDK invokes `marketweft-research rank-compare`. Send eight tab-separated header fields followed by a newline and the membership and prices CSV bytes. The fields are `marketweft-rank-comparison`, `1`, membership byte size, baseline UTC, before effective UTC, before known UTC, after effective UTC and after known UTC.
 
 The response header contains the identifier, protocol and universe ID. Each of the following lines contains 13 tab-separated fields. The listing ID and instrument come first, then five fields for the before snapshot and five for the after snapshot, followed by rank movement. Each snapshot contains its membership evidence, rank, return units, baseline close and target close. Membership evidence is a comma-separated action code, change ID, effective UTC seconds and observed UTC seconds. Action codes are 0 for member, 1 for removed and 2 for delisted. Each close contains its integer ticks and observed UTC seconds separated by a comma. Empty fields represent unavailable values.
+
+## Gross total-return ranking
+
+Use `universeTotalReturnScreen` from the TypeScript research engine to rank members at an independent effective and knowledge cutoff. Supply the universe membership CSV, raw close revision CSV, session calendar and common quote currency. Optional corporate reports use the split or dividend headers with `listing_id` prepended. [Input examples and cutoff walkthrough](universe-screen.md#gross-total-return-ranking).
+
+```ts
+const ranks = engine.universeTotalReturnScreen(membershipCsv, pricesCsv, {
+  calendarCsv,
+  currency: 'USD',
+  baselineAt: '2025-06-02T14:00:00Z',
+  effectiveAt: '2025-06-02T14:10:00Z',
+  knownAt: '2025-06-02T14:12:00Z',
+  splitsCsv,
+  dividendsCsv,
+})
+```
+
+The example places BETA-001 first with `window.percentTicks === 13000000n` and `window.indexTicks === 113000000000000n`. Return percentage ticks have six decimal places and index ticks have twelve. Each row carries its stable listing ID, membership change and observation times, exact endpoint close ticks and their observation times if present. Completed rows also include split and dividend counts and their latest applied report times. Incomplete rows have `null` rank and window. A missing close provides the first relevant `missingCloseAt` UTC timestamp in seconds. A currency mismatch leaves that field `null`. Ranked rows come first, with listing ID ordering for ties and the unranked remainder.

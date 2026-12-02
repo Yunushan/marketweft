@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.377.0 · Point-in-time universe gross total-return ranks
+
+- Rust, Wasm and TypeScript verify independent cutoffs, late and corrected closes, a two-for-one split and a revised gross dividend. They distinguish a missing target close, a missing intermediate close and a missing baseline under a reused ticker.
+- Offline Chromium verifies the original 13% rank, a corrected tie at 2%, the revised 4% rank, membership removal, delisting and byte-identical CSV rewind. Separate browser checks verify authorized CSV import, redistribution controls and preservation of the prior ranks after an invalid baseline.
+
 ## 0.376.0 · Observed total returns over the research service
 
 - The optimized service replays late and corrected final prices, withdrawals, replacements and exact rewind over REST. Tests verify authorized mixed sources, single-series use and rejection of unsupported request fields and source kinds.

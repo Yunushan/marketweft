@@ -212,6 +212,14 @@ shows one advance and one missing close before 14:12, then two advances.
 Expand Market breadth history and run the 300-second grid through 14:27.
 At known 14:11:59 the 14:10 cumulative reading is 2. At known 14:12 it is 3.
 Download the exact interval counts and rewind to reproduce the earlier CSV.
+Expand Gross total-return ranking and load its demo. With the 14:00 UTC
+baseline and effective 14:10 UTC, query known 14:12 to rank BETA-001 first
+at 13%. At known 14:16 the close correction gives both listings rank 1
+at 2%. The known 14:18 dividend revision lifts BETA-001 to 4%. Effective
+14:30 with known 14:34:59 leaves BETA-001 unranked for a missing interior
+close. For the same inputs by file, use universe-membership.csv and the four
+files universe-total-return-calendar.csv, universe-total-return-prices.csv,
+universe-total-return-splits.csv and universe-total-return-dividends.csv.
 Expand Relative returns to compare two listing IDs. Select ALFA-001 and
 BETA-001 at an effective and known time of 14:20 UTC. Use 14:10 UTC as
 the comparison baseline and advance knowledge to 14:25 UTC to see the
@@ -445,6 +453,9 @@ def main():
     files["portfolio-dividend-withholding.csv"] = (fixture / "synthetic-portfolio-dividend-withholding.csv").read_bytes()
     files["split-revisions.csv"] = (fixture / "synthetic-split-revisions.csv").read_bytes()
     files["universe-prices.csv"] = (fixture / "synthetic-universe-prices.csv").read_bytes()
+    for kind in ("calendar", "prices", "splits", "dividends"):
+        name = f"universe-total-return-{kind}.csv"
+        files[name] = (fixture / f"synthetic-{name}").read_bytes()
     files["listing-risk-membership.csv"] = (fixture / "synthetic-listing-risk-membership.csv").read_bytes()
     files["listing-risk-prices.csv"] = (fixture / "synthetic-listing-risk-prices.csv").read_bytes()
     files["cross-section-liquidity.csv"] = (fixture / "synthetic-cross-section-liquidity.csv").read_bytes()

@@ -85,6 +85,13 @@ impl UniverseBook {
             .collect()
     }
 
+    pub(crate) fn listing_instruments(&self) -> BTreeMap<&str, &Instrument> {
+        self.rows
+            .iter()
+            .map(|row| (row.listing_id.as_str(), &row.instrument))
+            .collect()
+    }
+
     pub(crate) fn for_listing(&self, listing_id: &str) -> Option<Self> {
         self.for_listing_observed_by(listing_id, i64::MAX)
     }

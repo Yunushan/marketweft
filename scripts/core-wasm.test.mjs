@@ -3860,3 +3860,36 @@ test('OHLC volatility returns the exact rounded pair for each complete observed 
   }
   assert.throws(() => core.rollingOhlcVolatility(0, bars), /period/);
 });
+
+test('total-return screens keep listed identities, revisions and missing closes at each cutoff', async () => {
+  const [membership, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(
+    ['universe', ...['prices', 'calendar', 'splits', 'dividends'].map(kind => 'universe-total-return-' + kind)]
+      .map(name => readFile(new URL('../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')),
+  );
+  const utc = time => '2025-06-02T' + time + 'Z';
+  const screen = (effective, known) => core.universeTotalReturnScreen(membership, prices, {
+    calendarCsv, currency: 'USD', baselineAt: utc('14:00:00'), effectiveAt: utc(effective), knownAt: utc(known),
+    splitsCsv, dividendsCsv,
+  });
+  const pending = screen('14:10:00', '14:11:59');
+  assert.deepEqual(pending.map(row => [row.listingId, row.rank, row.status]), [
+    ['ALFA-001', 1, 'complete'], ['BETA-001', null, 'missing-target'],
+  ]);
+  const [first] = screen('14:10:00', '14:12:00');
+  assert.equal(first.listingId, 'BETA-001');
+  assert.equal(first.window.indexTicks, 113000000000000n);
+  assert.equal(first.window.splitCount, 1);
+  assert.equal(first.window.dividendCount, 1);
+  assert.deepEqual(screen('14:10:00', '14:16:00').map(row => [row.rank, row.window.percentTicks]), [
+    [1, 2000000n], [1, 2000000n],
+  ]);
+  assert.equal(screen('14:10:00', '14:18:00')[0].window.percentTicks, 4000000n);
+  assert.deepEqual(screen('14:20:00', '14:25:00').map(row => row.listingId), ['BETA-001']);
+  const [gap] = screen('14:30:00', '14:34:59');
+  assert.equal(gap.status, 'missing-interior');
+  assert.equal(gap.missingCloseAt, Date.parse(utc('14:25:00')) / 1000);
+  assert.deepEqual(screen('14:30:00', '14:35:00'), []);
+  const [reidentified] = screen('14:45:00', '14:45:00');
+  assert.deepEqual([reidentified.listingId, reidentified.status], ['BETA-002', 'missing-baseline']);
+  assert.deepEqual(screen('14:10:00', '14:11:59'), pending);
+});

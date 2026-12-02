@@ -5,6 +5,10 @@ use crate::{
 };
 
 pub const MAX_SPLIT_ROWS: usize = 1_000;
+pub(crate) const SPLIT_REVISIONS_HEADER: &str =
+    "instrument,action_id,announced_at,effective_at,observed_at,action,new_shares,old_shares";
+pub(crate) const SPLIT_HEADER: &str =
+    "instrument,announced_at,effective_at,observed_at,new_shares,old_shares";
 const MAX_SHARES: u32 = 1_000_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -208,10 +212,10 @@ pub fn parse_split_revisions(
         .lines()
         .enumerate()
         .filter(|(_, line)| !line.trim().is_empty());
-    const HEADER: &str =
-        "instrument,action_id,announced_at,effective_at,observed_at,action,new_shares,old_shares";
-    if lines.next().map(|(_, line)| line.trim()) != Some(HEADER) {
-        return Err(format!("Expected split revisions header {HEADER}."));
+    if lines.next().map(|(_, line)| line.trim()) != Some(SPLIT_REVISIONS_HEADER) {
+        return Err(format!(
+            "Expected split revisions header {SPLIT_REVISIONS_HEADER}."
+        ));
     }
     let expected = instrument.to_string();
     let mut records = Vec::new();
@@ -276,9 +280,7 @@ pub fn parse_splits(csv: &str, instrument: &Instrument) -> Result<SplitBook, Str
         .lines()
         .enumerate()
         .filter(|(_, line)| !line.trim().is_empty());
-    if lines.next().map(|(_, line)| line.trim())
-        != Some("instrument,announced_at,effective_at,observed_at,new_shares,old_shares")
-    {
+    if lines.next().map(|(_, line)| line.trim()) != Some(SPLIT_HEADER) {
         return Err("Expected corporate actions header instrument,announced_at,effective_at,observed_at,new_shares,old_shares.".into());
     }
     let expected = instrument.to_string();

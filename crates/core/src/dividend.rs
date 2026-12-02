@@ -9,9 +9,9 @@ const MAX_SHARES: u32 = 1_000_000;
 const MAX_POSITIONS: usize = 5_000;
 const MAX_ENTITLEMENT_CHECKS: usize = 2_000_000;
 const MAX_LEDGER_EVENTS: usize = 50_000;
-const GROSS_HEADER: &str =
+pub(crate) const GROSS_HEADER: &str =
     "instrument,dividend_id,announced_at,ex_at,pay_at,observed_at,currency,amount_per_share";
-const WITHHOLDING_HEADER: &str =
+pub(crate) const WITHHOLDING_HEADER: &str =
     "instrument,dividend_id,announced_at,ex_at,pay_at,observed_at,currency,amount_per_share,withholding_per_share";
 
 #[derive(Clone, Debug, Eq, PartialEq)]

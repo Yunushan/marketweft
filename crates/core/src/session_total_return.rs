@@ -4,7 +4,8 @@ use crate::{
     history::valid_second,
     session_weekday_returns::session_final_bars,
     wide_unsigned::WideUnsigned,
-    Bar, Dividend, Instrument, ProviderHistory, Session, SessionReturnClose, Split, SCALE,
+    Bar, Dividend, DividendBook, Instrument, ProviderHistory, Session, SessionReturnClose, Split,
+    SCALE,
 };
 
 const PERCENT_SCALE: u128 = 100 * SCALE as u128;
@@ -142,6 +143,100 @@ enum Event<'a> {
     Cash(&'a Dividend),
 }
 
+#[derive(Default)]
+pub(crate) struct KnownReturnActions {
+    splits: Vec<Split>,
+    dividends: Option<DividendBook>,
+}
+
+impl KnownReturnActions {
+    pub(crate) fn parse(
+        instrument: &Instrument,
+        splits_csv: Option<&str>,
+        dividends_csv: Option<&str>,
+        known: i64,
+    ) -> Result<Self, String> {
+        let splits = if let Some(csv) = splits_csv {
+            let header = csv
+                .trim_start_matches('\u{feff}')
+                .lines()
+                .find(|line| !line.trim().is_empty());
+            if header.is_some_and(|line| line.trim().starts_with("instrument,action_id,")) {
+                crate::parse_split_revisions(csv, instrument)?.known_effective(known)
+            } else {
+                crate::parse_splits(csv, instrument)?
+                    .known_effective(known)
+                    .copied()
+                    .collect()
+            }
+        } else {
+            Vec::new()
+        };
+        let dividends = dividends_csv
+            .map(|csv| crate::parse_replay_dividends(csv, instrument))
+            .transpose()?;
+        Ok(Self { splits, dividends })
+    }
+}
+
+struct SessionReturnResult {
+    observed: ObservedSessionTotalReturn,
+    gross: Option<Ratio>,
+    index: Option<u128>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct LinkedReturnWindow {
+    pub index: u128,
+    pub percent: i128,
+    pub split_count: u32,
+    pub dividend_count: u32,
+    pub split_report_at: Option<i64>,
+    pub dividend_report_at: Option<i64>,
+}
+
+pub(crate) fn linked_return_window(
+    sessions: &[Session],
+    closes: &[i64],
+    currency: &str,
+    known: i64,
+    reports: &KnownReturnActions,
+) -> Result<Option<LinkedReturnWindow>, String> {
+    let rows = calculate_total_returns(
+        sessions,
+        closes.iter().copied().map(Some),
+        None,
+        currency,
+        known,
+        1,
+        reports,
+    )?;
+    let Some(index) = rows.last().and_then(|row| row.index) else {
+        return Ok(None);
+    };
+    let percent = percentage(Ratio {
+        numerator: index,
+        denominator: INDEX_BASE,
+    })
+    .ok_or(PRECISION_ERROR)?;
+    let mut window = LinkedReturnWindow {
+        index,
+        percent,
+        split_count: 0,
+        dividend_count: 0,
+        split_report_at: None,
+        dividend_report_at: None,
+    };
+    for result in rows {
+        let row = result.observed.row;
+        window.split_count += u32::from(row.split_count);
+        window.dividend_count += u32::from(row.dividend_count);
+        window.split_report_at = window.split_report_at.max(row.split_report_at);
+        window.dividend_report_at = window.dividend_report_at.max(row.dividend_report_at);
+    }
+    Ok(Some(window))
+}
+
 impl Event<'_> {
     fn key(&self) -> (i64, u8) {
         match self {
@@ -174,7 +269,7 @@ pub fn observed_session_total_returns(
 ) -> Result<Vec<ObservedSessionTotalReturn>, String> {
     Ok(observe_total_returns(sessions, prices, query)?
         .into_iter()
-        .map(|(row, _)| row)
+        .map(|result| result.observed)
         .collect())
 }
 
@@ -236,14 +331,15 @@ pub fn compare_observed_session_total_returns(
     series
         .into_iter()
         .zip(benchmark)
-        .map(|((series, series_gross), (benchmark, benchmark_gross))| {
-            let active_percent = series_gross
-                .zip(benchmark_gross)
+        .map(|(series, benchmark)| {
+            let active_percent = series
+                .gross
+                .zip(benchmark.gross)
                 .map(|(a, b)| active_percentage(a, b).ok_or(PRECISION_ERROR))
                 .transpose()?;
             Ok(ObservedSessionTotalReturnComparison {
-                series,
-                benchmark,
+                series: series.observed,
+                benchmark: benchmark.observed,
                 active_percent,
             })
         })
@@ -254,7 +350,7 @@ fn observe_total_returns(
     sessions: &[Session],
     prices: SessionTotalReturnPriceSource<'_>,
     query: SessionTotalReturnQuery<'_>,
-) -> Result<Vec<(ObservedSessionTotalReturn, Option<Ratio>)>, String> {
+) -> Result<Vec<SessionReturnResult>, String> {
     let SessionTotalReturnQuery {
         instrument,
         currency,
@@ -266,39 +362,12 @@ fn observe_total_returns(
     if !valid_currency(currency) || !valid_second(known_through) {
         return Err("Use a three-letter uppercase quote currency and exact UTC cutoff.".into());
     }
-    let splits = if let Some(csv) = splits_csv {
-        let header = csv
-            .trim_start_matches('\u{feff}')
-            .lines()
-            .find(|line| !line.trim().is_empty());
-        if header.is_some_and(|line| line.trim().starts_with("instrument,action_id,")) {
-            crate::parse_split_revisions(csv, instrument)?.known_effective(known_through)
-        } else {
-            crate::parse_splits(csv, instrument)?
-                .known_effective(known_through)
-                .copied()
-                .collect()
-        }
-    } else {
-        Vec::new()
-    };
-    let dividends = dividends_csv
-        .map(|csv| crate::parse_replay_dividends(csv, instrument))
-        .transpose()?;
-    let mut events: Vec<_> = splits.iter().map(Event::Split).collect();
-    if let Some(book) = &dividends {
-        events.extend(
-            book.known_reports(known_through)
-                .filter(|report| report.ex_at <= known_through && report.amount_per_share > 0)
-                .map(Event::Cash),
-        );
-    }
-    events.sort_by_key(Event::key);
-
-    let known_bars = match prices {
-        SessionTotalReturnPriceSource::Raw(bars) => {
-            session_final_bars(sessions, bars, interval_seconds, known_through)?
-        }
+    let reports = KnownReturnActions::parse(instrument, splits_csv, dividends_csv, known_through)?;
+    let (known_bars, provider) = match prices {
+        SessionTotalReturnPriceSource::Raw(bars) => (
+            session_final_bars(sessions, bars, interval_seconds, known_through)?,
+            None,
+        ),
         SessionTotalReturnPriceSource::Provider(history) => {
             if history.instrument() != instrument {
                 return Err(
@@ -310,11 +379,45 @@ fn observe_total_returns(
                 .into_iter()
                 .map(|price| price.bar)
                 .collect();
-            session_final_bars(sessions, &bars, interval_seconds, known_through)?
+            (
+                session_final_bars(sessions, &bars, interval_seconds, known_through)?,
+                Some(history),
+            )
         }
     };
+    calculate_total_returns(
+        sessions,
+        known_bars
+            .into_iter()
+            .map(|bar| bar.map(|value| value.close)),
+        provider,
+        currency,
+        known_through,
+        interval_seconds,
+        &reports,
+    )
+}
+
+fn calculate_total_returns(
+    sessions: &[Session],
+    closes: impl Iterator<Item = Option<i64>>,
+    provider: Option<&ProviderHistory>,
+    currency: &str,
+    known_through: i64,
+    interval_seconds: u32,
+    reports: &KnownReturnActions,
+) -> Result<Vec<SessionReturnResult>, String> {
+    let mut events: Vec<_> = reports.splits.iter().map(Event::Split).collect();
+    if let Some(book) = &reports.dividends {
+        events.extend(
+            book.known_reports(known_through)
+                .filter(|report| report.ex_at <= known_through && report.amount_per_share > 0)
+                .map(Event::Cash),
+        );
+    }
+    events.sort_by_key(Event::key);
     let interval = i64::from(interval_seconds);
-    for split in &splits {
+    for split in &reports.splits {
         let t = split.effective_at;
         let candidate = sessions.partition_point(|session| session.close <= t);
         if sessions
@@ -332,9 +435,9 @@ fn observe_total_returns(
     let mut base_seen = false;
     let mut index = None;
     let mut remaining = events.as_slice();
-    for (session, bar) in sessions
+    for (session, close) in sessions
         .iter()
-        .zip(known_bars)
+        .zip(closes)
         .take_while(|(session, _)| session.close <= known_through)
     {
         if !valid_second(session.open)
@@ -349,24 +452,21 @@ fn observe_total_returns(
             return Err("Use a trading date within the supported calendar.".into());
         }
         let last_start = session.open + (session.close - session.open - 1) / interval * interval;
-        let current_price_observation = match prices {
-            SessionTotalReturnPriceSource::Raw(_) => None,
-            SessionTotalReturnPriceSource::Provider(history) => history
-                .latest_observation(last_start, known_through)
-                .map(|report| SessionCloseObservation {
-                    bar_at: last_start,
-                    observed_at: report.observed_at,
-                    withdrawn: report.bar.is_none(),
-                }),
-        };
+        let current_price_observation = provider
+            .and_then(|history| history.latest_observation(last_start, known_through))
+            .map(|report| SessionCloseObservation {
+                bar_at: last_start,
+                observed_at: report.observed_at,
+                withdrawn: report.bar.is_none(),
+            });
         let (actions, rest) =
             remaining.split_at(remaining.partition_point(|event| event.key().0 <= last_start));
         remaining = rest;
         let actions = if rows.is_empty() { &[] } else { actions };
         let adjustment = SessionAdjustments::calculate(actions, currency)?;
-        let current = bar.map(|value| SessionReturnClose {
+        let current = close.map(|ticks| SessionReturnClose {
             at: session.close,
-            ticks: value.close,
+            ticks,
         });
 
         let status = match (prior, current) {
@@ -411,8 +511,8 @@ fn observe_total_returns(
                 .ok_or(PRECISION_ERROR)
             })
             .transpose()?;
-        rows.push((
-            ObservedSessionTotalReturn {
+        rows.push(SessionReturnResult {
+            observed: ObservedSessionTotalReturn {
                 prior_price_observation,
                 current_price_observation,
                 row: SessionTotalReturn {
@@ -439,8 +539,9 @@ fn observe_total_returns(
                     status,
                 },
             },
-            gross_ratio,
-        ));
+            gross: gross_ratio,
+            index,
+        });
         prior = current;
         prior_price_observation = current_price_observation;
     }

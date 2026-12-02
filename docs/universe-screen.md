@@ -61,3 +61,26 @@ Open **Compare ranks at two cutoffs** after loading the price reports. Enter a s
 The table joins the active listings from both sides by listing ID. It shows additions, retained members, removals and delistings. An unranked member displays which exact close is missing. Places gained is the before rank minus the after rank, and appears only when a listing is ranked on both sides. A reused ticker keeps separate rows for its listing IDs.
 
 Download the comparison CSV for both cutoffs, exact close prices, their observation times, and the effective and known timestamps of the selected membership change. Results are ordered by listing ID. The prior comparison remains available after a malformed query. Changing the baseline or either source requires a new comparison.
+
+## Gross total-return ranking
+
+In Universe screen, expand **Gross total-return ranking** and choose **Load total-return ranking demo**. Keep the baseline at 14:00:00 UTC on June 2, 2025. Set the effective and known times in the surrounding universe replay and run the as-of query. The rank uses members effective at the target close. It can use prices from before a listing joined when those prices were already known by the query cutoff.
+
+| Effective UTC | Known UTC | Expected ranking |
+| --- | --- | --- |
+| 14:05:00 | 14:05:00 | ALFA-001 is first at 1%. |
+| 14:10:00 | 14:11:59 | ALFA-001 is first at 2%. BETA-001 has a missing target close. |
+| 14:10:00 | 14:12:00 | BETA-001 is first at 13% after its two-for-one split and 0.25 USD gross dividend. ALFA-001 is second at 2%. |
+| 14:10:00 | 14:16:00 | The corrected BETA-001 close puts both listings at 2% and rank 1. |
+| 14:10:00 | 14:18:00 | A revised dividend lifts BETA-001 to 4% and rank 1. |
+| 14:20:00 | 14:24:59 | BETA-001 is first at 11.207921%. ALFA-001 is second at 4%. |
+| 14:20:00 | 14:25:00 | The known removal leaves BETA-001 in first place. |
+| 14:30:00 | 14:34:59 | BETA-001 is unranked because the 14:25:00 close is missing. Its baseline and target still appear in the CSV. |
+| 14:30:00 | 14:35:00 | The known delisting leaves an empty universe. |
+| 14:45:00 | 14:45:00 | BETA-002 uses the reused ticker and has a missing baseline under its own listing ID. |
+
+The baseline and target must match closes in the supplied chronological session calendar. Every scheduled close in that window needs its own positive raw quote under the listing ID. The price file uses the existing universe price header and selects the latest report known by the query for each exact close. The baseline starts at an index of 100. Each next close links the prior index by the return on the split-adjusted shares plus gross ex-date cash, reinvested at that close. The session engine treats each exact close as an observation of the final one-second interval. An event effective exactly at the close belongs to the following interval. Future-effective events and reports after the known cutoff are excluded. Ranking uses index values in trillionths of an index point. Equal index values share a rank and leave the corresponding gap in the following rank. The terminal shows return percentages with up to six decimal places.
+
+For authorized sources, apply a session calendar, raw closes, a common uppercase quote currency and optional split and dividend reports. Use the [split](corporate-actions.md) and [dividend](cash-dividends.md#replay-your-own-dividend-reports) CSV formats with a leading `listing_id` column. Each listing can have its own revisions. A known applicable dividend in another currency leaves the listing unranked. The screen keeps declared gross cash in the common currency and does no FX conversion. Membership and prices retain their respective 1 MiB and 2 MiB limits. The calendar and each actions file accept up to 1 MiB.
+
+**Download total-return rankings CSV** requires permission to redistribute the selected evidence. It records the exact linked index, reported endpoint closes, rank, membership report, missing close time, latest applied action observations and source names. Returning to the same cutoffs with the same sources reproduces the file. [TypeScript API](research-universe-screen.md#gross-total-return-ranking).

@@ -1229,3 +1229,29 @@ test('the TypeScript SDK preserves point-in-time option quotes, analytics and di
   assert.equal((revised.volatility * 100).toFixed(2), '32.53')
   assert.deepEqual(implied('14:04:00'), initial)
 })
+
+test('universe total-return ranks expose exact ticks and visible action evidence', async () => {
+  const [membership, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(
+    ['universe', ...['prices', 'calendar', 'splits', 'dividends'].map(kind => 'universe-total-return-' + kind)]
+      .map(name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')),
+  )
+  const engine = await createResearchEngine(wasm)
+  const utc = time => '2025-06-02T' + time + 'Z'
+  const query = { calendarCsv, currency: 'USD', baselineAt: utc('14:00:00'),
+    effectiveAt: utc('14:10:00'), knownAt: utc('14:12:00') }
+  const priceOnly = engine.universeTotalReturnScreen(membership, prices, query)
+  assert.deepEqual(priceOnly.map(row => [row.listingId, row.window.percentTicks]), [
+    ['ALFA-001', 2000000n], ['BETA-001', -44000000n],
+  ])
+  const [adjusted] = engine.universeTotalReturnScreen(membership, prices, { ...query, splitsCsv, dividendsCsv })
+  assert.equal(adjusted.listingId, 'BETA-001')
+  assert.equal(adjusted.baseline.ticks, 50000000n)
+  assert.equal(adjusted.current.ticks, 28000000n)
+  assert.equal(adjusted.current.observedAt, Date.parse(query.knownAt) / 1000)
+  assert.equal(adjusted.window.percentTicks, 13000000n)
+  const [revised] = engine.universeTotalReturnScreen(membership, prices, {
+    ...query, splitsCsv, dividendsCsv, knownAt: utc('14:18:00'),
+  })
+  assert.equal(revised.window.dividendReportAt, Date.parse(utc('14:18:00')) / 1000)
+  assert.equal(revised.window.percentTicks, 4000000n)
+})

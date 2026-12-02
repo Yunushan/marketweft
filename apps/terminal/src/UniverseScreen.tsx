@@ -9,6 +9,7 @@ import { RankComparison } from './RankComparison'
 import { MarketBreadthHistory } from './MarketBreadthHistory'
 import { JointScenarios } from './JointScenarios'
 import { PortfolioAllocation } from './PortfolioAllocation'
+import { UniverseTotalReturnScreen } from './UniverseTotalReturnScreen'
 import demoPrices from '../../../crates/core/tests/fixtures/synthetic-universe-prices.csv?raw'
 
 const CrossSectionReplay = lazy(async () => {
@@ -175,6 +176,8 @@ export function UniverseScreen({
       {(report?.error || error) && (
         <p className="warning" role="alert">{report?.error || error}</p>
       )}
+      <UniverseTotalReturnScreen core={core} membership={membership} membershipSource={membershipSource}
+        prices={prices} demo={demo} initialBaseline={firstCutoff} effective={effective} known={known} />
       {prices && <MarketBreadthHistory core={core} membership={membership} membershipSource={membershipSource}
         prices={prices.csv} priceSource={prices.source} baseline={baseline} effective={effective} known={known} />}
       {prices && <RankComparison core={core} membership={membership} membershipSource={membershipSource}

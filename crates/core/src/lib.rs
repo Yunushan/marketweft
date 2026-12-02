@@ -99,6 +99,7 @@ mod tick_bars;
 mod timeframe;
 mod ultimate;
 mod universe;
+mod universe_total_return;
 mod vigor_and_demarker;
 mod volume_bars;
 mod volume_movement;
@@ -313,11 +314,11 @@ pub use sector::{Classification, Heatmap, HeatmapComparison, HeatmapListing, Sec
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};
 pub use session_total_return::{
     compare_observed_session_total_returns, compare_session_total_returns,
-    observed_session_total_returns, session_total_returns, ObservedSessionTotalReturn,
-    ObservedSessionTotalReturnComparison, ObservedSessionTotalReturnSeries,
-    SessionCloseObservation, SessionTotalReturn, SessionTotalReturnComparison,
-    SessionTotalReturnPriceSource, SessionTotalReturnQuery, SessionTotalReturnSeries,
-    TotalReturnStatus,
+    observed_session_total_returns, session_total_returns, LinkedReturnWindow,
+    ObservedSessionTotalReturn, ObservedSessionTotalReturnComparison,
+    ObservedSessionTotalReturnSeries, SessionCloseObservation, SessionTotalReturn,
+    SessionTotalReturnComparison, SessionTotalReturnPriceSource, SessionTotalReturnQuery,
+    SessionTotalReturnSeries, TotalReturnStatus,
 };
 pub use session_weekday_returns::{
     session_weekday_returns, SessionReturnClose, SessionReturnPoint, SessionWeekday,
@@ -335,6 +336,9 @@ pub use timeframe::{
 };
 pub use ultimate::ultimate_oscillator;
 pub use universe::{parse_universe, UniverseAction, UniverseBook, UniverseChange};
+pub use universe_total_return::{
+    UniverseTotalReturnQuery, UniverseTotalReturnRow, UniverseTotalReturnStatus,
+};
 pub use vigor_and_demarker::{demarker, relative_vigor, RelativeVigorValue};
 pub use volume_bars::VolumeBar;
 pub use volume_movement::{ease_of_movement, negative_volume_index};

@@ -1,0 +1,2 @@
+listing_id,instrument,action_id,announced_at,effective_at,observed_at,action,new_shares,old_shares
+BETA-001,DEMO:BETA,BETA-SPLIT,2025-06-02T13:55:00Z,2025-06-02T14:07:00Z,2025-06-02T14:01:00Z,split,2,1
