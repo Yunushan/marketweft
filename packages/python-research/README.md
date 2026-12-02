@@ -398,3 +398,5 @@ Call `engine.screen_universe_net_total_return(membership_csv, prices_csv, calend
 ## Net total-return sector heatmap
 
 Call `sector_net_total_return_heatmap(membership_csv, prices_csv, sectors_csv, calendar_csv, currency=..., baseline_at=..., effective_at=..., known_at=...)` with optional `splits_csv` and `dividends_csv`. Its `NetSectorHeatmap` exposes integer contribution ticks, both weight totals and separate `missing_withholding_at` and `missing_close_at` values. The SDK reconciles each sector and listing to the full snapshot. [Net sector methodology and native protocol](../../docs/sector-heatmap.md#net-total-return-sector-heatmap).
+
+The installed MCP server exposes the same net sector snapshot through `sector_net_total_return_heatmap_as_of` with bounded continuation pages. [MCP arguments and paging](../../docs/local-mcp-research.md#net-total-return-sector-heatmap).

@@ -68,7 +68,7 @@ class McpTest(unittest.TestCase):
         tools = replies[2]["result"]["tools"]
         self.assertEqual([item["name"] for item in tools],
                          [mcp.TOOL_NAME, mcp.SCREEN_TOOL_NAME, mcp.UNIVERSE_TOTAL_RETURN_TOOL_NAME,
-                          mcp.UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME, mcp.GROSS_SECTOR_HEATMAP_TOOL_NAME, mcp.GROSS_SECTOR_COMPARISON_TOOL_NAME,
+                          mcp.UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME, mcp.GROSS_SECTOR_HEATMAP_TOOL_NAME, mcp.NET_SECTOR_HEATMAP_TOOL_NAME, mcp.GROSS_SECTOR_COMPARISON_TOOL_NAME,
                           mcp.RANK_COMPARISON_TOOL_NAME, mcp.FINANCIAL_TOOL_NAME,
                           mcp.OPTION_SNAPSHOT_TOOL_NAME, mcp.AMERICAN_OPTION_TOOL_NAME, mcp.MONTHLY_RETURNS_TOOL_NAME,
                           mcp.MACRO_CALENDAR_TOOL_NAME, mcp.PORTFOLIO_SCENARIOS_TOOL_NAME, mcp.PORTFOLIO_FX_TOOL_NAME,

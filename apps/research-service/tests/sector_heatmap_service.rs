@@ -295,6 +295,7 @@ async fn websocket_and_typed_grpc_match_resumed_rest_page() {
 }
 
 const GROSS_ROUTE: &str = "/v1/universe/sector-total-return";
+const NET_ROUTE: &str = "/v1/universe/sector-net-total-return";
 const GROSS_PRICES: &str =
     include_str!("../../../crates/core/tests/fixtures/synthetic-universe-total-return-prices.csv");
 const CALENDAR: &str = include_str!(
@@ -304,6 +305,9 @@ const SPLITS: &str =
     include_str!("../../../crates/core/tests/fixtures/synthetic-universe-total-return-splits.csv");
 const DIVIDENDS: &str = include_str!(
     "../../../crates/core/tests/fixtures/synthetic-universe-total-return-dividends.csv"
+);
+const WITHHOLDING: &str = include_str!(
+    "../../../crates/core/tests/fixtures/synthetic-universe-net-total-return-dividends.csv"
 );
 
 fn utc(time: &str) -> String {
@@ -373,6 +377,181 @@ fn grpc_request<T: DeserializeOwned>(query: &Value, token: Option<&str>) -> toni
             .insert("authorization", format!("Bearer {token}").parse().unwrap());
     }
     request
+}
+
+#[tokio::test]
+async fn net_heatmap_pages_preserve_withholding_evidence_and_full_sector_totals() {
+    let server = ResearchProcess::start(Settings::default());
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut grpc = ResearchClient::new(channel);
+    let app = router();
+    let net_query = |effective, known| {
+        let mut query = gross_query(effective, known);
+        query["dividends_csv"] = json!(WITHHOLDING);
+        query
+    };
+    let mut original = net_query("14:10:00", "14:12:00");
+    for (token, http, rpc) in [
+        (None, StatusCode::UNAUTHORIZED, Code::Unauthenticated),
+        (
+            Some(FORMULA_TOKEN),
+            StatusCode::FORBIDDEN,
+            Code::PermissionDenied,
+        ),
+        (
+            Some(OPTIONS_TOKEN),
+            StatusCode::FORBIDDEN,
+            Code::PermissionDenied,
+        ),
+    ] {
+        assert_eq!(rest_route(&app, NET_ROUTE, token, &original).await.0, http);
+        assert!(matches!(
+            timeout(IO_DEADLINE, connect_async(socket_request(&server, NET_ROUTE, token))).await.unwrap(),
+            Err(Error::Http(response)) if response.status() == http
+        ));
+        let error = grpc
+            .get_sector_net_total_return_heatmap(grpc_request(&original, token))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), rpc);
+    }
+
+    original["offset"] = json!(1);
+    let (_, rewind) = rest_route(&app, NET_ROUTE, Some(SCREEN_TOKEN), &original).await;
+    let row = &rewind["groups"][0]["listings"][0]["ranking"];
+    assert_eq!(row["status"], "missing-withholding");
+    assert_eq!(row["missing_withholding_at"], second(ACTIVE));
+    assert!(row["missing_close_at"].is_null() && row["rank"].is_null() && row["window"].is_null());
+    assert_eq!(row["current"]["ticks"], "28000000");
+    let (_, gross) = rest_route(&app, GROSS_ROUTE, Some(SCREEN_TOKEN), &original).await;
+    let gross_rank = &gross["groups"][0]["listings"][0]["ranking"];
+    assert_eq!(gross_rank["window"]["percent_ticks"], "13000000");
+    assert!(gross_rank.get("missing_withholding_at").is_none());
+
+    for (effective, known, known_weight, covered, contribution) in [
+        ("14:00:00", "14:00:00", 600_000, 600_000, Some("0")),
+        ("14:05:00", "14:05:00", 600_000, 600_000, Some("1000000")),
+        ("14:10:00", "14:11:59", 1_000_000, 600_000, Some("1200000")),
+        ("14:10:00", "14:12:00", 1_000_000, 600_000, Some("1200000")),
+        (
+            "14:10:00",
+            "14:13:00",
+            1_000_000,
+            1_000_000,
+            Some("6240000"),
+        ),
+        (
+            "14:10:00",
+            "14:16:00",
+            1_000_000,
+            1_000_000,
+            Some("2000000"),
+        ),
+        (
+            "14:10:00",
+            "14:18:00",
+            1_000_000,
+            1_000_000,
+            Some("1840000"),
+        ),
+        (
+            "14:10:00",
+            "14:19:00",
+            1_000_000,
+            1_000_000,
+            Some("1600000"),
+        ),
+        ("14:10:00", "14:21:00", 1_000_000, 600_000, Some("1200000")),
+        ("14:20:00", "14:25:00", 400_000, 400_000, None),
+        ("14:30:00", "14:34:59", 400_000, 0, None),
+        ("14:30:00", "14:35:00", 0, 0, None),
+        ("14:45:00", "14:45:00", 0, 0, None),
+    ] {
+        let mut request = net_query(effective, known);
+        let frames = stream_frames(&server, NET_ROUTE, &request).await;
+        assert!(!frames.is_empty());
+        for (offset, frame) in frames.iter().enumerate() {
+            request["offset"] = json!(offset);
+            let (status, page) = rest_route(&app, NET_ROUTE, Some(SCREEN_TOKEN), &request).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            assert_eq!(page["known_weight"], known_weight);
+            assert_eq!(page["covered_weight"], covered);
+            if let Some(contribution) = contribution {
+                assert_eq!(page["contribution_units"], contribution);
+            } else if covered == 0 {
+                assert!(page["contribution_units"].is_null());
+            }
+            let typed = grpc
+                .get_sector_net_total_return_heatmap(grpc_request(&request, Some(SCREEN_TOKEN)))
+                .await
+                .unwrap()
+                .into_inner();
+            assert_eq!(serde_json::to_value(typed).unwrap(), page);
+            assert_eq!(frame, &json!({"type": "page", "page": page}));
+            let group = &page["groups"][0];
+            let row = &group["listings"][0]["ranking"];
+            if known == "14:18:00" {
+                assert_eq!(group["sector"], "Technology");
+                assert_eq!(group["weighted_return_units"], "1840000");
+                assert_eq!(group["breadth"]["advancing"], 2);
+                assert_eq!(row["rank"], offset + 1);
+                assert_eq!(
+                    row["listing_id"],
+                    if offset == 0 { "ALFA-001" } else { "BETA-001" }
+                );
+            }
+            if (known == "14:11:59" && offset == 1) || known == "14:34:59" {
+                assert_eq!(
+                    row["status"],
+                    if offset == 1 {
+                        "missing-target"
+                    } else {
+                        "missing-interior"
+                    }
+                );
+                assert!(row.get("missing_withholding_at").is_none());
+            }
+            if known == "14:35:00" {
+                assert_eq!(page["groups"], json!([]));
+            }
+        }
+        if frames.len() > 1 {
+            assert_eq!(
+                stream_frames(&server, NET_ROUTE, &request).await,
+                frames[1..]
+            );
+        }
+    }
+    assert_eq!(
+        rest_route(&app, NET_ROUTE, Some(SCREEN_TOKEN), &original)
+            .await
+            .1,
+        rewind
+    );
+    original["limit"] = json!(0);
+    assert_eq!(
+        rest_route(&app, NET_ROUTE, Some(SCREEN_TOKEN), &original)
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        stream_frames(&server, NET_ROUTE, &original).await[0]["status"],
+        400
+    );
+    assert_eq!(
+        grpc.get_sector_net_total_return_heatmap(grpc_request(&original, Some(SCREEN_TOKEN)))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::InvalidArgument
+    );
 }
 
 #[tokio::test]

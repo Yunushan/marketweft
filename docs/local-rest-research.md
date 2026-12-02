@@ -22,6 +22,7 @@ The service prints the bound loopback address. The port defaults to 4174. Set `M
 | `POST /v1/universe/screen` | `MARKETWEFT_SCREEN_TOKEN` | `membership_csv`, `prices_csv`, `baseline_at`, `effective_at` and `known_at` |
 | `POST /v1/universe/sector-heatmap` | `MARKETWEFT_SCREEN_TOKEN` | Membership, price and sector CSVs and exact baseline, effective and known UTC cutoffs |
 | `POST /v1/universe/sector-total-return` | `MARKETWEFT_SCREEN_TOKEN` | Membership, raw closes, sector and session calendar CSVs with a quote currency, three UTC cutoffs and optional corporate reports |
+| `POST /v1/universe/sector-net-total-return` | `MARKETWEFT_SCREEN_TOKEN` | Sector attribution for net total returns using reported dividend withholding |
 | `POST /v1/universe/sector-total-return-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Gross sector heatmap inputs with a shared baseline and two independent effective and knowledge cutoff pairs |
 | `POST /v1/universe/breadth-series` | `MARKETWEFT_SCREEN_TOKEN` | Membership and prices CSV, UTC start, end and known cutoffs, and a whole-second interval |
 | `POST /v1/universe/total-return` | `MARKETWEFT_SCREEN_TOKEN` | Membership, raw closes and session calendar CSVs with a quote currency, three UTC cutoffs and optional corporate reports |
@@ -107,6 +108,14 @@ Set `limit` from 1 to 1,000 listings, with a default of 200. The `offset` range 
 Open `/v1/universe/sector-total-return/stream` with the same credential and send the JSON query as the first text frame. The WebSocket sends REST-shaped pages and closes after the terminal page. Call unary `marketweft.research.v1.Research/GetSectorTotalReturnHeatmap` with `SectorTotalReturnHeatmapQuery` for the typed page over HTTP/2. The screen scope, quotas, admission rules and audit apply to all three transports. [Research Protobuf schema](../apps/research-service/proto/research.proto).
 
 With the bundled inputs and effective close at 14:10 UTC, the 14:11:59 knowledge cutoff covers 600,000 of 1,000,000 weight units. The late close at 14:12 brings the universe contribution to 6.4% and Financials to 13%. The revised classification places both listings in Technology at 14:16. After the 14:18 dividend revision both pages of that sector report the same 2.8% weighted return. [Fixture results and cutoff sequence](sector-heatmap.md#gross-total-return-sector-heatmap).
+
+## Net total-return sector heatmaps
+
+Send `POST /v1/universe/sector-net-total-return` with the screen credential. Supply the standalone sector heatmap inputs and optional listing-scoped `dividends_csv` with the last column `withholding_per_share`. Connect to `/v1/universe/sector-net-total-return/stream` for WebSocket and send the same query in one JSON text frame. For unary gRPC, use `marketweft.research.v1.Research/GetSectorNetTotalReturnHeatmap` with `SectorTotalReturnHeatmapQuery`. [Standalone inputs and pagination](#gross-total-return-sector-heatmaps) · [Protobuf schema](../apps/research-service/proto/research.proto).
+
+Pages keep full snapshot totals and the complete totals for each represented sector. Each listing keeps its full-universe net rank and sector classification. The `missing-withholding` status carries the first affected session close in `missing_withholding_at` as UTC epoch seconds. Other rows omit this field in JSON and leave it absent in Protobuf. Each missing price keeps its existing status and `missing_close_at`. Repeat the original source reports and cutoffs with `next_offset` to continue, including after a WebSocket reconnect. [Reported withholding rules and fixture](sector-heatmap.md#net-total-return-sector-heatmap).
+
+In the fixture at effective 14:10 UTC on June 2, 2025, known 14:12 leaves 60% covered weight and 1.2% contribution. At known 14:13 the universe contribution is 6.24%. At known 14:18, both pages with `limit` set to 1 carry Technology's 1.84% weighted net total return. [Read-only MCP](local-mcp-research.md#net-total-return-sector-heatmap).
 
 ## Compare gross total-return sector heatmaps
 
@@ -323,6 +332,7 @@ Use a Protobuf client over HTTP/2 at the printed service address. The default lo
 | `GetMarketBreadthSeries` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetRecordedPriceProfile` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetSectorTotalReturnHeatmap` | `MARKETWEFT_SCREEN_TOKEN` |
+| `GetSectorNetTotalReturnHeatmap` | `MARKETWEFT_SCREEN_TOKEN` |
 | `CompareSectorTotalReturnHeatmaps` | `MARKETWEFT_SCREEN_TOKEN` |
 | `ScreenUniverseTotalReturn` | `MARKETWEFT_SCREEN_TOKEN` |
 | `ScreenUniverseNetTotalReturn` | `MARKETWEFT_SCREEN_TOKEN` |

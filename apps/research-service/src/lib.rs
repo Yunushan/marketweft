@@ -549,6 +549,14 @@ fn route_authority(
             get(websocket::sector_total_return_heatmap),
         )
         .route(
+            "/v1/universe/sector-net-total-return",
+            post(sector_net_total_return_heatmap),
+        )
+        .route(
+            "/v1/universe/sector-net-total-return/stream",
+            get(websocket::sector_net_total_return_heatmap),
+        )
+        .route(
             "/v1/universe/sector-total-return-comparison",
             post(sector_total_return_comparison),
         )
@@ -1103,6 +1111,19 @@ async fn sector_total_return_heatmap(
         request,
         Scope::Screen,
         analytics::sector_total_return_heatmap,
+    )
+    .await
+}
+
+async fn sector_net_total_return_heatmap(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Screen,
+        analytics::sector_net_total_return_heatmap,
     )
     .await
 }

@@ -44,16 +44,15 @@ use marketweft_core::{
     parse_sessions, parse_universe, session_relative_volume, AmericanValuationRequest, Bar,
     BestQuote, CashOptionError, Classification, DepthStatus, DepthTape, DividendKind,
     EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount,
-    FxBook, GrossSectorGroup, GrossSectorHeatmap, Instrument, ListingRiskQuery, MacroCalendar,
-    MarketBreadth, MonthWindow, MonthlyClose, ObservedSessionTotalReturn,
-    ObservedSessionTotalReturnSeries, OptionAnalytics, OptionBook, OptionSide, PortfolioBook,
-    PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook, PriceObservation, ProfileArea,
-    ProviderHistory, ReportKind, ScenarioAllocation, ScenarioConfig, ScreenComparisonLeg,
-    ScreenCutoff, SessionReturnClose, SessionTotalReturn, SessionTotalReturnPriceSource,
-    SessionTotalReturnQuery, SessionTotalReturnSeries, StampedDepthLevel, ThreeQuantiles,
-    TradeClassificationConfig, TradeTape, UniverseAction, UniverseTotalReturnQuery,
-    UniverseTotalReturnRow, FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS, MAX_CANDLE_PATTERN_HITS,
-    MAX_MONTHLY_RETURN_YEARS,
+    FxBook, Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose,
+    ObservedSessionTotalReturn, ObservedSessionTotalReturnSeries, OptionAnalytics, OptionBook,
+    OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook,
+    PriceObservation, ProfileArea, ProviderHistory, ReportKind, ScenarioAllocation, ScenarioConfig,
+    ScreenComparisonLeg, ScreenCutoff, SectorTotalReturnGroup, SectorTotalReturnHeatmap,
+    SessionReturnClose, SessionTotalReturn, SessionTotalReturnPriceSource, SessionTotalReturnQuery,
+    SessionTotalReturnSeries, StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig,
+    TradeTape, UniverseAction, UniverseTotalReturnQuery, UniverseTotalReturnRow, FORMULA_VERSION,
+    MAX_AMERICAN_STEPS, MAX_BARS, MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -2373,9 +2372,33 @@ pub(crate) fn sector_total_return_heatmap(
     })
 }
 
+pub(crate) fn sector_net_total_return_heatmap(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_sector_net_total_return_heatmap(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SectorTotalReturnHeatmap(page))
+    })
+}
+
 pub(crate) fn evaluate_sector_total_return_heatmap(
     query: SectorTotalReturnHeatmapQuery,
     emit: &mut dyn FnMut(SectorTotalReturnHeatmapPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_sector_returns(query, emit, false)
+}
+
+pub(crate) fn evaluate_sector_net_total_return_heatmap(
+    query: SectorTotalReturnHeatmapQuery,
+    emit: &mut dyn FnMut(SectorTotalReturnHeatmapPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_sector_returns(query, emit, true)
+}
+
+fn evaluate_sector_returns(
+    query: SectorTotalReturnHeatmapQuery,
+    emit: &mut dyn FnMut(SectorTotalReturnHeatmapPage) -> bool,
+    reported_net: bool,
 ) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
     let params = universe_return_query(
@@ -2387,15 +2410,18 @@ pub(crate) fn evaluate_sector_total_return_heatmap(
     )?;
     let universe = parse_universe(&query.membership_csv).map_err(analytical_error)?;
     let prices = PriceBook::parse(&universe, &query.prices_csv).map_err(analytical_error)?;
-    let heatmap = prices
-        .sector_total_return_heatmap(&query.sectors_csv, params)
-        .map_err(analytical_error)?;
-    let settings = GrossSectorSettings {
+    let heatmap = if reported_net {
+        prices.sector_net_total_return_heatmap(&query.sectors_csv, params)
+    } else {
+        prices.sector_total_return_heatmap(&query.sectors_csv, params)
+    }
+    .map_err(analytical_error)?;
+    let settings = SectorReturnSettings {
         universe: universe.name(),
         currency: &query.currency,
         baseline_at: &query.baseline_at,
     };
-    let snapshot = GrossSectorSnapshot::new(&heatmap, [&query.effective_at, &query.known_at]);
+    let snapshot = SectorReturnSnapshot::new(&heatmap, [&query.effective_at, &query.known_at]);
     pages(offset, limit, snapshot.total, emit, |offset, _, _| {
         snapshot.page(&settings, offset, limit)
     });
@@ -2449,16 +2475,16 @@ pub(crate) fn evaluate_sector_total_return_comparison(
             },
         )
         .map_err(analytical_error)?;
-    let settings = GrossSectorSettings {
+    let settings = SectorReturnSettings {
         universe: universe.name(),
         currency: &query.currency,
         baseline_at: &query.baseline_at,
     };
-    let before = GrossSectorSnapshot::new(
+    let before = SectorReturnSnapshot::new(
         &maps.before,
         [&query.before_effective_at, &query.before_known_at],
     );
-    let after = GrossSectorSnapshot::new(&maps.after, after_times);
+    let after = SectorReturnSnapshot::new(&maps.after, after_times);
     pages(
         offset,
         limit,
@@ -2474,21 +2500,21 @@ pub(crate) fn evaluate_sector_total_return_comparison(
     Ok(())
 }
 
-struct GrossSectorSettings<'a> {
+struct SectorReturnSettings<'a> {
     universe: &'a str,
     currency: &'a str,
     baseline_at: &'a str,
 }
 
-struct GrossSectorSnapshot<'a, 'u> {
-    heatmap: &'a GrossSectorHeatmap<'u>,
+struct SectorReturnSnapshot<'a, 'u> {
+    heatmap: &'a SectorTotalReturnHeatmap<'u>,
     times: [&'a str; 2],
     total: usize,
-    groups: Vec<(Range<usize>, &'a GrossSectorGroup<'u>)>,
+    groups: Vec<(Range<usize>, &'a SectorTotalReturnGroup<'u>)>,
 }
 
-impl<'a, 'u> GrossSectorSnapshot<'a, 'u> {
-    fn new(heatmap: &'a GrossSectorHeatmap<'u>, times: [&'a str; 2]) -> Self {
+impl<'a, 'u> SectorReturnSnapshot<'a, 'u> {
+    fn new(heatmap: &'a SectorTotalReturnHeatmap<'u>, times: [&'a str; 2]) -> Self {
         let (total, groups) = listing_ranges(&heatmap.groups, |group| group.listings.len());
         Self {
             heatmap,
@@ -2500,7 +2526,7 @@ impl<'a, 'u> GrossSectorSnapshot<'a, 'u> {
 
     fn page(
         &self,
-        settings: &GrossSectorSettings<'_>,
+        settings: &SectorReturnSettings<'_>,
         offset: u32,
         limit: usize,
     ) -> SectorTotalReturnHeatmapPage {

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.388.0 · Net sector research transports
+
+- Scoped REST, resumed WebSocket and typed gRPC agree on the net rank, separate close and withholding gaps, and full aggregates when a sector spans pages. The fixture verifies exact zero contribution, membership changes, screen authorization and cutoff rewind.
+- Read-only MCP agrees with the running service and browser WebAssembly across 16 cutoff queries and 26 net pages. The legacy gross sector route and gross MCP tool reproduce the same original ranking.
+
 ## 0.387.0 · Point-in-time net sector attribution
 
 - Native and WebAssembly heatmap bodies match byte for byte across sixteen cutoff queries. Rust and the SDKs verify known versus covered weight, late closes and withheld amounts, the sector move, removals and delisting.

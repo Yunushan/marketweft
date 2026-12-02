@@ -83,6 +83,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                     service.clone(),
                 )
                 .route_service(
+                    "/marketweft.research.v1.Research/GetSectorNetTotalReturnHeatmap",
+                    service.clone(),
+                )
+                .route_service(
                     "/marketweft.research.v1.Research/CompareSectorTotalReturnHeatmaps",
                     service.clone(),
                 )
@@ -321,6 +325,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<SectorTotalReturnHeatmapQuery>,
     ) -> Result<GrpcResponse<SectorTotalReturnHeatmapPage>, Status> {
         unary(request, analytics::evaluate_sector_total_return_heatmap).await
+    }
+
+    async fn get_sector_net_total_return_heatmap(
+        &self,
+        request: GrpcRequest<SectorTotalReturnHeatmapQuery>,
+    ) -> Result<GrpcResponse<SectorTotalReturnHeatmapPage>, Status> {
+        unary(request, analytics::evaluate_sector_net_total_return_heatmap).await
     }
 
     async fn compare_sector_total_return_heatmaps(

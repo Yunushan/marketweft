@@ -219,6 +219,12 @@ The tool pages listings in sector order and retains the full coverage, breadth a
 
 At effective 14:10:00 UTC and known 14:18:00 UTC on June 2, 2025, the fixture gives one Technology group with two members and a weighted return of `"2800000"`. With `limit: 1`, the second page returns the remaining listing and the same Technology totals. [Native protocol and Python example](sector-heatmap.md#native-and-python-gross-sector-heatmaps).
 
+## Net total-return sector heatmap
+
+Call `sector_net_total_return_heatmap_as_of` with the membership, raw prices, sector and calendar CSVs, the quote currency and the three UTC cutoffs. Supply optional split and dividend CSVs with their leading listing ID column. Dividend reports can include the trailing `withholding_per_share` column. [Authorized inputs and calculation](sector-heatmap.md#net-total-return-sector-heatmap).
+
+Every page preserves the full universe and represented sector totals while returning a slice of the listings. Contributions and net returns use exact decimal strings. An unavailable net rank may carry `missing_withholding_at` for the first affected close or `missing_close_at` for an unavailable price. Reuse the same CSVs and cutoffs and pass `next_offset` as `offset` to continue. [Scoped REST, WebSocket and gRPC](local-rest-research.md#net-total-return-sector-heatmaps).
+
 ## Compare gross sector heatmaps
 
 Call `compare_sector_total_return_heatmaps_as_of` with the authorized membership, raw close, sector and session calendar CSV texts. The baseline, quote currency and optional split and dividend reports are shared. Supply `before_effective_at`, `before_known_at`, `after_effective_at` and `after_known_at` as exact UTC times. The read-only tool returns each side's original ranked snapshot and cutoff evidence. [Comparison inputs and example](sector-heatmap.md#compare-two-gross-sector-heatmaps).

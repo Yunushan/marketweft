@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from marketweft_research import NetSectorHeatmap, ResearchEngine, ResearchError
 from marketweft_research import mcp
-from test_universe_total_return import ENGINE, INPUTS, fixture, seconds, utc
+from test_universe_total_return import ENGINE, INPUTS, fixture, mcp_request, seconds, utc
 
 SECTOR_INPUTS = {**INPUTS, "sectors_csv": fixture("universe-sectors")}
 
@@ -223,6 +223,73 @@ class SectorTotalReturnHeatmapTest(unittest.TestCase):
             self.assertEqual(replies[number]["error"]["code"], -32602)
         for number in (15, 16):
             self.assertTrue(replies[number]["result"]["isError"])
+
+    def test_read_only_net_sector_tool_repeats_totals_and_uses_separate_gap_fields(self):
+        inputs = {**SECTOR_INPUTS, "dividends_csv": fixture("universe-net-total-return-dividends"), "limit": 1}
+        name = mcp.NET_SECTOR_HEATMAP_TOOL_NAME
+
+        def query(number, tool=name, **fields):
+            return mcp_request("tools/call", number, {"name": tool, "arguments": {**inputs, **fields}})
+
+        requests = [
+            mcp_request("initialize", 1, {"protocolVersion": "2025-11-25", "capabilities": {},
+                                          "clientInfo": {"name": "net-sector-replay", "version": "1"}}),
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            mcp_request("tools/list", 2, {}),
+            query(3), query(4, offset=1), query(5, offset=1, known_at=utc("14:11:59")),
+            query(6, offset=1, known_at=utc("14:13:00")),
+            query(7, known_at=utc("14:18:00")), query(8, offset=1, known_at=utc("14:18:00")),
+            query(9, effective_at=utc("14:20:00"), known_at=utc("14:25:00")),
+            query(10, effective_at=utc("14:30:00"), known_at=utc("14:34:59")),
+            query(11, effective_at=utc("14:30:00"), known_at=utc("14:35:00")),
+            query(12, offset=1), query(13, tool=mcp.GROSS_SECTOR_HEATMAP_TOOL_NAME, offset=1),
+            query(14, limit=0), query(15, sectors_path="sectors.csv"), query(16, dividends_csv=None),
+        ]
+        process = subprocess.run([sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(ENGINE)],
+                                 input=b"".join(json.dumps(item).encode() + b"\n" for item in requests),
+                                 capture_output=True, check=True, timeout=15)
+        self.assertEqual(process.stderr, b"")
+        replies = {row["id"]: row for row in map(json.loads, process.stdout.splitlines())}
+        tool = next(item for item in replies[2]["result"]["tools"] if item["name"] == name)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+        group = tool["outputSchema"]["properties"]["groups"]["items"]["properties"]
+        schema = group["listings"]["items"]["properties"]["ranking"]
+        self.assertEqual(schema["properties"]["missing_withholding_at"], {"type": "integer"})
+        self.assertNotIn("missing_withholding_at", schema["required"])
+
+        def result(number):
+            message = replies[number]["result"]
+            self.assertEqual(json.loads(message["content"][0]["text"]), message["structuredContent"])
+            return message["structuredContent"]
+
+        def tile(number):
+            return result(number)["groups"][0]["listings"][0]
+
+        first, tail = result(3), result(4)
+        self.assertEqual((first["next_offset"], tail["next_offset"]), (1, None))
+        self.assertEqual((tail["total_groups"], tail["total_listings"], tail["covered_weight"]), (2, 2, 600_000))
+        self.assertEqual(tail["contribution"], "1200000")
+        missing = tile(4)["ranking"]
+        self.assertEqual((missing["status"], missing["missing_withholding_at"]), ("missing-withholding", seconds("14:10:00")))
+        self.assertIsNone(missing["missing_close_at"])
+        self.assertEqual(missing["current"]["ticks"], "28000000")
+        self.assertNotIn("missing_withholding_at", tile(5)["ranking"])
+        self.assertEqual(tile(5)["ranking"]["missing_close_at"], seconds("14:10:00"))
+        self.assertEqual((result(6)["contribution"], tile(6)["contribution"]), ("6240000", "5040000"))
+        for number in (7, 8):
+            group = result(number)["groups"][0]
+            self.assertEqual((group["sector"], group["weighted_return"], group["breadth"]["advancing"]),
+                             ("Technology", "1840000", 2))
+        self.assertEqual((tile(8)["ranking"]["rank"], tile(8)["contribution"]), (2, "640000"))
+        self.assertEqual(result(9)["total_listings"], 1)
+        self.assertEqual(tile(10)["ranking"]["missing_close_at"], seconds("14:25:00"))
+        self.assertEqual(result(11)["groups"], [])
+        self.assertEqual(result(12), tail)
+        self.assertEqual(tile(13)["ranking"]["window"]["percent_ticks"], "13000000")
+        self.assertNotIn("missing_withholding_at", tile(13)["ranking"])
+        for number in (14, 15, 16):
+            self.assertEqual(replies[number]["error"]["code"], -32602)
 
     def test_read_only_stdio_pages_retain_full_totals_even_within_one_sector(self):
         def request(method, number, params):

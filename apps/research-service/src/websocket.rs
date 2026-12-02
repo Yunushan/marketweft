@@ -124,6 +124,21 @@ pub(crate) async fn sector_total_return_heatmap(
     .await
 }
 
+pub(crate) async fn sector_net_total_return_heatmap(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::sector_net_total_return_heatmap,
+    )
+    .await
+}
+
 pub(crate) async fn sector_total_return_comparison(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,
