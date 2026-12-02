@@ -89,3 +89,35 @@ The demo uses a 14:00:00 UTC baseline on June 2, 2025.
 | 14:30:00 | 14:35:00 | The known delisting leaves an empty heatmap. |
 
 In the TypeScript research SDK, call `sectorTotalReturnHeatmap(membershipCsv, pricesCsv, sectorsCsv, query)` using the same query as `universeTotalReturnScreen`. Each sector contains the complete ranking evidence for its listings, classification times and weights. Aggregate returns and contributions are nullable `bigint` ticks in millionths of a percentage point. The weights are integer millionths of a fraction. [TypeScript gross ranking query](research-universe-screen.md#gross-total-return-ranking).
+
+### Native and Python gross sector heatmaps
+
+Run `marketweft-research sector-total-return` or call `sector_total_return_heatmap` from the Python research engine. The Python method takes the same inputs and cutoffs as `screen_universe_total_return` plus the sector and weight CSV.
+
+```python
+report = engine.sector_total_return_heatmap(
+    membership_csv, prices_csv, sectors_csv, calendar_csv,
+    currency="USD",
+    baseline_at="2025-06-02T14:00:00Z",
+    effective_at="2025-06-02T14:10:00Z",
+    known_at="2025-06-02T14:12:00Z",
+    splits_csv=splits_csv,
+    dividends_csv=dividends_csv,
+)
+assert report.contribution == 6_400_000
+assert report.groups[1].sector == "Financials"
+assert report.groups[1].weighted_return == 13_000_000
+```
+
+For the CLI, send a UTF-8 header with 12 tab-separated fields and a line feed. Send the protocol `marketweft-sector-total-return`, version `1`, the six CSV byte lengths, the baseline, effective and known UTC timestamps and the uppercase quote currency. Append the six CSVs in this order. Use a zero byte length for either omitted corporate report.
+
+1. Sector and weight reports
+2. Universe membership
+3. Raw exact closes
+4. Session calendar
+5. Split reports
+6. Dividend reports
+
+The response begins with the protocol, version and universe ID. A line beginning with `H` reports the applied baseline, effective and known seconds and currency. The next line begins with `H` and reports known weight, covered weight, contribution and five breadth fields. Each group begins with `S`, its sector, known weight, covered weight, weighted return, contribution and the same breadth fields. Breadth gives advances, declines, unchanged, missing and net advances. Lines beginning with `L` give the member's reported weight, classification effective and observed seconds and contribution, followed by the 16 native gross ranking fields. An empty field indicates unavailable evidence. [Gross ranking wire fields](research-universe-screen.md#native-and-python-gross-total-return-ranking).
+
+Python returns integer millionths of a fraction for weights and integer millionths of a percentage point for weighted returns and contributions. Dates are UTC seconds. The result includes the full original rank evidence under each listing. Exchange the same inputs and cutoff sequence with the read-only MCP tool for pages with identical weights, contributions and ranks. [MCP gross sector heatmap](local-mcp-research.md#gross-total-return-sector-heatmap).

@@ -21,11 +21,13 @@ use crate::recorded_trade_wire::{parse_recorded_trade_sources, write_trade_marko
 use crate::replay::MAX_CALENDAR_CSV_BYTES;
 use crate::screen::{write_breadth_series, write_market_breadth, MAX_PRICE_BYTES};
 use crate::sector::MAX_SECTOR_CSV_BYTES;
+use crate::sector_total_return::write_gross_heatmap;
 use crate::sector_wire::{append_heatmap, heatmap_sources};
 use crate::tick_bars::write_price_profile;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
 use crate::universe_total_return::{
-    screen_report as total_return_screen_report, MAX_ACTION_CSV_BYTES,
+    screen_report as total_return_screen_report, screen_sources as total_return_screen_sources,
+    MAX_ACTION_CSV_BYTES,
 };
 use crate::{
     observed_candle_patterns, observed_normal_qq, observed_return_distribution, parse_csv,
@@ -45,6 +47,8 @@ pub const MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES
     + MAX_CALENDAR_CSV_BYTES
     + 2 * MAX_ACTION_CSV_BYTES
     + 192;
+pub const MAX_GROSS_SECTOR_HEATMAP_REQUEST_BYTES: usize =
+    MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES + MAX_SECTOR_CSV_BYTES + 16;
 pub const MAX_RANK_COMPARISON_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + 192;
 pub const MAX_SECTOR_REQUEST_BYTES: usize =
     MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + MAX_SECTOR_CSV_BYTES + 256;
@@ -1582,9 +1586,76 @@ pub fn screen_universe_report_request(bytes: &[u8]) -> Result<String, String> {
     screen_request(bytes, true)
 }
 
+const GROSS_RANK_PROTOCOL: &str = "marketweft-universe-total-return";
+const GROSS_SECTORS_PROTOCOL: &str = "marketweft-sector-total-return";
+
 /// Rank effective members by linked gross returns using observed closes and corporate reports.
 pub fn screen_universe_total_return_request(bytes: &[u8]) -> Result<String, String> {
-    if bytes.len() > MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES {
+    let request = gross_screen_request(bytes, GROSS_RANK_PROTOCOL, None)?;
+    let (universe, rows) = total_return_screen_report(
+        request.payload,
+        request.sizes,
+        request.times,
+        request.currency,
+    )?;
+    Ok(gross_response(
+        GROSS_RANK_PROTOCOL,
+        &universe,
+        &request,
+        &rows,
+    ))
+}
+
+/// Attribute exact gross total-return windows to point-in-time sectors.
+pub fn sector_total_return_request(bytes: &[u8]) -> Result<String, String> {
+    let request = gross_screen_request(bytes, GROSS_SECTORS_PROTOCOL, Some(MAX_SECTOR_CSV_BYTES))?;
+    let (membership, prices, query) = total_return_screen_sources(
+        request.payload,
+        request.sizes,
+        request.times,
+        request.currency,
+    )?;
+    let universe = parse_universe(membership)?;
+    let book = PriceBook::parse(&universe, prices)?;
+    let map = book.sector_total_return_heatmap(request.sectors, query)?;
+    Ok(gross_response(
+        GROSS_SECTORS_PROTOCOL,
+        universe.name(),
+        &request,
+        &write_gross_heatmap(map),
+    ))
+}
+
+struct GrossScreenRequest<'a> {
+    payload: &'a str,
+    sectors: &'a str,
+    sizes: [usize; 4],
+    times: [i64; 3],
+    currency: &'a str,
+}
+
+fn gross_response(
+    protocol: &str,
+    universe: &str,
+    request: &GrossScreenRequest<'_>,
+    body: &str,
+) -> String {
+    let [baseline, effective, known] = request.times;
+    let currency = request.currency;
+    format!("{protocol}\t{PROTOCOL_VERSION}\t{universe}\nH\t{baseline}\t{effective}\t{known}\t{currency}\n{body}")
+}
+
+fn gross_screen_request<'a>(
+    bytes: &'a [u8],
+    protocol: &str,
+    sector_limit: Option<usize>,
+) -> Result<GrossScreenRequest<'a>, String> {
+    let max_bytes = if sector_limit.is_some() {
+        MAX_GROSS_SECTOR_HEATMAP_REQUEST_BYTES
+    } else {
+        MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES
+    };
+    if bytes.len() > max_bytes {
         return Err("Universe total-return request exceeds its byte limit.".into());
     }
     let request =
@@ -1592,46 +1663,58 @@ pub fn screen_universe_total_return_request(bytes: &[u8]) -> Result<String, Stri
     let (header, payload) = request
         .split_once('\n')
         .ok_or("Missing universe total-return request header.")?;
-    let fields: Vec<_> = header.splitn(12, '\t').collect();
-    let [protocol @ "marketweft-universe-total-return", "1", membership, prices, calendar, splits, dividends, baseline, effective, known, currency] =
-        fields.as_slice()
-    else {
+    let fields: Vec<_> = header.splitn(13, '\t').collect();
+    let limits = sector_limit.into_iter().chain([
+        MAX_MEMBERSHIP_BYTES,
+        MAX_PRICE_BYTES,
+        MAX_CALENDAR_CSV_BYTES,
+        MAX_ACTION_CSV_BYTES,
+        MAX_ACTION_CSV_BYTES,
+    ]);
+    let length_count = 5 + usize::from(sector_limit.is_some());
+    if fields.len() != 6 + length_count || fields[0] != protocol || fields[1] != "1" {
         return Err("Invalid universe total-return request or protocol version.".into());
-    };
-    let mut lengths = [0; 5];
-    for ((field, limit), length) in [membership, prices, calendar, splits, dividends]
-        .into_iter()
-        .zip([
-            MAX_MEMBERSHIP_BYTES,
-            MAX_PRICE_BYTES,
-            MAX_CALENDAR_CSV_BYTES,
-            MAX_ACTION_CSV_BYTES,
-            MAX_ACTION_CSV_BYTES,
-        ])
-        .zip(&mut lengths)
-    {
-        *length = field
+    }
+    let (size_fields, cutoffs) = fields[2..].split_at(length_count);
+    let read_length = |field: &str, limit: usize| {
+        field
             .parse::<usize>()
             .ok()
             .filter(|size| *size <= limit && field.bytes().all(|byte| byte.is_ascii_digit()))
-            .ok_or("Invalid universe total-return CSV byte length.")?;
-    }
+            .ok_or("Invalid universe total-return CSV byte length.")
+    };
+    let lengths: Vec<_> = size_fields
+        .iter()
+        .zip(limits)
+        .map(|(field, cap)| read_length(field, cap))
+        .collect::<Result<_, _>>()?;
     if lengths.iter().sum::<usize>() != payload.len() {
         return Err("Universe total-return CSV lengths do not match the payload.".into());
     }
+    let [baseline, effective, known, currency] = cutoffs else {
+        unreachable!()
+    };
     let [Some(baseline), Some(effective), Some(known)] =
         [baseline, effective, known].map(|at| exact_utc(at))
     else {
         return Err("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.".into());
     };
-    let [membership, prices, calendar, splits, _] = lengths;
-    let (universe, rows) = total_return_screen_report(
+    let (sectors, payload, csv_lengths) = if sector_limit.is_some() {
+        let (sectors, payload) = payload
+            .split_at_checked(lengths[0])
+            .ok_or("Invalid sector CSV boundary.")?;
+        (sectors, payload, &lengths[1..])
+    } else {
+        ("", payload, lengths.as_slice())
+    };
+    let sizes = csv_lengths[..4].try_into().unwrap();
+    Ok(GrossScreenRequest {
         payload,
-        [membership, prices, calendar, splits],
-        [baseline, effective, known],
+        sectors,
+        sizes,
+        times: [baseline, effective, known],
         currency,
-    )?;
-    Ok(format!("{protocol}\t{PROTOCOL_VERSION}\t{universe}\nH\t{baseline}\t{effective}\t{known}\t{currency}\n{rows}"))
+    })
 }
 
 fn screen_request_parts(bytes: &[u8]) -> Result<(&str, &str), String> {

@@ -174,7 +174,6 @@ impl<'a> PriceBook<'a> {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 pub(crate) fn write_gross_heatmap(map: GrossSectorHeatmap<'_>) -> String {
     use crate::{screen::append_breadth_fields, universe_total_return::append_rank_row};
     use std::fmt::Write;

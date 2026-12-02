@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.381.0 · Native, Python and MCP gross sector heatmap
+
+- The Rust CLI and installed Python wheel verify exact heatmap contribution, sector coverage and unrounded index evidence at the same cutoffs. Tests reject invalid byte framing, future classification timestamps and inconsistent aggregates.
+- The official read-only MCP client matches Wasm field for field across 11 cutoff queries and 17 pages. The fixture includes two pages for one sector, late and missing closes, revised classifications and dividends, delisting, reused listing identity and deterministic rewind.
+
 ## 0.380.0 · Gross total-return sector heatmap
 
 - Rust, Wasm and TypeScript verify exact sector weights, contributions, full linked rank evidence, revisions, missing and zero weight, and delisting. Rust verifies midpoint rounding after aggregation and wide index sums.

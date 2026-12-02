@@ -37,6 +37,7 @@ __all__ = [
     "SessionTotalReturnPoint", "SessionTotalReturnSnapshot",
     "ObservedSessionTotalReturnLeg", "ObservedSessionTotalReturnPoint", "ObservedSessionTotalReturnSnapshot",
     "ObservedSessionTotalReturnComparisonPoint", "ObservedSessionTotalReturnComparisonSnapshot", "SessionCloseObservation",
+    "GrossHeatmapListing", "GrossSectorGroup", "GrossSectorHeatmap",
     "UniverseTotalReturnScreen", "UniverseTotalReturnRow", "UniverseTotalReturnWindow",
     "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
@@ -58,6 +59,8 @@ _MAX_SCALAR_SERIES = 256
 _SCREEN_PROTOCOL = "marketweft-screen"
 _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _UNIVERSE_TOTAL_RETURN_PROTOCOL = "marketweft-universe-total-return"
+_GROSS_SECTORS_PROTOCOL = "marketweft-sector-total-return"
+_GROSS_INDEX_BASE = 100 * 10**12
 _UNIVERSE_TOTAL_RETURN_STATUSES = ("complete", "missing-baseline", "missing-target",
                                    "missing-interior", "currency-mismatch")
 _BREADTH_SERIES_PROTOCOL = "marketweft-breadth-series"
@@ -325,6 +328,40 @@ class MarketBreadth:
 @dataclass(frozen=True)
 class ScreenReport(ScreenResult):
     breadth: MarketBreadth
+
+
+@dataclass(frozen=True)
+class GrossHeatmapListing:
+    ranking: UniverseTotalReturnRow
+    weight: int | None
+    classification_effective_at: int | None
+    classification_observed_at: int | None
+    contribution: int | None
+
+
+@dataclass(frozen=True)
+class GrossSectorGroup:
+    sector: str | None
+    known_weight: int
+    covered_weight: int
+    weighted_return: int | None
+    contribution: int | None
+    breadth: MarketBreadth
+    listings: tuple[GrossHeatmapListing, ...]
+
+
+@dataclass(frozen=True)
+class GrossSectorHeatmap:
+    universe: str
+    baseline_at: int
+    effective_at: int
+    known_at: int
+    currency: str
+    known_weight: int
+    covered_weight: int
+    contribution: int | None
+    breadth: MarketBreadth
+    groups: tuple[GrossSectorGroup, ...]
 
 
 @dataclass(frozen=True)
@@ -2315,63 +2352,197 @@ def _universe_rank_window(fields: list[str], known: int) -> UniverseTotalReturnW
         raise ResearchError("Invalid universe total-return corporate report evidence.")
     ticks = int(index)
     percent_ticks = _i128(percent)
-    delta = ticks - 100 * 10**12
+    delta = ticks - _GROSS_INDEX_BASE
     magnitude = (abs(delta) + 500_000) // 1_000_000
     if percent_ticks != (-magnitude if delta < 0 else magnitude):
         raise ResearchError("Universe total-return percent does not match the linked index.")
     return UniverseTotalReturnWindow(ticks, percent_ticks, *counts, *dates)
 
 
-def _universe_total_return_result(
-    output: bytes, times: tuple[int, int, int], currency: str,
-) -> UniverseTotalReturnScreen:
+def _universe_rank_row(fields: list[str], times: tuple[int, int, int]) -> UniverseTotalReturnRow:
     baseline_at, effective_at, known_at = times
-    universe, lines = _response(output, _UNIVERSE_TOTAL_RETURN_PROTOCOL)
-    header = "\t".join(("H", *(str(at) for at in times), currency))
-    if not _IDENTITY.fullmatch(universe) or not lines or lines[0] != header or len(lines) > 5001:
-        raise ResearchError("Invalid universe total-return response identity, cutoff or row count.")
-    rows = []
-    ids = set()
+    if len(fields) != 16:
+        raise ResearchError("Invalid universe total-return response row.")
+    listing, instrument, change, member_at, observed_at, rank_text, status, missing_text, base, target, *window = fields
+    member, observed = _whole(member_at), _whole(observed_at)
+    if (not _IDENTITY.fullmatch(listing) or not _IDENTITY.fullmatch(change)
+            or not _INSTRUMENT.fullmatch(instrument) or not _MIN_UTC_SECOND <= member <= effective_at
+            or not _MIN_UTC_SECOND <= observed <= known_at):
+        raise ResearchError("Invalid universe total-return membership evidence.")
+    baseline = _universe_rank_close(base, baseline_at, known_at)
+    current = _universe_rank_close(target, effective_at, known_at)
+    missing = _whole(missing_text) if missing_text else None
+    rank = _whole(rank_text) if rank_text else None
+    linked = _universe_rank_window(window, known_at) if status == "complete" else None
+    if baseline is None:
+        expected_status, expected_gap = "missing-baseline", baseline_at
+    elif current is None:
+        expected_status, expected_gap = "missing-target", effective_at
+    elif missing is not None and baseline_at < missing < effective_at:
+        expected_status, expected_gap = "missing-interior", missing
+    else:
+        expected_status = "complete" if linked is not None else "currency-mismatch"
+        expected_gap = None
+    if (status != expected_status or missing != expected_gap
+            or (linked is None and (rank is not None or any(window)))):
+        raise ResearchError("Inconsistent universe total-return row coverage.")
+    return UniverseTotalReturnRow(listing, instrument, change, member, observed, rank, status,
+                                  missing, baseline, current, linked)
+
+
+def _universe_rank_order(row: UniverseTotalReturnRow) -> tuple[bool, int, str]:
+    return row.window is None, -row.window.index_ticks if row.window is not None else 0, row.listing_id
+
+
+def _validate_universe_ranks(rows: Sequence[UniverseTotalReturnRow]) -> None:
+    if len(rows) > 5000 or len({row.listing_id for row in rows}) != len(rows):
+        raise ResearchError("Invalid or repeated universe total-return listing.")
     previous_order = None
     previous_index = None
     previous_rank = None
-    for position, line in enumerate(lines[1:], 1):
-        fields = line.split("\t")
-        if len(fields) != 16:
-            raise ResearchError("Invalid universe total-return response row.")
-        listing, instrument, change, member_at, observed_at, rank_text, status, missing_text, base, target, *window = fields
-        member, observed = _whole(member_at), _whole(observed_at)
-        if (not _IDENTITY.fullmatch(listing) or listing in ids or not _IDENTITY.fullmatch(change)
-                or not _INSTRUMENT.fullmatch(instrument) or not _MIN_UTC_SECOND <= member <= effective_at
-                or not _MIN_UTC_SECOND <= observed <= known_at):
-            raise ResearchError("Invalid universe total-return membership evidence.")
-        ids.add(listing)
-        baseline = _universe_rank_close(base, baseline_at, known_at)
-        current = _universe_rank_close(target, effective_at, known_at)
-        missing = _whole(missing_text) if missing_text else None
-        rank = _whole(rank_text) if rank_text else None
-        linked = _universe_rank_window(window, known_at) if status == "complete" else None
-        if baseline is None:
-            expected_status, expected_gap = "missing-baseline", baseline_at
-        elif current is None:
-            expected_status, expected_gap = "missing-target", effective_at
-        elif missing is not None and baseline_at < missing < effective_at:
-            expected_status, expected_gap = "missing-interior", missing
-        else:
-            expected_status = "complete" if linked is not None else "currency-mismatch"
-            expected_gap = None
-        if (status != expected_status or missing != expected_gap
-                or (linked is None and (rank is not None or any(window)))):
-            raise ResearchError("Inconsistent universe total-return row coverage.")
-        index = linked.index_ticks if linked is not None else None
-        order = (index is None, -index if index is not None else 0, listing)
+    for position, row in enumerate(rows, 1):
+        index = row.window.index_ticks if row.window is not None else None
+        order = _universe_rank_order(row)
         expected_rank = None if index is None else previous_rank if previous_index == index else position
-        if rank != expected_rank or (previous_order is not None and order <= previous_order):
+        if row.rank != expected_rank or (previous_order is not None and order <= previous_order):
             raise ResearchError("Inconsistent universe total-return rank order.")
-        previous_order, previous_index, previous_rank = order, index, rank
-        rows.append(UniverseTotalReturnRow(listing, instrument, change, member, observed, rank, status,
-                                           missing, baseline, current, linked))
-    return UniverseTotalReturnScreen(universe, *times, currency, tuple(rows))
+        previous_order, previous_index, previous_rank = order, index, row.rank
+
+
+def _gross_response(
+    output: bytes, protocol: str, times: tuple[int, int, int], currency: str,
+) -> tuple[str, list[str]]:
+    universe, lines = _response(output, protocol)
+    header = "\t".join(("H", *(str(at) for at in times), currency))
+    if not _IDENTITY.fullmatch(universe) or not lines or lines[0] != header:
+        raise ResearchError("Invalid universe total-return response identity or cutoff.")
+    return universe, lines[1:]
+
+
+def _universe_total_return_result(
+    output: bytes, times: tuple[int, int, int], currency: str,
+) -> UniverseTotalReturnScreen:
+    universe, lines = _gross_response(output, _UNIVERSE_TOTAL_RETURN_PROTOCOL, times, currency)
+    if len(lines) > 5000:
+        raise ResearchError("Invalid universe total-return response row count.")
+    rows = tuple(_universe_rank_row(line.split("\t"), times) for line in lines)
+    _validate_universe_ranks(rows)
+    return UniverseTotalReturnScreen(universe, *times, currency, rows)
+
+
+def _gross_weighted_delta(listing: GrossHeatmapListing) -> int | None:
+    window = listing.ranking.window
+    if listing.weight is None or window is None:
+        return None
+    return listing.weight * (window.index_ticks - _GROSS_INDEX_BASE)
+
+
+def _gross_attribution(listings: Sequence[GrossHeatmapListing]) -> tuple[int, int, MarketBreadth, int]:
+    known = covered = advancing = declining = unchanged = missing = numerator = 0
+    for listing in listings:
+        known += listing.weight or 0
+        window = listing.ranking.window
+        if window is None:
+            missing += 1
+            continue
+        delta = window.index_ticks - _GROSS_INDEX_BASE
+        advancing += delta > 0
+        declining += delta < 0
+        unchanged += delta == 0
+        covered += listing.weight or 0
+        numerator += _gross_weighted_delta(listing) or 0
+    breadth = MarketBreadth(advancing, declining, unchanged, missing,
+                            advancing - declining if advancing + declining + unchanged else None)
+    return known, covered, breadth, numerator
+
+
+def _gross_percent(numerator: int, weight: int) -> int:
+    divisor = weight * 1_000_000
+    magnitude = (abs(numerator) + divisor // 2) // divisor
+    return -magnitude if numerator < 0 else magnitude
+
+
+def _gross_sector_listing(
+    fields: list[str], times: tuple[int, int, int], sector: str | None,
+) -> GrossHeatmapListing:
+    if len(fields) != 21 or fields[0] != "L":
+        raise ResearchError("Invalid gross sector listing response.")
+    weight, effective, observed = (_whole(field) if field else None for field in fields[1:4])
+    if (weight is not None and not 0 <= weight <= 1_000_000
+            or (effective is None) != (observed is None)
+            or (effective is None and (sector is not None or weight is not None))
+            or (effective is not None and not _MIN_UTC_SECOND <= effective <= times[1])
+            or (observed is not None and not _MIN_UTC_SECOND <= observed <= times[2])):
+        raise ResearchError("Invalid gross sector classification evidence.")
+    contribution = _i128(fields[4]) if fields[4] else None
+    return GrossHeatmapListing(_universe_rank_row(fields[5:], times), weight, effective, observed, contribution)
+
+
+def _gross_sector_heatmap_result(
+    output: bytes, times: tuple[int, int, int], currency: str,
+) -> GrossSectorHeatmap:
+    universe, lines = _gross_response(output, _GROSS_SECTORS_PROTOCOL, times, currency)
+    summary = lines[0].split("\t") if lines else []
+    if len(summary) != 9 or summary[0] != "H" or len(lines) > 10001:
+        raise ResearchError("Invalid gross sector heatmap summary or row count.")
+    known, covered = map(_whole, summary[1:3])
+    contribution = _i128(summary[3]) if summary[3] else None
+    breadth = _breadth_counts(summary[4:])
+    groups = []
+    sector_ids = set()
+    group_header = []
+    listings = []
+
+    def finish_group() -> None:
+        _, label, weight, coverage, weighted, net, *counts = group_header
+        group_known, group_covered = map(_whole, (weight, coverage))
+        group_breadth = _breadth_counts(counts)
+        weighted_return = _i128(weighted) if weighted else None
+        group_contribution = _i128(net) if net else None
+        observed_known, observed_covered, observed_breadth, numerator = _gross_attribution(listings)
+        expected_return = _gross_percent(numerator, observed_covered) if observed_covered else None
+        expected_contribution = _gross_percent(numerator, known) if observed_covered and known > 0 else None
+        if (not listings or (group_known, group_covered, group_breadth)
+                != (observed_known, observed_covered, observed_breadth)
+                or (weighted_return, group_contribution) != (expected_return, expected_contribution)):
+            raise ResearchError("Gross sector totals do not reconcile with the listings.")
+        if sorted(listings, key=lambda item: _universe_rank_order(item.ranking)) != listings:
+            raise ResearchError("Invalid gross sector listing order.")
+        groups.append(GrossSectorGroup(label or None, group_known, group_covered, weighted_return,
+                                       group_contribution, group_breadth, tuple(listings)))
+
+    for line in lines[1:]:
+        fields = line.split("\t")
+        if fields[0] == "S":
+            if group_header:
+                finish_group()
+            label = fields[1] if len(fields) == 11 else None
+            if (label is None or label in sector_ids or label and (
+                    not _SECTOR_LABEL.fullmatch(label) or not any(char.isalnum() for char in label))):
+                raise ResearchError("Invalid or duplicate gross sector record.")
+            sector_ids.add(label)
+            group_header, listings = fields, []
+        elif group_header:
+            listings.append(_gross_sector_listing(fields, times, group_header[1] or None))
+        else:
+            raise ResearchError("Gross sector result lists a member before its sector.")
+    if group_header:
+        finish_group()
+    if sorted(groups, key=lambda group: (-group.known_weight, group.sector is None, group.sector or "")) != groups:
+        raise ResearchError("Invalid gross sector group order.")
+
+    all_listings = [listing for group in groups for listing in group.listings]
+    _validate_universe_ranks(sorted((item.ranking for item in all_listings), key=_universe_rank_order))
+    expected_known, expected_covered, expected_breadth, numerator = _gross_attribution(all_listings)
+    expected_total = _gross_percent(numerator, expected_known) if expected_covered else None
+    if (known, covered, breadth, contribution) != (expected_known, expected_covered, expected_breadth, expected_total):
+        raise ResearchError("Gross sector heatmap totals do not reconcile.")
+    for listing in all_listings:
+        value = _gross_weighted_delta(listing)
+        expected = _gross_percent(value, known) if value is not None and known else None
+        if listing.contribution != expected:
+            raise ResearchError("Invalid gross sector listing contribution.")
+    return GrossSectorHeatmap(universe, *times, currency, known, covered, contribution, breadth, tuple(groups))
 
 
 def _breadth_counts(fields: list[str]) -> MarketBreadth:
@@ -2430,6 +2601,24 @@ def _screen_wire(
         raise ValueError("Membership and prices CSV exceed the screen input limits.")
     header = "\t".join((protocol, "1", str(len(membership)), *times, *options)).encode("ascii") + b"\n"
     return header + membership + prices
+
+
+def _gross_universe_wire(
+    protocol: str, times: tuple[str, str, str], currency: str, texts: tuple,
+) -> tuple[bytes, tuple[int, int, int]]:
+    if any(not isinstance(value, str) or not _UTC.fullmatch(value) for value in times):
+        raise ValueError("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.")
+    baseline, effective, known = (_epoch_second(datetime.fromisoformat(value[:-1])) for value in times)
+    if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
+        raise ValueError("Provide a three-letter uppercase quote currency.")
+    if any(not isinstance(text, str) for text in texts):
+        raise ValueError("Provide membership, prices, calendar and optional sector and corporate reports as CSV text.")
+    csvs = tuple(text.encode("utf-8") for text in texts)
+    limits = (1, 2, 1, 1, 1) if protocol == _UNIVERSE_TOTAL_RETURN_PROTOCOL else (1, 1, 2, 1, 1, 1)
+    if any(len(data) > limit * 1024 * 1024 for data, limit in zip(csvs, limits)):
+        raise ValueError("Universe total-return CSVs exceed the input limits.")
+    header = "\t".join((protocol, "1", *(str(len(data)) for data in csvs), *times, currency)).encode("ascii")
+    return b"\n".join((header, b"".join(csvs))), (baseline, effective, known)
 
 
 def _sector_wire(
@@ -2987,23 +3176,25 @@ class ResearchEngine:
         dividends_csv: str | None = None,
     ) -> UniverseTotalReturnScreen:
         """Rank effective members by linked gross return using reports at the knowledge cutoff."""
-        times = (baseline_at, effective_at, known_at)
-        if any(not isinstance(value, str) or not _UTC.fullmatch(value) for value in times):
-            raise ValueError("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.")
-        times_seconds = tuple(_epoch_second(datetime.fromisoformat(value[:-1])) for value in times)
-        if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
-            raise ValueError("Provide a three-letter uppercase quote currency.")
-        texts = (membership_csv, prices_csv, calendar_csv,
-                 "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv)
-        if any(not isinstance(text, str) for text in texts):
-            raise ValueError("Provide membership, prices, calendar and optional corporate reports as CSV text.")
-        csvs = tuple(text.encode("utf-8") for text in texts)
-        if any(len(data) > limit * 1024 * 1024 for data, limit in zip(csvs, (1, 2, 1, 1, 1))):
-            raise ValueError("Universe total-return CSVs exceed the input limits.")
-        header = "\t".join((_UNIVERSE_TOTAL_RETURN_PROTOCOL, "1", *(str(len(data)) for data in csvs),
-                            *times, currency)).encode("ascii")
-        output = self._invoke(b"\n".join((header, b"".join(csvs))), "universe-total-return")
-        return _universe_total_return_result(output, times_seconds, currency)
+        request, times = _gross_universe_wire(
+            _UNIVERSE_TOTAL_RETURN_PROTOCOL, (baseline_at, effective_at, known_at), currency,
+            (membership_csv, prices_csv, calendar_csv,
+             "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
+        )
+        return _universe_total_return_result(self._invoke(request, "universe-total-return"), times, currency)
+
+    def sector_total_return_heatmap(
+        self, membership_csv: str, prices_csv: str, sectors_csv: str, calendar_csv: str, *,
+        currency: str, baseline_at: str, effective_at: str, known_at: str,
+        splits_csv: str | None = None, dividends_csv: str | None = None,
+    ) -> GrossSectorHeatmap:
+        """Attribute observed gross return windows to known sectors and weights."""
+        request, times = _gross_universe_wire(
+            _GROSS_SECTORS_PROTOCOL, (baseline_at, effective_at, known_at), currency,
+            (sectors_csv, membership_csv, prices_csv, calendar_csv,
+             "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
+        )
+        return _gross_sector_heatmap_result(self._invoke(request, "sector-total-return"), times, currency)
 
     def market_breadth_series(
         self,

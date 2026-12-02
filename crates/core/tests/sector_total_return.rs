@@ -195,3 +195,72 @@ fn weighs_the_full_index_before_rounding_and_distinguishes_zero_from_missing() {
         None
     );
 }
+
+#[test]
+fn native_gross_sector_protocol_retains_totals_rank_evidence_and_validates_framing() {
+    use marketweft_core::research::sector_total_return_request as run;
+    let parts = [SECTORS, MEMBERSHIP, PRICES, CALENDAR, SPLITS, DIVIDENDS];
+    let request = |sizes: [usize; 6], payload: String| {
+        let [sector, membership, prices, calendar, splits, dividends] = sizes;
+        format!(
+            "marketweft-sector-total-return\t1\t{sector}\t{membership}\t{prices}\t{calendar}\t{splits}\t{dividends}\t2025-06-02T14:00:00Z\t2025-06-02T14:10:00Z\t2025-06-02T14:12:00Z\tUSD\n{payload}"
+        )
+    };
+    let good = request(parts.map(str::len), parts.concat());
+    let output = run(good.as_bytes()).unwrap();
+    let lines: Vec<_> = output.lines().collect();
+    assert_eq!(lines[0], "marketweft-sector-total-return\t1\tDEMO-BASKET");
+    assert_eq!(
+        lines[1],
+        format!(
+            "H\t{}\t{}\t{}\tUSD",
+            at("14:00:00"),
+            at("14:10:00"),
+            at("14:12:00")
+        )
+    );
+    assert_eq!(lines[2], "H\t1000000\t1000000\t6400000\t2\t0\t0\t0\t2");
+    assert_eq!(
+        lines[5],
+        "S\tFinancials\t400000\t400000\t13000000\t5200000\t1\t0\t0\t0\t1"
+    );
+    let beta: Vec<_> = lines[6].split('\t').collect();
+    assert_eq!(beta.len(), 21);
+    assert_eq!(beta[3], at("14:09:00").to_string());
+    assert_eq!(
+        &beta[4..8],
+        &["5200000", "BETA-001", "DEMO:BETA", "BETA-JOIN"]
+    );
+    assert_eq!(&beta[15..19], &["113000000000000", "13000000", "1", "1"]);
+    for bad in [
+        good.replacen("\t1\t", "\t2\t", 1),
+        good.replacen("\tUSD\n", "\tUSD\textra\n", 1),
+        good.clone() + "extra",
+        good[..good.len() - 1].into(),
+    ] {
+        assert!(run(bad.as_bytes()).is_err());
+    }
+    let mut oversized = parts.map(str::len);
+    oversized[0] = (1 << 20) + 1;
+    assert!(run(request(oversized, parts.concat()).as_bytes()).is_err());
+    let unicode = format!("\u{feff}{SECTORS}");
+    let parts = [
+        unicode.as_str(),
+        MEMBERSHIP,
+        PRICES,
+        CALENDAR,
+        SPLITS,
+        DIVIDENDS,
+    ];
+    let sizes = parts.map(str::len);
+    assert_eq!(
+        run(request(sizes, parts.concat()).as_bytes()).unwrap(),
+        output
+    );
+    let mut broken = sizes;
+    broken[1] += broken[0] - 1;
+    broken[0] = 1;
+    assert!(run(request(broken, parts.concat()).as_bytes())
+        .unwrap_err()
+        .contains("sector CSV boundary"));
+}

@@ -204,3 +204,11 @@ Call `screen_universe_total_return_as_of` with `membership_csv`, `prices_csv`, `
 Every page returns the universe ID, currency, three requested timestamps and total number of active members. Row timestamps are UTC seconds. Close ticks, index ticks and return ticks are decimal strings. Unranked rows use JSON `null` for the rank and window. The status and missing close timestamp distinguish a missing baseline, target or intermediate close. A currency mismatch has its own status and a null missing-close timestamp.
 
 The bundled fixture puts BETA-001 first with `"13000000"` return ticks at 14:12:00 UTC, tied at rank 1 at 14:16:00, and first with `"4000000"` at 14:18:00. For all three requests, the baseline is 14:00:00 and effective time is 14:10:00 on June 2, 2025. [Fixture walkthrough](universe-screen.md#gross-total-return-ranking) · [Native protocol and Python example](research-universe-screen.md#native-and-python-gross-total-return-ranking).
+
+## Gross total-return sector heatmap
+
+Call `sector_total_return_heatmap_as_of` with `sectors_csv`, `membership_csv`, `prices_csv`, `calendar_csv`, `currency`, `baseline_at`, `effective_at` and `known_at`. Optionally supply `splits_csv` and `dividends_csv` with a leading `listing_id` column. Use the same authorized data and exact UTC timestamps as the browser heatmap. [Inputs and cutoff examples](sector-heatmap.md#gross-total-return-sector-heatmap).
+
+The tool pages listings in sector order and retains the full coverage, breadth and contribution of the universe and each sector represented on a page. Within a sector, listings retain their global rank and the original classification and corporate-action evidence. Empty or uncovered measures are JSON `null`. Index ticks, price ticks, return ticks and contribution ticks are decimal strings. The default page size is 200 with a maximum of 1,000. Reuse all input data and cutoffs with the last `next_offset` to resume.
+
+At effective 14:10:00 UTC and known 14:18:00 UTC on June 2, 2025, the fixture gives one Technology group with two members and a weighted return of `"2800000"`. With `limit: 1`, the second page returns the remaining listing and the same Technology totals. [Native protocol and Python example](sector-heatmap.md#native-and-python-gross-sector-heatmaps).
