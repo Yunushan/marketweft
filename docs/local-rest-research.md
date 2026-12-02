@@ -22,6 +22,7 @@ The service prints the bound loopback address. The port defaults to 4174. Set `M
 | `POST /v1/universe/screen` | `MARKETWEFT_SCREEN_TOKEN` | `membership_csv`, `prices_csv`, `baseline_at`, `effective_at` and `known_at` |
 | `POST /v1/universe/sector-heatmap` | `MARKETWEFT_SCREEN_TOKEN` | Membership, price and sector CSVs and exact baseline, effective and known UTC cutoffs |
 | `POST /v1/universe/sector-total-return` | `MARKETWEFT_SCREEN_TOKEN` | Membership, raw closes, sector and session calendar CSVs with a quote currency, three UTC cutoffs and optional corporate reports |
+| `POST /v1/universe/sector-total-return-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Gross sector heatmap inputs with a shared baseline and two independent effective and knowledge cutoff pairs |
 | `POST /v1/universe/breadth-series` | `MARKETWEFT_SCREEN_TOKEN` | Membership and prices CSV, UTC start, end and known cutoffs, and a whole-second interval |
 | `POST /v1/universe/total-return` | `MARKETWEFT_SCREEN_TOKEN` | Membership, raw closes and session calendar CSVs with a quote currency, three UTC cutoffs and optional corporate reports |
 | `POST /v1/universe/rank-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Both CSVs, a shared baseline and two effective and known cutoff pairs |
@@ -105,6 +106,18 @@ Set `limit` from 1 to 1,000 listings, with a default of 200. The `offset` range 
 Open `/v1/universe/sector-total-return/stream` with the same credential and send the JSON query as the first text frame. The WebSocket sends REST-shaped pages and closes after the terminal page. Call unary `marketweft.research.v1.Research/GetSectorTotalReturnHeatmap` with `SectorTotalReturnHeatmapQuery` for the typed page over HTTP/2. The screen scope, quotas, admission rules and audit apply to all three transports. [Research Protobuf schema](../apps/research-service/proto/research.proto).
 
 With the bundled inputs and effective close at 14:10 UTC, the 14:11:59 knowledge cutoff covers 600,000 of 1,000,000 weight units. The late close at 14:12 brings the universe contribution to 6.4% and Financials to 13%. The revised classification places both listings in Technology at 14:16. After the 14:18 dividend revision both pages of that sector report the same 2.8% weighted return. [Fixture results and cutoff sequence](sector-heatmap.md#gross-total-return-sector-heatmap).
+
+## Compare gross total-return sector heatmaps
+
+Send `POST /v1/universe/sector-total-return-comparison` with a screen-scoped bearer credential. Supply authorized `membership_csv`, raw `prices_csv`, `sectors_csv` and `calendar_csv`, an uppercase quote `currency`, and optional `splits_csv` and `dividends_csv`. Use exact UTC strings in `baseline_at`, `before_effective_at`, `before_known_at`, `after_effective_at` and `after_known_at`. Both effective times and the shared baseline must be calendar closes. Either side can be earlier. [Input formats and worked example](sector-heatmap.md#compare-two-gross-sector-heatmaps).
+
+The response contains `offset`, `next_offset`, `before` and `after`. Each side has the same evidence and ordering as the standalone heatmap at that cutoff, including full snapshot totals and the full totals of each sector shown. Returns, contributions and linked index ticks retain their exact decimal strings, while missing evidence stays `null` or absent in Protobuf. Listings keep their original full-universe ranks. Use stable `listing_id` values to join the sides after collecting their pages. [Standalone heatmap contract](#gross-total-return-sector-heatmaps).
+
+Both sides use the same requested offset and limit. The limit is 1 to 1,000 listings per side, with a default of 200. The offset is 0 through 5,000. Continue using the outer `next_offset`, which remains present while either side has listings left. The exhausted side keeps its totals and returns empty `groups`. When a sector spans pages, each of those pages repeats its complete aggregate. A request past both sides returns both snapshots with empty groups and no next offset.
+
+Connect to `/v1/universe/sector-total-return-comparison/stream` with the same credential and send the JSON query in the first text frame. Reconnect with the same source inputs and cutoffs and the last accepted outer `next_offset`. For a typed unary page, use `marketweft.research.v1.Research/CompareSectorTotalReturnHeatmaps` with `SectorTotalReturnComparisonQuery` and screen authorization metadata. The transports share screen admission, quotas and audit. [Research Protobuf](../apps/research-service/proto/research.proto) · [Read-only MCP comparison](local-mcp-research.md#compare-gross-sector-heatmaps).
+
+For the bundled June 2 fixture, an effective close of 14:10 UTC on both sides gives contributions of 6.4% and 2.8% at known cutoffs 14:12 and 14:18. A comparison from known 14:12 to the later delisted snapshot still yields every earlier listing with the delisted side empty across the pages.
 
 ## Market breadth in universe pages
 
@@ -301,6 +314,7 @@ Use a Protobuf client over HTTP/2 at the printed service address. The default lo
 | `GetMarketBreadthSeries` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetRecordedPriceProfile` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetSectorTotalReturnHeatmap` | `MARKETWEFT_SCREEN_TOKEN` |
+| `CompareSectorTotalReturnHeatmaps` | `MARKETWEFT_SCREEN_TOKEN` |
 | `ScreenUniverseTotalReturn` | `MARKETWEFT_SCREEN_TOKEN` |
 | `CompareUniverseRanks` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetPortfolioScenarios` | `MARKETWEFT_SCREEN_TOKEN` |

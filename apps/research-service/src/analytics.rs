@@ -24,7 +24,8 @@ use crate::{
         RecordedTradePrintsQuery, ReturnDistributionBin, ReturnDistributionPage,
         ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
         SectorClassification, SectorHeatmapGroup, SectorHeatmapListing, SectorHeatmapPage,
-        SectorHeatmapQuery, SectorTotalReturnHeatmapGroup, SectorTotalReturnHeatmapListing,
+        SectorHeatmapQuery, SectorTotalReturnComparisonPage, SectorTotalReturnComparisonQuery,
+        SectorTotalReturnHeatmapGroup, SectorTotalReturnHeatmapListing,
         SectorTotalReturnHeatmapPage, SectorTotalReturnHeatmapQuery, SessionCloseObservation,
         SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
         SessionTotalReturnComparisonPage, SessionTotalReturnComparisonQuery,
@@ -43,15 +44,16 @@ use marketweft_core::{
     parse_sessions, parse_universe, session_relative_volume, AmericanValuationRequest, Bar,
     BestQuote, CashOptionError, Classification, DepthStatus, DepthTape, DividendKind,
     EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount,
-    FxBook, Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose,
-    ObservedSessionTotalReturn, ObservedSessionTotalReturnSeries, OptionAnalytics, OptionBook,
-    OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook,
-    PriceObservation, ProfileArea, ProviderHistory, ReportKind, ScenarioAllocation, ScenarioConfig,
-    ScreenComparisonLeg, ScreenCutoff, SessionReturnClose, SessionTotalReturn,
-    SessionTotalReturnPriceSource, SessionTotalReturnQuery, SessionTotalReturnSeries,
-    StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction,
-    UniverseTotalReturnQuery, UniverseTotalReturnRow, FORMULA_VERSION, MAX_AMERICAN_STEPS,
-    MAX_BARS, MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
+    FxBook, GrossSectorGroup, GrossSectorHeatmap, Instrument, ListingRiskQuery, MacroCalendar,
+    MarketBreadth, MonthWindow, MonthlyClose, ObservedSessionTotalReturn,
+    ObservedSessionTotalReturnSeries, OptionAnalytics, OptionBook, OptionSide, PortfolioBook,
+    PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook, PriceObservation, ProfileArea,
+    ProviderHistory, ReportKind, ScenarioAllocation, ScenarioConfig, ScreenComparisonLeg,
+    ScreenCutoff, SessionReturnClose, SessionTotalReturn, SessionTotalReturnPriceSource,
+    SessionTotalReturnQuery, SessionTotalReturnSeries, StampedDepthLevel, ThreeQuantiles,
+    TradeClassificationConfig, TradeTape, UniverseAction, UniverseTotalReturnQuery,
+    UniverseTotalReturnRow, FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS, MAX_CANDLE_PATTERN_HITS,
+    MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -72,6 +74,7 @@ pub(crate) enum ResearchPage {
     Screen(ScreenPage),
     SectorHeatmap(SectorHeatmapPage),
     SectorTotalReturnHeatmap(SectorTotalReturnHeatmapPage),
+    SectorTotalReturnComparison(SectorTotalReturnComparisonPage),
     MarketBreadthSeries(MarketBreadthSeriesPage),
     UniverseTotalReturn(UniverseTotalReturnPage),
     RankComparison(RankComparisonPage),
@@ -2359,9 +2362,122 @@ pub(crate) fn evaluate_sector_total_return_heatmap(
     let heatmap = prices
         .sector_total_return_heatmap(&query.sectors_csv, params)
         .map_err(analytical_error)?;
-    let (total, groups) = listing_ranges(&heatmap.groups, |group| group.listings.len());
-    pages(offset, limit, total, emit, |offset, range, next_offset| {
-        let groups_on_page = listing_groups_on_page(&groups, range)
+    let settings = GrossSectorSettings {
+        universe: universe.name(),
+        currency: &query.currency,
+        baseline_at: &query.baseline_at,
+    };
+    let snapshot = GrossSectorSnapshot::new(&heatmap, [&query.effective_at, &query.known_at]);
+    pages(offset, limit, snapshot.total, emit, |offset, _, _| {
+        snapshot.page(&settings, offset, limit)
+    });
+    Ok(())
+}
+
+pub(crate) fn sector_total_return_comparison(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_sector_total_return_comparison(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SectorTotalReturnComparison(page))
+    })
+}
+
+pub(crate) fn evaluate_sector_total_return_comparison(
+    query: SectorTotalReturnComparisonQuery,
+    emit: &mut dyn FnMut(SectorTotalReturnComparisonPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
+    let before = gross_return_query(
+        &query.calendar_csv,
+        &query.currency,
+        [
+            &query.baseline_at,
+            &query.before_effective_at,
+            &query.before_known_at,
+        ],
+        query.splits_csv.as_deref(),
+        query.dividends_csv.as_deref(),
+    )?;
+    let after_times = [
+        query.after_effective_at.as_str(),
+        query.after_known_at.as_str(),
+    ];
+    let [Some(effective_at), Some(known_at)] = after_times.map(parse_exact_utc) else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use YYYY-MM-DDTHH:MM:SSZ after effective and known cutoffs.",
+        ));
+    };
+    let universe = parse_universe(&query.membership_csv).map_err(analytical_error)?;
+    let prices = PriceBook::parse(&universe, &query.prices_csv).map_err(analytical_error)?;
+    let maps = prices
+        .compare_sector_total_return_heatmaps(
+            &query.sectors_csv,
+            before,
+            ScreenCutoff {
+                effective_at,
+                known_at,
+            },
+        )
+        .map_err(analytical_error)?;
+    let settings = GrossSectorSettings {
+        universe: universe.name(),
+        currency: &query.currency,
+        baseline_at: &query.baseline_at,
+    };
+    let before = GrossSectorSnapshot::new(
+        &maps.before,
+        [&query.before_effective_at, &query.before_known_at],
+    );
+    let after = GrossSectorSnapshot::new(&maps.after, after_times);
+    pages(
+        offset,
+        limit,
+        before.total.max(after.total),
+        emit,
+        |offset, _, next_offset| SectorTotalReturnComparisonPage {
+            offset,
+            next_offset,
+            before: Some(before.page(&settings, offset, limit)),
+            after: Some(after.page(&settings, offset, limit)),
+        },
+    );
+    Ok(())
+}
+
+struct GrossSectorSettings<'a> {
+    universe: &'a str,
+    currency: &'a str,
+    baseline_at: &'a str,
+}
+
+struct GrossSectorSnapshot<'a, 'u> {
+    heatmap: &'a GrossSectorHeatmap<'u>,
+    times: [&'a str; 2],
+    total: usize,
+    groups: Vec<(Range<usize>, &'a GrossSectorGroup<'u>)>,
+}
+
+impl<'a, 'u> GrossSectorSnapshot<'a, 'u> {
+    fn new(heatmap: &'a GrossSectorHeatmap<'u>, times: [&'a str; 2]) -> Self {
+        let (total, groups) = listing_ranges(&heatmap.groups, |group| group.listings.len());
+        Self {
+            heatmap,
+            times,
+            total,
+            groups,
+        }
+    }
+
+    fn page(
+        &self,
+        settings: &GrossSectorSettings<'_>,
+        offset: u32,
+        limit: usize,
+    ) -> SectorTotalReturnHeatmapPage {
+        let (range, next_offset) = bounds(offset as usize, limit, self.total);
+        let groups = listing_groups_on_page(&self.groups, range)
             .map(|(group, listings)| SectorTotalReturnHeatmapGroup {
                 sector: group.sector.clone(),
                 breadth: Some(group.breadth.into()),
@@ -2383,23 +2499,22 @@ pub(crate) fn evaluate_sector_total_return_heatmap(
             })
             .collect();
         SectorTotalReturnHeatmapPage {
-            universe: universe.name().to_owned(),
-            currency: query.currency.clone(),
-            baseline_at: query.baseline_at.clone(),
-            effective_at: query.effective_at.clone(),
-            known_at: query.known_at.clone(),
-            total_listings: total as u32,
+            universe: settings.universe.to_owned(),
+            currency: settings.currency.to_owned(),
+            baseline_at: settings.baseline_at.to_owned(),
+            effective_at: self.times[0].to_owned(),
+            known_at: self.times[1].to_owned(),
+            total_listings: self.total as u32,
             offset,
-            next_offset,
-            breadth: Some(heatmap.breadth.into()),
-            known_weight: heatmap.known_weight,
-            covered_weight: heatmap.covered_weight,
-            contribution_units: heatmap.contribution.map(|value| value.to_string()),
-            total_groups: groups.len() as u32,
-            groups: groups_on_page,
+            next_offset: next_offset.map(|value| value as u32),
+            breadth: Some(self.heatmap.breadth.into()),
+            known_weight: self.heatmap.known_weight,
+            covered_weight: self.heatmap.covered_weight,
+            contribution_units: self.heatmap.contribution.map(|value| value.to_string()),
+            total_groups: self.groups.len() as u32,
+            groups,
         }
-    });
-    Ok(())
+    }
 }
 
 pub(crate) fn market_breadth_series(

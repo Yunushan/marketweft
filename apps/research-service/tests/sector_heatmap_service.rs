@@ -7,9 +7,10 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use marketweft_research_service::{
-    proto::{research_client::ResearchClient, SectorHeatmapQuery, SectorTotalReturnHeatmapQuery},
+    proto::{research_client::ResearchClient, SectorHeatmapQuery},
     research_router, Tokens,
 };
+use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use support::{ResearchProcess, Settings, FORMULA_TOKEN, IO_DEADLINE, OPTIONS_TOKEN, SCREEN_TOKEN};
 use tokio::time::timeout;
@@ -324,9 +325,9 @@ async fn gross_page(app: &Router, query: &Value) -> Value {
     page
 }
 
-fn gross_socket_request(server: &ResearchProcess, token: Option<&str>) -> Request<()> {
+fn socket_request(server: &ResearchProcess, route: &str, token: Option<&str>) -> Request<()> {
     let origin = server.origin.replace("http://", "ws://");
-    let mut request = format!("{origin}{GROSS_ROUTE}/stream")
+    let mut request = format!("{origin}{route}/stream")
         .into_client_request()
         .unwrap();
     if let Some(token) = token {
@@ -337,10 +338,10 @@ fn gross_socket_request(server: &ResearchProcess, token: Option<&str>) -> Reques
     request
 }
 
-async fn gross_frames(server: &ResearchProcess, query: &Value) -> Vec<Value> {
+async fn stream_frames(server: &ResearchProcess, route: &str, query: &Value) -> Vec<Value> {
     let (mut socket, _) = timeout(
         IO_DEADLINE,
-        connect_async(gross_socket_request(server, Some(SCREEN_TOKEN))),
+        connect_async(socket_request(server, route, Some(SCREEN_TOKEN))),
     )
     .await
     .unwrap()
@@ -364,10 +365,7 @@ async fn gross_frames(server: &ResearchProcess, query: &Value) -> Vec<Value> {
     }
 }
 
-fn gross_grpc_request(
-    query: &Value,
-    token: Option<&str>,
-) -> tonic::Request<SectorTotalReturnHeatmapQuery> {
+fn grpc_request<T: DeserializeOwned>(query: &Value, token: Option<&str>) -> tonic::Request<T> {
     let mut request = tonic::Request::new(serde_json::from_value(query.clone()).unwrap());
     if let Some(token) = token {
         request
@@ -403,7 +401,7 @@ async fn gross_heatmap_preserves_snapshot_and_sector_attribution_on_every_transp
         ("14:45:00", "14:45:00", 0, 0, None),
     ] {
         let mut query = gross_query(effective, known);
-        let frames = gross_frames(&server, &query).await;
+        let frames = stream_frames(&server, GROSS_ROUTE, &query).await;
         for (offset, frame) in frames.iter().enumerate() {
             query["offset"] = json!(offset);
             let page = gross_page(&app, &query).await;
@@ -421,7 +419,7 @@ async fn gross_heatmap_preserves_snapshot_and_sector_attribution_on_every_transp
             );
             assert_eq!(frame, &json!({"type": "page", "page": page}));
             let typed = grpc
-                .get_sector_total_return_heatmap(gross_grpc_request(&query, Some(SCREEN_TOKEN)))
+                .get_sector_total_return_heatmap(grpc_request(&query, Some(SCREEN_TOKEN)))
                 .await
                 .unwrap()
                 .into_inner();
@@ -429,7 +427,10 @@ async fn gross_heatmap_preserves_snapshot_and_sector_attribution_on_every_transp
         }
         assert!(!frames.is_empty());
         if frames.len() > 1 {
-            assert_eq!(gross_frames(&server, &query).await, frames[1..]);
+            assert_eq!(
+                stream_frames(&server, GROSS_ROUTE, &query).await,
+                frames[1..]
+            );
         }
     }
 
@@ -513,11 +514,11 @@ async fn gross_heatmap_preserves_snapshot_and_sector_attribution_on_every_transp
     assert_eq!(window["index_ticks"], (2 * 10_u128.pow(29)).to_string());
     assert_eq!(window["percent_ticks"], percent);
     assert_eq!(
-        gross_frames(&server, &wide).await,
+        stream_frames(&server, GROSS_ROUTE, &wide).await,
         [json!({"type": "page", "page": page})]
     );
     let typed = grpc
-        .get_sector_total_return_heatmap(gross_grpc_request(&wide, Some(SCREEN_TOKEN)))
+        .get_sector_total_return_heatmap(grpc_request(&wide, Some(SCREEN_TOKEN)))
         .await
         .unwrap()
         .into_inner();
@@ -555,11 +556,11 @@ async fn gross_heatmap_checks_scope_and_rejects_invalid_cutoffs_and_fields() {
             http_status
         );
         assert!(matches!(
-            timeout(IO_DEADLINE, connect_async(gross_socket_request(&server, token))).await.unwrap(),
+            timeout(IO_DEADLINE, connect_async(socket_request(&server, GROSS_ROUTE, token))).await.unwrap(),
             Err(Error::Http(response)) if response.status() == http_status
         ));
         let error = grpc
-            .get_sector_total_return_heatmap(gross_grpc_request(&query, token))
+            .get_sector_total_return_heatmap(grpc_request(&query, token))
             .await
             .unwrap_err();
         assert_eq!(error.code(), grpc_status);
@@ -591,11 +592,11 @@ async fn gross_heatmap_checks_scope_and_rejects_invalid_cutoffs_and_fields() {
                 .0,
             status
         );
-        let error = &gross_frames(&server, &invalid).await[0];
+        let error = &stream_frames(&server, GROSS_ROUTE, &invalid).await[0];
         assert_eq!(error["type"], "error");
         assert_eq!(error["status"], status.as_u16());
         let error = grpc
-            .get_sector_total_return_heatmap(gross_grpc_request(&invalid, Some(SCREEN_TOKEN)))
+            .get_sector_total_return_heatmap(grpc_request(&invalid, Some(SCREEN_TOKEN)))
             .await
             .unwrap_err();
         assert_eq!(error.code(), Code::InvalidArgument);
@@ -612,7 +613,10 @@ async fn gross_heatmap_checks_scope_and_rejects_invalid_cutoffs_and_fields() {
                 .0,
             StatusCode::BAD_REQUEST
         );
-        assert_eq!(gross_frames(&server, &invalid).await[0]["status"], 400);
+        assert_eq!(
+            stream_frames(&server, GROSS_ROUTE, &invalid).await[0]["status"],
+            400
+        );
     }
     let mut price_only = query;
     price_only.as_object_mut().unwrap().remove("dividends_csv");
@@ -620,4 +624,221 @@ async fn gross_heatmap_checks_scope_and_rejects_invalid_cutoffs_and_fields() {
     price_only["offset"] = json!(1);
     let report = gross_page(&app, &price_only).await;
     assert_eq!(report["groups"][0]["weighted_return_units"], "-44000000");
+}
+
+const COMPARE_ROUTE: &str = "/v1/universe/sector-total-return-comparison";
+
+fn comparison_query(before: (&str, &str), after: (&str, &str)) -> Value {
+    let mut query = gross_query(before.0, before.1);
+    let fields = query.as_object_mut().unwrap();
+    let effective = fields.remove("effective_at").unwrap();
+    let known = fields.remove("known_at").unwrap();
+    fields.insert("before_effective_at".into(), effective);
+    fields.insert("before_known_at".into(), known);
+    fields.insert("after_effective_at".into(), json!(utc(after.0)));
+    fields.insert("after_known_at".into(), json!(utc(after.1)));
+    query
+}
+
+async fn comparison_page(app: &Router, query: &Value) -> Value {
+    let (status, page) = rest_route(app, COMPARE_ROUTE, Some(SCREEN_TOKEN), query).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    page
+}
+
+#[tokio::test]
+async fn comparison_pages_keep_both_snapshots_and_resume_after_either_side_ends() {
+    let server = ResearchProcess::start(Settings::default());
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut grpc = ResearchClient::new(channel);
+    let app = router();
+    let missing_target = ("14:10:00", "14:11:59");
+    let original = ("14:10:00", "14:12:00");
+    let revised = ("14:10:00", "14:18:00");
+    let removed = ("14:20:00", "14:25:00");
+    let gap = ("14:30:00", "14:34:59");
+    let empty = ("14:30:00", "14:35:00");
+    let reused = ("14:45:00", "14:45:00");
+    for (left, right, count) in [
+        (("14:00:00", "14:00:00"), missing_target, 2),
+        (missing_target, original, 2),
+        (original, ("14:10:00", "14:16:00"), 2),
+        (original, revised, 2),
+        (revised, original, 2),
+        (("14:20:00", "14:24:59"), removed, 2),
+        (removed, gap, 1),
+        (gap, empty, 1),
+        (empty, empty, 1),
+        (original, reused, 2),
+        (reused, original, 2),
+    ] {
+        let mut comparison = comparison_query(left, right);
+        let mut left_query = gross_query(left.0, left.1);
+        let mut right_query = gross_query(right.0, right.1);
+        let frames = stream_frames(&server, COMPARE_ROUTE, &comparison).await;
+        assert_eq!(frames.len(), count);
+        for (offset, frame) in frames.iter().enumerate() {
+            comparison["offset"] = json!(offset);
+            left_query["offset"] = json!(offset);
+            right_query["offset"] = json!(offset);
+            let left_page = gross_page(&app, &left_query).await;
+            let right_page = gross_page(&app, &right_query).await;
+            let expected = json!({
+                "offset": offset,
+                "next_offset": (offset + 1 < count).then_some(offset + 1),
+                "before": left_page,
+                "after": right_page,
+            });
+            let rest = comparison_page(&app, &comparison).await;
+            assert_eq!(rest, expected);
+            let typed = grpc
+                .compare_sector_total_return_heatmaps(grpc_request(&comparison, Some(SCREEN_TOKEN)))
+                .await
+                .unwrap()
+                .into_inner();
+            assert_eq!(serde_json::to_value(typed).unwrap(), expected);
+            assert_eq!(frame, &json!({"type": "page", "page": expected}));
+        }
+        if count > 1 {
+            assert_eq!(
+                stream_frames(&server, COMPARE_ROUTE, &comparison).await,
+                frames[1..]
+            );
+        }
+    }
+
+    let mut query = comparison_query(original, revised);
+    let first = comparison_page(&app, &query).await;
+    assert_eq!(first["before"]["contribution_units"], "6400000");
+    assert_eq!(first["after"]["contribution_units"], "2800000");
+    query["offset"] = json!(1);
+    let tail = comparison_page(&app, &query).await;
+    assert_eq!(
+        tail["before"]["groups"][0]["weighted_return_units"],
+        "13000000"
+    );
+    assert_eq!(
+        tail["after"]["groups"][0]["weighted_return_units"],
+        "2800000"
+    );
+    assert_eq!(
+        tail["after"]["groups"][0]["breadth"],
+        first["after"]["groups"][0]["breadth"]
+    );
+    query["offset"] = json!(5000);
+    let exhausted = comparison_page(&app, &query).await;
+    assert!(exhausted["next_offset"].is_null());
+    for side in ["before", "after"] {
+        assert_eq!(exhausted[side]["groups"], json!([]));
+        assert_eq!(exhausted[side]["breadth"], first[side]["breadth"]);
+    }
+    query["offset"] = json!(0);
+    assert_eq!(comparison_page(&app, &query).await, first);
+}
+
+#[tokio::test]
+async fn comparison_requires_screen_authorization_and_validates_both_legs() {
+    let server = ResearchProcess::start(Settings::default());
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut grpc = ResearchClient::new(channel);
+    let app = router();
+    let query = comparison_query(("14:10:00", "14:12:00"), ("14:10:00", "14:18:00"));
+    for (token, http, grpc_code) in [
+        (None, StatusCode::UNAUTHORIZED, Code::Unauthenticated),
+        (
+            Some(FORMULA_TOKEN),
+            StatusCode::FORBIDDEN,
+            Code::PermissionDenied,
+        ),
+        (
+            Some(OPTIONS_TOKEN),
+            StatusCode::FORBIDDEN,
+            Code::PermissionDenied,
+        ),
+    ] {
+        assert_eq!(rest_route(&app, COMPARE_ROUTE, token, &query).await.0, http);
+        assert!(matches!(
+            timeout(IO_DEADLINE, connect_async(socket_request(&server, COMPARE_ROUTE, token))).await.unwrap(),
+            Err(Error::Http(response)) if response.status() == http
+        ));
+        assert_eq!(
+            grpc.compare_sector_total_return_heatmaps(grpc_request(&query, token))
+                .await
+                .unwrap_err()
+                .code(),
+            grpc_code
+        );
+    }
+    for (field, value, status) in [
+        ("before_known_at", json!("invalid"), StatusCode::BAD_REQUEST),
+        (
+            "after_known_at",
+            json!("2025-06-02T14:18:00+00:00"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "after_effective_at",
+            json!(utc("14:10:01")),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        ("offset", json!(5001), StatusCode::BAD_REQUEST),
+        ("limit", json!(1001), StatusCode::BAD_REQUEST),
+    ] {
+        let mut invalid = query.clone();
+        invalid[field] = value;
+        assert_eq!(
+            rest_route(&app, COMPARE_ROUTE, Some(SCREEN_TOKEN), &invalid)
+                .await
+                .0,
+            status
+        );
+        let actual = stream_frames(&server, COMPARE_ROUTE, &invalid).await;
+        assert_eq!(actual.len(), 1);
+        assert_eq!(actual[0]["type"], "error");
+        assert_eq!(actual[0]["status"], status.as_u16());
+        assert_eq!(
+            grpc.compare_sector_total_return_heatmaps(grpc_request(&invalid, Some(SCREEN_TOKEN)))
+                .await
+                .unwrap_err()
+                .code(),
+            Code::InvalidArgument
+        );
+    }
+    for (field, value) in [
+        ("sectors_path", json!("supplied.csv")),
+        ("splits_csv", Value::Null),
+    ] {
+        let mut invalid = query.clone();
+        invalid[field] = value;
+        assert_eq!(
+            rest_route(&app, COMPARE_ROUTE, Some(SCREEN_TOKEN), &invalid)
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            stream_frames(&server, COMPARE_ROUTE, &invalid).await[0]["status"],
+            400
+        );
+    }
+    let mut optional = query;
+    optional.as_object_mut().unwrap().remove("dividends_csv");
+    optional["splits_csv"] = json!("");
+    optional["offset"] = json!(1);
+    assert_eq!(
+        comparison_page(&app, &optional).await["before"]["groups"][0]["weighted_return_units"],
+        "-44000000"
+    );
 }

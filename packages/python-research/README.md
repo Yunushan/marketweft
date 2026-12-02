@@ -386,3 +386,5 @@ assert report.after.contribution == 2_800_000
 ```
 
 Each side has the same exact fields as `sector_total_return_heatmap`. In the bundled example, the difference is −3.6 percentage points. [Source inputs and native command](../../docs/sector-heatmap.md#compare-gross-sectors-from-the-sdks-and-cli).
+
+Use the same inputs in the read-only MCP tool `compare_sector_total_return_heatmaps_as_of`. Each page keeps both snapshots and their full totals, even after one side has exhausted its listings. [MCP comparison contract](../../docs/local-mcp-research.md#compare-gross-sector-heatmaps).

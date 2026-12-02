@@ -108,6 +108,78 @@ class GrossSectorHeatmapTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "input limits"):
             self.screen(sectors_csv="é" * (1024 * 1024))
 
+    def test_read_only_mcp_comparison_keeps_asymmetric_pages_and_both_cutoffs(self):
+        source = {key: value for key, value in SECTOR_INPUTS.items() if key not in ("effective_at", "known_at")}
+
+        def request(number, method, params):
+            return {"jsonrpc": "2.0", "method": method, "id": number, "params": params}
+
+        def compare(number, before=("14:10:00", "14:12:00"), after=("14:10:00", "14:18:00"), **overrides):
+            args = {
+                **source, "limit": 1,
+                "before_effective_at": utc(before[0]), "before_known_at": utc(before[1]),
+                "after_effective_at": utc(after[0]), "after_known_at": utc(after[1]),
+                **overrides,
+            }
+            return request(number, "tools/call", {"name": mcp.GROSS_SECTOR_COMPARISON_TOOL_NAME, "arguments": args})
+
+        requests = [
+            request(1, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
+                                       "clientInfo": {"name": "gross-sector-comparison-fixture", "version": "1"}}),
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            request(2, "tools/list", {}),
+            compare(3), compare(4, offset=1), compare(5, after=("14:30:00", "14:35:00")),
+            compare(6, after=("14:30:00", "14:35:00"), offset=1),
+            compare(7, before=("14:30:00", "14:35:00")), compare(8, offset=5000),
+            compare(9, before=("14:10:00", "14:18:00"), after=("14:10:00", "14:12:00")),
+            compare(10), compare(11, offset=5001), compare(12, limit=0),
+            compare(13, sectors_path="unused.csv"), compare(14, dividends_csv=None),
+            compare(15, after_known_at="not a cutoff"), compare(16, after=("14:10:01", "14:18:00")),
+        ]
+        runner = subprocess.run([sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(ENGINE)],
+                                input=b"".join(json.dumps(body).encode() + b"\n" for body in requests),
+                                capture_output=True, check=True, timeout=15)
+        self.assertEqual(runner.stderr, b"")
+        replies = {row["id"]: row for row in map(json.loads, runner.stdout.splitlines())}
+        tool = next(tool for tool in replies[2]["result"]["tools"] if tool["name"] == mcp.GROSS_SECTOR_COMPARISON_TOOL_NAME)
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        self.assertFalse(tool["annotations"]["openWorldHint"])
+        self.assertFalse(tool["inputSchema"]["additionalProperties"])
+        self.assertEqual(set(tool["outputSchema"]["required"]), {"offset", "next_offset", "before", "after"})
+
+        def result(number):
+            reply = replies[number]["result"]
+            self.assertNotIn("isError", reply)
+            self.assertEqual(json.loads(reply["content"][0]["text"]), reply["structuredContent"])
+            return reply["structuredContent"]
+
+        first, tail = result(3), result(4)
+        self.assertEqual((first["next_offset"], tail["next_offset"]), (1, None))
+        self.assertEqual((first["before"]["known_at"], first["after"]["known_at"]), (utc("14:12:00"), utc("14:18:00")))
+        self.assertEqual((first["before"]["contribution"], first["after"]["contribution"]), ("6400000", "2800000"))
+        self.assertEqual(first["after"]["groups"][0]["weighted_return"], "2800000")
+        self.assertEqual(tail["after"]["groups"][0]["weighted_return"], "2800000")
+        before = tail["before"]["groups"][0]["listings"][0]
+        after = first["after"]["groups"][0]["listings"][0]
+        self.assertEqual((before["ranking"]["listing_id"], after["ranking"]["listing_id"]), ("BETA-001", "BETA-001"))
+        self.assertEqual((before["ranking"]["window"]["index_ticks"], after["ranking"]["window"]["index_ticks"]),
+                         ("113000000000000", "104000000000000"))
+        for number in (5, 6):
+            page = result(number)
+            self.assertEqual(page["after"]["groups"], [])
+            self.assertIsNone(page["after"]["next_offset"])
+            self.assertEqual(page["next_offset"], page["before"]["next_offset"])
+        self.assertEqual(result(7)["next_offset"], 1)
+        for side in ("before", "after"):
+            self.assertEqual(result(8)[side]["groups"], [])
+            self.assertEqual(result(8)[side]["breadth"], first[side]["breadth"])
+        self.assertEqual((result(9)["before"], result(9)["after"]), (first["after"], first["before"]))
+        self.assertEqual(result(10), first)
+        for number in range(11, 15):
+            self.assertEqual(replies[number]["error"]["code"], -32602)
+        for number in (15, 16):
+            self.assertTrue(replies[number]["result"]["isError"])
+
     def test_read_only_stdio_pages_retain_full_totals_even_within_one_sector(self):
         def request(method, number, params):
             return {"jsonrpc": "2.0", "method": method, "id": number, "params": params}

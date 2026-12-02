@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.384.0 · Gross sector comparisons over the research service and MCP
+
+- REST, resumable WebSocket and typed gRPC match the original page on each side. Tests cover a sector split across pages, empty and unequal legs, reverse cutoffs, revisions, delisting and screen authorization.
+- The official MCP client matches Wasm at twelve paired cutoff queries and twenty pages. The installed wheel and actual REST service verify the same evidence, exact decimal strings and complete snapshot totals through rewind.
+
 ## 0.383.0 · Compare gross sector heatmaps
 
 - Rust and Wasm return identical ranked snapshot evidence across twelve paired cutoff queries. The native tests verify the versioned framing and independent observations. The installed TypeScript and Python packages reproduce each single snapshot and the reversed comparison.

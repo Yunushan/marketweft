@@ -12,6 +12,7 @@ service Research {
   rpc ScreenUniverse(ScreenQuery) returns (ScreenPage);
   rpc GetSectorHeatmap(SectorHeatmapQuery) returns (SectorHeatmapPage);
   rpc GetSectorTotalReturnHeatmap(SectorTotalReturnHeatmapQuery) returns (SectorTotalReturnHeatmapPage);
+  rpc CompareSectorTotalReturnHeatmaps(SectorTotalReturnComparisonQuery) returns (SectorTotalReturnComparisonPage);
   rpc GetMarketBreadthSeries(MarketBreadthSeriesQuery) returns (MarketBreadthSeriesPage);
   rpc ScreenUniverseTotalReturn(UniverseTotalReturnScreenQuery) returns (UniverseTotalReturnPage);
   rpc CompareUniverseRanks(RankComparisonQuery) returns (RankComparisonPage);
@@ -1102,6 +1103,32 @@ message SectorTotalReturnHeatmapPage {
   optional string contribution_units = 12;
   uint32 total_groups = 13;
   repeated SectorTotalReturnHeatmapGroup groups = 14;
+}
+
+message SectorTotalReturnComparisonQuery {
+  string membership_csv = 1;
+  string prices_csv = 2;
+  string sectors_csv = 3;
+  string calendar_csv = 4;
+  string currency = 5;
+  string baseline_at = 6;
+  string before_effective_at = 7;
+  string before_known_at = 8;
+  string after_effective_at = 9;
+  string after_known_at = 10;
+  optional string splits_csv = 11;
+  optional string dividends_csv = 12;
+  optional uint64 offset = 13;
+  optional uint64 limit = 14;
+}
+
+message SectorTotalReturnComparisonPage {
+  uint32 offset = 1;
+  // The next shared listing offset is present while either side has more evidence.
+  optional uint32 next_offset = 2;
+  // Each leg preserves its own sector order, cutoff, full aggregates and listing slice.
+  SectorTotalReturnHeatmapPage before = 3;
+  SectorTotalReturnHeatmapPage after = 4;
 }
 
 message RankComparisonQuery {
