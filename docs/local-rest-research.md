@@ -22,6 +22,7 @@ The service prints the bound loopback address. The port defaults to 4174. Set `M
 | `POST /v1/universe/screen` | `MARKETWEFT_SCREEN_TOKEN` | `membership_csv`, `prices_csv`, `baseline_at`, `effective_at` and `known_at` |
 | `POST /v1/universe/sector-heatmap` | `MARKETWEFT_SCREEN_TOKEN` | Membership, price and sector CSVs and exact baseline, effective and known UTC cutoffs |
 | `POST /v1/universe/breadth-series` | `MARKETWEFT_SCREEN_TOKEN` | Membership and prices CSV, UTC start, end and known cutoffs, and a whole-second interval |
+| `POST /v1/universe/total-return` | `MARKETWEFT_SCREEN_TOKEN` | Membership, raw closes and session calendar CSVs with a quote currency, three UTC cutoffs and optional corporate reports |
 | `POST /v1/universe/rank-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Both CSVs, a shared baseline and two effective and known cutoff pairs |
 | `POST /v1/universe/portfolio-scenarios` | `MARKETWEFT_SCREEN_TOKEN` | Point-in-time membership and price reports, allocations and deterministic sampling settings |
 | `POST /v1/portfolio/allocation` | `MARKETWEFT_SCREEN_TOKEN` | membership and prices CSV, listing IDs, UTC window and knowledge times, whole interval |
@@ -103,6 +104,18 @@ Send the membership and price reports in `membership_csv` and `prices_csv` to `P
 A page contains the universe ID, `total_points`, `offset`, `next_offset` and `points`. Each point has integer UTC seconds for the two endpoints, the four close direction counts, and signed net and cumulative advances. Both advance values are `null` in JSON and absent in gRPC when no listing has both closes. A covered point may have either signed value equal to zero.
 
 The result contains at most 1,000 completed intervals. A final partial interval is excluded. Set `offset` to the returned `next_offset` with the original reports and cutoffs to continue. The sum includes covered intervals from the original start on every page, including when a WebSocket reconnects after a gap. [Exact close-pair and cutoff rules](universe-screen.md#market-breadth-history) · [Read-only MCP tool](local-mcp-research.md#cumulative-market-breadth).
+
+## Universe gross total-return ranks
+
+Send `POST /v1/universe/total-return` with a screen-scoped bearer credential. Supply authorized `membership_csv`, `prices_csv` with raw exact closes, `calendar_csv` and an uppercase three-letter `currency`. Include `splits_csv` and `dividends_csv` when available. Each corporate report starts with a `listing_id` column followed by the standard report header. The membership, calendar and each corporate input accept up to 1 MiB each. The raw prices accept up to 2 MiB.
+
+Supply `baseline_at`, `effective_at` and `known_at` as exact `YYYY-MM-DDTHH:MM:SSZ` timestamps. The baseline and effective times must be closes on the supplied calendar. The service ranks the full membership at the effective cutoff using the prices and corporate reports visible at the independent knowledge cutoff. The rank uses the linked index in trillionths of an index point, including competition ties. [Gross return calculation and cutoff fixture](universe-screen.md#gross-total-return-ranking).
+
+Each page echoes the cutoffs, universe and currency, with `total_rows`, `offset`, `next_offset` and `rows`. Rows include the chosen membership change, both close observations when available, rank, status and any missing close time. The return window gives exact `index_ticks` and signed `percent_ticks` as decimal strings, with split and dividend counts and their latest observation times. Missing timestamps, closes, rank and return window use JSON `null`. The default limit is 200, with bounds of 1 to 1,000. Offsets run from 0 to 5,000.
+
+Open `/v1/universe/total-return/stream` with the same screen credential and send the REST JSON query in one text frame. The socket sends REST-shaped pages and closes after the last page. Call the unary gRPC method `marketweft.research.v1.Research/ScreenUniverseTotalReturn` with `UniverseTotalReturnScreenQuery` for the same evidence and decimal strings in a typed page. Optional response fields are absent in Protobuf. Reuse the inputs and cutoffs with the last accepted `next_offset` to continue over any transport. The same admission, quota and audit rules apply to all three. [Research Protobuf schema](../apps/research-service/proto/research.proto).
+
+The bundled example with baseline 14:00:00 and effective 14:10:00 on June 2, 2025 yields BETA-001 at 13% when known through 14:12:00. BETA and ALFA tie at 2% at 14:16:00, and BETA moves to first at 4% with the 14:18:00 dividend revision. At effective 14:30:00 and known 14:34:59, the unranked BETA row retains both endpoint closes and identifies the missing 14:25:00 close. At known 14:35:00 the delisting leaves the universe empty. [Native, Python and MCP usage](research-universe-screen.md#native-and-python-gross-total-return-ranking).
 
 ## Compare universe ranks
 
@@ -272,6 +285,7 @@ Use a Protobuf client over HTTP/2 at the printed service address. The default lo
 | `ScreenUniverse` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetMarketBreadthSeries` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetRecordedPriceProfile` | `MARKETWEFT_SCREEN_TOKEN` |
+| `ScreenUniverseTotalReturn` | `MARKETWEFT_SCREEN_TOKEN` |
 | `CompareUniverseRanks` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetPortfolioScenarios` | `MARKETWEFT_SCREEN_TOKEN` |
 | `GetPortfolioFx` | `MARKETWEFT_SCREEN_TOKEN` |

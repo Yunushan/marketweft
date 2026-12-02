@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.379.0 · Gross total-return universe ranks over the research service
+
+- The point-in-time fixture verifies the addition, a missing and then observed target close, the split and dividend contribution, a corrected tie, a revised dividend and byte-identical REST rewind. After the late removal it detects a missing intermediate close and then the delisting and reused ticker.
+- REST, WebSocket and unary gRPC match all pages at ten cutoff combinations and resume at the same offset. The tests also verify scope separation, invalid inputs, missing rank and window fields, empty pages, and exact index and percentage strings beyond the signed 64-bit range.
+
 ## 0.378.0 · Native, Python and MCP gross total-return ranks
 
 - The Rust binary and installed Python wheel reproduce the original and revised return percentages, close timestamps, action counts, linked index and rank order. Tests reject inconsistent byte framing and altered evidence and retain available endpoints when an intermediate close is missing.

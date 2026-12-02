@@ -29,7 +29,8 @@ use crate::{
         SessionTotalReturnComparisonQuery, SessionTotalReturnComparisonRow, SessionTotalReturnRow,
         SessionTotalReturnsPage, SessionTotalReturnsQuery, SessionWeekdayDistribution,
         SessionWeekdayReturnRow, SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery,
-        SessionWeekdaySummary,
+        SessionWeekdaySummary, UniverseTotalReturnPage, UniverseTotalReturnRankRow,
+        UniverseTotalReturnScreenQuery, UniverseTotalReturnWindow,
     },
     ApiError,
 };
@@ -47,8 +48,8 @@ use marketweft_core::{
     ScreenComparisonLeg, ScreenCutoff, SessionReturnClose, SessionTotalReturn,
     SessionTotalReturnPriceSource, SessionTotalReturnQuery, SessionTotalReturnSeries,
     StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction,
-    FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS, MAX_CANDLE_PATTERN_HITS,
-    MAX_MONTHLY_RETURN_YEARS,
+    UniverseTotalReturnQuery, FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS,
+    MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -69,6 +70,7 @@ pub(crate) enum ResearchPage {
     Screen(ScreenPage),
     SectorHeatmap(SectorHeatmapPage),
     MarketBreadthSeries(MarketBreadthSeriesPage),
+    UniverseTotalReturn(UniverseTotalReturnPage),
     RankComparison(RankComparisonPage),
     RecordedNotionalBars(RecordedNotionalBarsPage),
     RecordedTradePrints(RecordedTradePrintsPage),
@@ -589,6 +591,83 @@ impl From<&ScreenComparisonLeg<'_>> for RankComparisonLeg {
             current: close(leg.current),
         }
     }
+}
+
+pub(crate) fn universe_total_return(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_universe_total_return(request(bytes)?, &mut |page| {
+        emit(ResearchPage::UniverseTotalReturn(page))
+    })
+}
+
+pub(crate) fn evaluate_universe_total_return(
+    query: UniverseTotalReturnScreenQuery,
+    emit: &mut dyn FnMut(UniverseTotalReturnPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
+    let [Some(baseline_at), Some(effective_at), Some(known_at)] =
+        [&query.baseline_at, &query.effective_at, &query.known_at].map(|at| parse_exact_utc(at))
+    else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use YYYY-MM-DDTHH:MM:SSZ baseline, effective and known cutoffs.",
+        ));
+    };
+    let universe = parse_universe(&query.membership_csv).map_err(analytical_error)?;
+    let prices = PriceBook::parse(&universe, &query.prices_csv).map_err(analytical_error)?;
+    let rows = prices
+        .total_return_screen(UniverseTotalReturnQuery {
+            calendar_csv: &query.calendar_csv,
+            currency: &query.currency,
+            baseline_at,
+            effective_at,
+            known_at,
+            splits_csv: query.splits_csv.as_deref().filter(|csv| !csv.is_empty()),
+            dividends_csv: query.dividends_csv.as_deref().filter(|csv| !csv.is_empty()),
+        })
+        .map_err(analytical_error)?;
+    pages(
+        offset,
+        limit,
+        rows.len(),
+        emit,
+        |offset, range, next_offset| UniverseTotalReturnPage {
+            universe: universe.name().to_owned(),
+            currency: query.currency.clone(),
+            baseline_at: query.baseline_at.clone(),
+            effective_at: query.effective_at.clone(),
+            known_at: query.known_at.clone(),
+            total_rows: rows.len() as u32,
+            offset,
+            next_offset,
+            rows: rows[range]
+                .iter()
+                .map(|row| UniverseTotalReturnRankRow {
+                    listing_id: row.listing.listing_id.clone(),
+                    instrument: row.listing.instrument.to_string(),
+                    membership_change_id: row.listing.change_id.clone(),
+                    membership_effective_at: row.listing.effective_at,
+                    membership_observed_at: row.listing.observed_at,
+                    rank: row.rank.map(|rank| rank as u32),
+                    status: row.status.as_str().to_owned(),
+                    missing_close_at: row.missing_close_at,
+                    baseline: close(row.baseline),
+                    current: close(row.current),
+                    window: row.window.as_ref().map(|window| UniverseTotalReturnWindow {
+                        index_ticks: window.index.to_string(),
+                        percent_ticks: window.percent.to_string(),
+                        split_count: window.split_count,
+                        dividend_count: window.dividend_count,
+                        split_report_at: window.split_report_at,
+                        dividend_report_at: window.dividend_report_at,
+                    }),
+                })
+                .collect(),
+        },
+    );
+    Ok(())
 }
 
 pub(crate) fn rank_comparison(

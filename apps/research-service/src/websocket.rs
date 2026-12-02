@@ -124,6 +124,21 @@ pub(crate) async fn market_breadth_series(
     .await
 }
 
+pub(crate) async fn universe_total_return(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::universe_total_return,
+    )
+    .await
+}
+
 pub(crate) async fn rank_comparison(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,

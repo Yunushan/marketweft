@@ -17,7 +17,8 @@ use crate::{
         ReturnDistributionQuery, ScreenPage, ScreenQuery, SectorHeatmapPage, SectorHeatmapQuery,
         SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionTotalReturnComparisonPage,
         SessionTotalReturnComparisonQuery, SessionTotalReturnsPage, SessionTotalReturnsQuery,
-        SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery,
+        SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, UniverseTotalReturnPage,
+        UniverseTotalReturnScreenQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -77,6 +78,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                 )
                 .route_service(
                     "/marketweft.research.v1.Research/GetMarketBreadthSeries",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/ScreenUniverseTotalReturn",
                     service.clone(),
                 )
                 .route_service(
@@ -302,6 +307,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<MarketBreadthSeriesQuery>,
     ) -> Result<GrpcResponse<MarketBreadthSeriesPage>, Status> {
         unary(request, analytics::evaluate_market_breadth_series).await
+    }
+
+    async fn screen_universe_total_return(
+        &self,
+        request: GrpcRequest<UniverseTotalReturnScreenQuery>,
+    ) -> Result<GrpcResponse<UniverseTotalReturnPage>, Status> {
+        unary(request, analytics::evaluate_universe_total_return).await
     }
 
     async fn compare_universe_ranks(

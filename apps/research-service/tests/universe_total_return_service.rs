@@ -1,0 +1,409 @@
+mod support;
+
+use axum::{body::Body, http::StatusCode};
+use futures_util::{SinkExt, StreamExt};
+use http_body_util::BodyExt;
+use hyper::{client::conn::http1, Request};
+use hyper_util::rt::TokioIo;
+use marketweft_research_service::proto::{
+    research_client::ResearchClient, UniverseTotalReturnScreenQuery,
+};
+use serde_json::{json, Value};
+use support::{ResearchProcess, Settings, FORMULA_TOKEN, IO_DEADLINE, OPTIONS_TOKEN, SCREEN_TOKEN};
+use tokio::{net::TcpStream, time::timeout};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{client::IntoClientRequest, Error, Message},
+};
+use tonic::{transport::Endpoint, Code};
+
+const ROUTE: &str = "/v1/universe/total-return";
+const MEMBERSHIP: &str = include_str!("../../../crates/core/tests/fixtures/synthetic-universe.csv");
+const PRICES: &str =
+    include_str!("../../../crates/core/tests/fixtures/synthetic-universe-total-return-prices.csv");
+const CALENDAR: &str = include_str!(
+    "../../../crates/core/tests/fixtures/synthetic-universe-total-return-calendar.csv"
+);
+const SPLITS: &str =
+    include_str!("../../../crates/core/tests/fixtures/synthetic-universe-total-return-splits.csv");
+const DIVIDENDS: &str = include_str!(
+    "../../../crates/core/tests/fixtures/synthetic-universe-total-return-dividends.csv"
+);
+
+fn utc(time: &str) -> String {
+    format!("2025-06-02T{time}Z")
+}
+
+fn second(time: &str) -> i64 {
+    marketweft_core::parse_exact_utc(&utc(time)).unwrap()
+}
+
+fn query(effective: &str, known: &str) -> Value {
+    json!({
+        "membership_csv": MEMBERSHIP,
+        "prices_csv": PRICES,
+        "calendar_csv": CALENDAR,
+        "splits_csv": SPLITS,
+        "dividends_csv": DIVIDENDS,
+        "currency": "USD",
+        "baseline_at": utc("14:00:00"),
+        "effective_at": utc(effective),
+        "known_at": utc(known),
+    })
+}
+
+async fn rest(
+    server: &ResearchProcess,
+    token: Option<&str>,
+    settings: &Value,
+) -> (StatusCode, Vec<u8>) {
+    timeout(IO_DEADLINE, async {
+        let address = server.origin.strip_prefix("http://").unwrap();
+        let socket = TcpStream::connect(address).await.unwrap();
+        let (mut client, connection) = http1::handshake(TokioIo::new(socket)).await.unwrap();
+        tokio::spawn(connection);
+        let mut request = Request::post(ROUTE)
+            .header("host", address)
+            .header("content-type", "application/json");
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        let response = client
+            .send_request(request.body(Body::from(settings.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, body.to_vec())
+    })
+    .await
+    .unwrap()
+}
+
+async fn page(server: &ResearchProcess, query: &Value) -> (Value, Vec<u8>) {
+    let (status, bytes) = rest(server, Some(SCREEN_TOKEN), query).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    (serde_json::from_slice(&bytes).unwrap(), bytes)
+}
+
+fn websocket_request(server: &ResearchProcess, token: Option<&str>) -> Request<()> {
+    let origin = server.origin.replace("http://", "ws://");
+    let mut request = format!("{origin}{ROUTE}/stream")
+        .into_client_request()
+        .unwrap();
+    if let Some(token) = token {
+        request
+            .headers_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    }
+    request
+}
+
+async fn frames(server: &ResearchProcess, settings: &Value) -> Vec<Value> {
+    let (mut stream, _) = timeout(
+        IO_DEADLINE,
+        connect_async(websocket_request(server, Some(SCREEN_TOKEN))),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    stream
+        .send(Message::Text(settings.to_string().into()))
+        .await
+        .unwrap();
+    let mut result = Vec::new();
+    loop {
+        let message = timeout(IO_DEADLINE, stream.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        match message {
+            Message::Text(text) => result.push(serde_json::from_str(&text).unwrap()),
+            Message::Close(_) => return result,
+            unexpected => panic!("Unexpected research frame: {unexpected:?}"),
+        }
+    }
+}
+
+fn grpc_request(
+    settings: &Value,
+    token: Option<&str>,
+) -> tonic::Request<UniverseTotalReturnScreenQuery> {
+    let mut request = tonic::Request::new(serde_json::from_value(settings.clone()).unwrap());
+    if let Some(token) = token {
+        request
+            .metadata_mut()
+            .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    }
+    request
+}
+
+#[tokio::test]
+async fn rest_returns_membership_revisions_ties_and_exact_missing_evidence() {
+    let server = ResearchProcess::start(Settings::default());
+    let before = page(&server, &query("14:05:00", "14:05:00")).await.0;
+    assert_eq!(before["total_rows"], 1);
+    assert_eq!(before["rows"][0]["listing_id"], "ALFA-001");
+    let added = page(&server, &query("14:10:00", "14:11:59")).await.0;
+    assert_eq!(added["total_rows"], 2);
+    let pending = &added["rows"][1];
+    assert_eq!(pending["listing_id"], "BETA-001");
+    assert_eq!(pending["status"], "missing-target");
+    assert_eq!(pending["missing_close_at"], second("14:10:00"));
+    assert_eq!(pending["baseline"]["ticks"], "50000000");
+    assert!(
+        pending["rank"].is_null() && pending["current"].is_null() && pending["window"].is_null()
+    );
+
+    let original_settings = query("14:10:00", "14:12:00");
+    let (original, original_bytes) = page(&server, &original_settings).await;
+    assert_eq!(original["universe"], "DEMO-BASKET");
+    assert_eq!(original["currency"], "USD");
+    assert_eq!(original["baseline_at"], utc("14:00:00"));
+    assert_eq!(original["effective_at"], utc("14:10:00"));
+    assert_eq!(original["known_at"], utc("14:12:00"));
+    assert_eq!(
+        original["rows"][0],
+        json!({
+            "listing_id": "BETA-001", "instrument": "DEMO:BETA", "membership_change_id": "BETA-JOIN",
+            "membership_effective_at": second("14:10:00"), "membership_observed_at": second("14:05:00"),
+            "rank": 1, "status": "complete", "missing_close_at": null,
+            "baseline": {"ticks": "50000000", "observed_at": second("14:00:00")},
+            "current": {"ticks": "28000000", "observed_at": second("14:12:00")},
+            "window": {
+                "index_ticks": "113000000000000", "percent_ticks": "13000000", "split_count": 1, "dividend_count": 1,
+                "split_report_at": second("14:01:00"), "dividend_report_at": second("14:02:00")
+            }
+        })
+    );
+    let tied = page(&server, &query("14:10:00", "14:16:00")).await.0;
+    assert_eq!(tied["rows"][0]["listing_id"], "ALFA-001");
+    for row in tied["rows"].as_array().unwrap() {
+        assert_eq!(row["rank"], 1);
+        assert_eq!(row["window"]["percent_ticks"], "2000000");
+    }
+    let revised = page(&server, &query("14:10:00", "14:18:00")).await.0;
+    assert_eq!(revised["rows"][0]["listing_id"], "BETA-001");
+    assert_eq!(revised["rows"][0]["window"]["percent_ticks"], "4000000");
+    assert_eq!(
+        revised["rows"][0]["window"]["dividend_report_at"],
+        second("14:18:00")
+    );
+
+    let prior = page(&server, &query("14:20:00", "14:24:59")).await.0;
+    assert_eq!(prior["total_rows"], 2);
+    assert_eq!(prior["rows"][0]["window"]["percent_ticks"], "11207921");
+    let removed = page(&server, &query("14:20:00", "14:25:00")).await.0;
+    assert_eq!(removed["total_rows"], 1);
+    assert_eq!(removed["rows"][0]["listing_id"], "BETA-001");
+    let gap = page(&server, &query("14:30:00", "14:34:59")).await.0;
+    assert_eq!(gap["rows"][0]["status"], "missing-interior");
+    assert_eq!(gap["rows"][0]["missing_close_at"], second("14:25:00"));
+    assert_eq!(gap["rows"][0]["current"]["ticks"], "29000000");
+    assert!(gap["rows"][0]["window"].is_null());
+    let delisted = page(&server, &query("14:30:00", "14:35:00")).await.0;
+    assert_eq!(delisted["rows"], json!([]));
+    assert_eq!(delisted["total_rows"], 0);
+    let reused = page(&server, &query("14:45:00", "14:45:00")).await.0;
+    assert_eq!(reused["rows"][0]["listing_id"], "BETA-002");
+    assert_eq!(reused["rows"][0]["status"], "missing-baseline");
+    assert!(reused["rows"][0]["baseline"].is_null());
+    assert_eq!(page(&server, &original_settings).await.1, original_bytes);
+}
+
+#[tokio::test]
+async fn grpc_and_websocket_match_rest_across_cutoffs_and_resumed_pages() {
+    let server = ResearchProcess::start(Settings::default());
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut grpc = ResearchClient::new(channel);
+    for (effective, known) in [
+        ("14:05:00", "14:05:00"),
+        ("14:10:00", "14:11:59"),
+        ("14:10:00", "14:12:00"),
+        ("14:10:00", "14:16:00"),
+        ("14:10:00", "14:18:00"),
+        ("14:20:00", "14:24:59"),
+        ("14:20:00", "14:25:00"),
+        ("14:30:00", "14:34:59"),
+        ("14:30:00", "14:35:00"),
+        ("14:45:00", "14:45:00"),
+    ] {
+        let mut settings = query(effective, known);
+        settings["limit"] = json!(1);
+        let expected_frames = frames(&server, &settings).await;
+        let mut actual_frames = Vec::new();
+        loop {
+            let (rest_page, _) = page(&server, &settings).await;
+            let grpc_page = grpc
+                .screen_universe_total_return(grpc_request(&settings, Some(SCREEN_TOKEN)))
+                .await
+                .unwrap()
+                .into_inner();
+            assert_eq!(serde_json::to_value(grpc_page).unwrap(), rest_page);
+            let next = rest_page["next_offset"].as_u64();
+            actual_frames.push(json!({"type": "page", "page": rest_page}));
+            let Some(next) = next else { break };
+            settings["offset"] = json!(next);
+        }
+        assert_eq!(
+            expected_frames, actual_frames,
+            "effective {effective}, known {known}"
+        );
+        if actual_frames.len() > 1 {
+            assert_eq!(frames(&server, &settings).await, actual_frames[1..]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn scope_and_validation_are_enforced_on_all_transports() {
+    let server = ResearchProcess::start(Settings::default());
+    let original = query("14:10:00", "14:12:00");
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut grpc = ResearchClient::new(channel);
+    for (token, http_status, grpc_status) in [
+        (None, StatusCode::UNAUTHORIZED, Code::Unauthenticated),
+        (
+            Some(FORMULA_TOKEN),
+            StatusCode::FORBIDDEN,
+            Code::PermissionDenied,
+        ),
+        (
+            Some(OPTIONS_TOKEN),
+            StatusCode::FORBIDDEN,
+            Code::PermissionDenied,
+        ),
+    ] {
+        assert_eq!(rest(&server, token, &original).await.0, http_status);
+        assert!(
+            matches!(timeout(IO_DEADLINE, connect_async(websocket_request(&server, token))).await.unwrap(),
+            Err(Error::Http(response)) if response.status() == http_status)
+        );
+        let error = grpc
+            .screen_universe_total_return(grpc_request(&original, token))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), grpc_status);
+    }
+
+    let mut wrong = original.clone();
+    wrong["limit"] = json!(0);
+    assert_eq!(
+        rest(&server, Some(SCREEN_TOKEN), &wrong).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let errors = frames(&server, &wrong).await;
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0]["type"], "error");
+    assert_eq!(errors[0]["status"], 400);
+    assert_eq!(
+        grpc.screen_universe_total_return(grpc_request(&wrong, Some(SCREEN_TOKEN)))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::InvalidArgument
+    );
+
+    wrong = original.clone();
+    wrong["effective_at"] = json!(utc("14:10:01"));
+    assert_eq!(
+        rest(&server, Some(SCREEN_TOKEN), &wrong).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(frames(&server, &wrong).await[0]["status"], 422);
+    assert_eq!(
+        grpc.screen_universe_total_return(grpc_request(&wrong, Some(SCREEN_TOKEN)))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::InvalidArgument
+    );
+
+    wrong = original.clone();
+    wrong["price_path"] = json!("pricedata.csv");
+    assert_eq!(
+        rest(&server, Some(SCREEN_TOKEN), &wrong).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(frames(&server, &wrong).await[0]["status"], 400);
+    wrong = original.clone();
+    wrong["splits_csv"] = Value::Null;
+    assert_eq!(
+        rest(&server, Some(SCREEN_TOKEN), &wrong).await.0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let mut optional = original.clone();
+    optional.as_object_mut().unwrap().remove("dividends_csv");
+    optional["splits_csv"] = json!("");
+    let price_only = page(&server, &optional).await.0;
+    assert_eq!(
+        price_only["rows"][1]["window"]["percent_ticks"],
+        "-44000000"
+    );
+    let mut foreign = original.clone();
+    foreign["dividends_csv"] = json!(DIVIDENDS.replace("USD", "EUR"));
+    let report = page(&server, &foreign).await.0;
+    assert_eq!(report["rows"][1]["status"], "currency-mismatch");
+    assert!(report["rows"][1]["missing_close_at"].is_null());
+    let mut past_end = original;
+    past_end["offset"] = json!(5000);
+    let report = page(&server, &past_end).await.0;
+    assert_eq!(report["offset"], 5000);
+    assert_eq!(report["total_rows"], 2);
+    assert_eq!(report["rows"], json!([]));
+    assert!(report["next_offset"].is_null());
+}
+
+#[tokio::test]
+async fn wide_linked_index_and_signed_percentage_keep_exact_decimal_text() {
+    let server = ResearchProcess::start(Settings::default());
+    let mut settings = query("14:05:00", "14:05:00");
+    settings["prices_csv"] = json!(concat!(
+        "universe,listing_id,price_at,observed_at,close\n",
+        "DEMO-BASKET,ALFA-001,2025-06-02T14:00:00Z,2025-06-02T14:00:00Z,0.000001\n",
+        "DEMO-BASKET,ALFA-001,2025-06-02T14:05:00Z,2025-06-02T14:05:00Z,2000000000\n",
+    ));
+    let report = page(&server, &settings).await.0;
+    let wide = &report["rows"][0]["window"];
+    assert_eq!(wide["index_ticks"], (2 * 10_u128.pow(29)).to_string());
+    assert_eq!(
+        wide["percent_ticks"],
+        ((2 * 10_i128.pow(15) - 1) * 100_000_000).to_string()
+    );
+    assert_eq!(
+        frames(&server, &settings).await,
+        [json!({"type": "page", "page": report})]
+    );
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let typed = ResearchClient::new(channel)
+        .screen_universe_total_return(grpc_request(&settings, Some(SCREEN_TOKEN)))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(serde_json::to_value(typed).unwrap(), report);
+}
