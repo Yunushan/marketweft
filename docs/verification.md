@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.382.0 · Gross total-return sector heatmaps over the research service
+
+- REST, WebSocket and typed gRPC agree at eleven pairs of effective and knowledge cutoffs and on resumed pages. The fixture verifies a late close, revised classification and dividend, missing intermediate close, membership removal, delisting, reused listing identity and rewind.
+- A sector split across pages repeats its complete contribution and breadth. The tests distinguish zero from unavailable values and preserve signed decimal strings beyond the signed 64-bit range. They also verify bearer scope, cutoff and pagination bounds, invalid fields and optional corporate reports.
+
 ## 0.381.0 · Native, Python and MCP gross sector heatmap
 
 - The Rust CLI and installed Python wheel verify exact heatmap contribution, sector coverage and unrounded index evidence at the same cutoffs. Tests reject invalid byte framing, future classification timestamps and inconsistent aggregates.

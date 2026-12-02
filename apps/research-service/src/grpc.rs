@@ -15,7 +15,8 @@ use crate::{
         RecordedPriceProfileQuery, RecordedTradeMarkoutsPage, RecordedTradeMarkoutsQuery,
         RecordedTradePrintsPage, RecordedTradePrintsQuery, ReturnDistributionPage,
         ReturnDistributionQuery, ScreenPage, ScreenQuery, SectorHeatmapPage, SectorHeatmapQuery,
-        SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionTotalReturnComparisonPage,
+        SectorTotalReturnHeatmapPage, SectorTotalReturnHeatmapQuery, SessionRelativeVolumePage,
+        SessionRelativeVolumeQuery, SessionTotalReturnComparisonPage,
         SessionTotalReturnComparisonQuery, SessionTotalReturnsPage, SessionTotalReturnsQuery,
         SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, UniverseTotalReturnPage,
         UniverseTotalReturnScreenQuery,
@@ -74,6 +75,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                 )
                 .route_service(
                     "/marketweft.research.v1.Research/GetSectorHeatmap",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/GetSectorTotalReturnHeatmap",
                     service.clone(),
                 )
                 .route_service(
@@ -300,6 +305,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<SectorHeatmapQuery>,
     ) -> Result<GrpcResponse<SectorHeatmapPage>, Status> {
         unary(request, analytics::evaluate_sector_heatmap).await
+    }
+
+    async fn get_sector_total_return_heatmap(
+        &self,
+        request: GrpcRequest<SectorTotalReturnHeatmapQuery>,
+    ) -> Result<GrpcResponse<SectorTotalReturnHeatmapPage>, Status> {
+        unary(request, analytics::evaluate_sector_total_return_heatmap).await
     }
 
     async fn get_market_breadth_series(

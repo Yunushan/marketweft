@@ -24,13 +24,15 @@ use crate::{
         RecordedTradePrintsQuery, ReturnDistributionBin, ReturnDistributionPage,
         ReturnDistributionQuery, ScreenBreadth, ScreenPage, ScreenQuery, ScreenRow,
         SectorClassification, SectorHeatmapGroup, SectorHeatmapListing, SectorHeatmapPage,
-        SectorHeatmapQuery, SessionCloseObservation, SessionRelativeVolumePage,
-        SessionRelativeVolumeQuery, SessionRelativeVolumeRow, SessionTotalReturnComparisonPage,
-        SessionTotalReturnComparisonQuery, SessionTotalReturnComparisonRow, SessionTotalReturnRow,
-        SessionTotalReturnsPage, SessionTotalReturnsQuery, SessionWeekdayDistribution,
-        SessionWeekdayReturnRow, SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery,
-        SessionWeekdaySummary, UniverseTotalReturnPage, UniverseTotalReturnRankRow,
-        UniverseTotalReturnScreenQuery, UniverseTotalReturnWindow,
+        SectorHeatmapQuery, SectorTotalReturnHeatmapGroup, SectorTotalReturnHeatmapListing,
+        SectorTotalReturnHeatmapPage, SectorTotalReturnHeatmapQuery, SessionCloseObservation,
+        SessionRelativeVolumePage, SessionRelativeVolumeQuery, SessionRelativeVolumeRow,
+        SessionTotalReturnComparisonPage, SessionTotalReturnComparisonQuery,
+        SessionTotalReturnComparisonRow, SessionTotalReturnRow, SessionTotalReturnsPage,
+        SessionTotalReturnsQuery, SessionWeekdayDistribution, SessionWeekdayReturnRow,
+        SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, SessionWeekdaySummary,
+        UniverseTotalReturnPage, UniverseTotalReturnRankRow, UniverseTotalReturnScreenQuery,
+        UniverseTotalReturnWindow,
     },
     ApiError,
 };
@@ -39,17 +41,17 @@ use marketweft_core::{
     monthly_returns, observed_candle_patterns, observed_return_distribution, parse_csv,
     parse_dividend_positions, parse_dividends, parse_exact_utc, parse_replay_dividends,
     parse_sessions, parse_universe, session_relative_volume, AmericanValuationRequest, Bar,
-    BestQuote, CashOptionError, DepthStatus, DepthTape, DividendKind, EquityTargetBook,
-    ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount, FxBook,
-    Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose,
+    BestQuote, CashOptionError, Classification, DepthStatus, DepthTape, DividendKind,
+    EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount,
+    FxBook, Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose,
     ObservedSessionTotalReturn, ObservedSessionTotalReturnSeries, OptionAnalytics, OptionBook,
     OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook,
     PriceObservation, ProfileArea, ProviderHistory, ReportKind, ScenarioAllocation, ScenarioConfig,
     ScreenComparisonLeg, ScreenCutoff, SessionReturnClose, SessionTotalReturn,
     SessionTotalReturnPriceSource, SessionTotalReturnQuery, SessionTotalReturnSeries,
     StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig, TradeTape, UniverseAction,
-    UniverseTotalReturnQuery, FORMULA_VERSION, MAX_AMERICAN_STEPS, MAX_BARS,
-    MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
+    UniverseTotalReturnQuery, UniverseTotalReturnRow, FORMULA_VERSION, MAX_AMERICAN_STEPS,
+    MAX_BARS, MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -69,6 +71,7 @@ pub(crate) enum ResearchPage {
     MacroCalendar(MacroCalendarPage),
     Screen(ScreenPage),
     SectorHeatmap(SectorHeatmapPage),
+    SectorTotalReturnHeatmap(SectorTotalReturnHeatmapPage),
     MarketBreadthSeries(MarketBreadthSeriesPage),
     UniverseTotalReturn(UniverseTotalReturnPage),
     RankComparison(RankComparisonPage),
@@ -607,26 +610,17 @@ pub(crate) fn evaluate_universe_total_return(
     emit: &mut dyn FnMut(UniverseTotalReturnPage) -> bool,
 ) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
-    let [Some(baseline_at), Some(effective_at), Some(known_at)] =
-        [&query.baseline_at, &query.effective_at, &query.known_at].map(|at| parse_exact_utc(at))
-    else {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "Use YYYY-MM-DDTHH:MM:SSZ baseline, effective and known cutoffs.",
-        ));
-    };
+    let params = gross_return_query(
+        &query.calendar_csv,
+        &query.currency,
+        [&query.baseline_at, &query.effective_at, &query.known_at],
+        query.splits_csv.as_deref(),
+        query.dividends_csv.as_deref(),
+    )?;
     let universe = parse_universe(&query.membership_csv).map_err(analytical_error)?;
     let prices = PriceBook::parse(&universe, &query.prices_csv).map_err(analytical_error)?;
     let rows = prices
-        .total_return_screen(UniverseTotalReturnQuery {
-            calendar_csv: &query.calendar_csv,
-            currency: &query.currency,
-            baseline_at,
-            effective_at,
-            known_at,
-            splits_csv: query.splits_csv.as_deref().filter(|csv| !csv.is_empty()),
-            dividends_csv: query.dividends_csv.as_deref().filter(|csv| !csv.is_empty()),
-        })
+        .total_return_screen(params)
         .map_err(analytical_error)?;
     pages(
         offset,
@@ -644,30 +638,61 @@ pub(crate) fn evaluate_universe_total_return(
             next_offset,
             rows: rows[range]
                 .iter()
-                .map(|row| UniverseTotalReturnRankRow {
-                    listing_id: row.listing.listing_id.clone(),
-                    instrument: row.listing.instrument.to_string(),
-                    membership_change_id: row.listing.change_id.clone(),
-                    membership_effective_at: row.listing.effective_at,
-                    membership_observed_at: row.listing.observed_at,
-                    rank: row.rank.map(|rank| rank as u32),
-                    status: row.status.as_str().to_owned(),
-                    missing_close_at: row.missing_close_at,
-                    baseline: close(row.baseline),
-                    current: close(row.current),
-                    window: row.window.as_ref().map(|window| UniverseTotalReturnWindow {
-                        index_ticks: window.index.to_string(),
-                        percent_ticks: window.percent.to_string(),
-                        split_count: window.split_count,
-                        dividend_count: window.dividend_count,
-                        split_report_at: window.split_report_at,
-                        dividend_report_at: window.dividend_report_at,
-                    }),
-                })
+                .map(UniverseTotalReturnRankRow::from)
                 .collect(),
         },
     );
     Ok(())
+}
+
+fn gross_return_query<'a>(
+    calendar_csv: &'a str,
+    currency: &'a str,
+    cutoffs: [&str; 3],
+    splits_csv: Option<&'a str>,
+    dividends_csv: Option<&'a str>,
+) -> Result<UniverseTotalReturnQuery<'a>, ApiError> {
+    let [Some(baseline_at), Some(effective_at), Some(known_at)] = cutoffs.map(parse_exact_utc)
+    else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use YYYY-MM-DDTHH:MM:SSZ baseline, effective and known cutoffs.",
+        ));
+    };
+    Ok(UniverseTotalReturnQuery {
+        calendar_csv,
+        currency,
+        baseline_at,
+        effective_at,
+        known_at,
+        splits_csv: splits_csv.filter(|csv| !csv.is_empty()),
+        dividends_csv: dividends_csv.filter(|csv| !csv.is_empty()),
+    })
+}
+
+impl From<&UniverseTotalReturnRow<'_>> for UniverseTotalReturnRankRow {
+    fn from(row: &UniverseTotalReturnRow<'_>) -> Self {
+        Self {
+            listing_id: row.listing.listing_id.clone(),
+            instrument: row.listing.instrument.to_string(),
+            membership_change_id: row.listing.change_id.clone(),
+            membership_effective_at: row.listing.effective_at,
+            membership_observed_at: row.listing.observed_at,
+            rank: row.rank.map(|rank| rank as u32),
+            status: row.status.as_str().to_owned(),
+            missing_close_at: row.missing_close_at,
+            baseline: close(row.baseline),
+            current: close(row.current),
+            window: row.window.as_ref().map(|window| UniverseTotalReturnWindow {
+                index_ticks: window.index.to_string(),
+                percent_ticks: window.percent.to_string(),
+                split_count: window.split_count,
+                dividend_count: window.dividend_count,
+                split_report_at: window.split_report_at,
+                dividend_report_at: window.dividend_report_at,
+            }),
+        }
+    }
 }
 
 pub(crate) fn rank_comparison(
@@ -2226,51 +2251,143 @@ pub(crate) fn evaluate_sector_heatmap(
         .heatmap(&params.sectors_csv, baseline, effective, known)
         .map_err(analytical_error)?;
 
-    let mut total = 0;
-    let groups: Vec<_> = heatmap
-        .groups
-        .iter()
-        .map(|group| {
-            let start = total;
-            total += group.listings.len();
-            (start..total, group)
-        })
-        .collect();
+    let (total, groups) = listing_ranges(&heatmap.groups, |group| group.listings.len());
     pages(offset, limit, total, emit, |offset, range, next_offset| {
-        let first = groups.partition_point(|(group, _)| group.end <= range.start);
-        let groups_on_page = groups[first..]
-            .iter()
-            .take_while(|(group, _)| group.start < range.end)
-            .map(|(group_range, group)| {
-                let start = range.start.max(group_range.start) - group_range.start;
-                let end = range.end.min(group_range.end) - group_range.start;
-                SectorHeatmapGroup {
-                    sector: group.sector.clone(),
-                    breadth: Some(group.breadth.into()),
-                    known_weight: group.known_weight,
-                    covered_weight: group.covered_weight,
-                    weighted_return_units: group.weighted_return.map(|value| value.to_string()),
-                    contribution_units: group.contribution.map(|value| value.to_string()),
-                    listings: group.listings[start..end]
-                        .iter()
-                        .map(|listing| SectorHeatmapListing {
-                            ranking: Some(screen_row(&listing.ranking)),
-                            classification: listing.classification.as_ref().map(|report| {
-                                SectorClassification {
-                                    sector: report.sector.clone(),
-                                    weight: report.weight,
-                                    effective_at: report.effective_at,
-                                    observed_at: report.observed_at,
-                                }
-                            }),
-                            contribution_units: listing.contribution.map(|value| value.to_string()),
-                        })
-                        .collect(),
-                }
+        let groups_on_page = listing_groups_on_page(&groups, range)
+            .map(|(group, listings)| SectorHeatmapGroup {
+                sector: group.sector.clone(),
+                breadth: Some(group.breadth.into()),
+                known_weight: group.known_weight,
+                covered_weight: group.covered_weight,
+                weighted_return_units: group.weighted_return.map(|value| value.to_string()),
+                contribution_units: group.contribution.map(|value| value.to_string()),
+                listings: group.listings[listings]
+                    .iter()
+                    .map(|listing| SectorHeatmapListing {
+                        ranking: Some(screen_row(&listing.ranking)),
+                        classification: listing
+                            .classification
+                            .as_ref()
+                            .map(SectorClassification::from),
+                        contribution_units: listing.contribution.map(|value| value.to_string()),
+                    })
+                    .collect(),
             })
             .collect();
         SectorHeatmapPage {
             universe: universe.name().to_owned(),
+            total_listings: total as u32,
+            offset,
+            next_offset,
+            breadth: Some(heatmap.breadth.into()),
+            known_weight: heatmap.known_weight,
+            covered_weight: heatmap.covered_weight,
+            contribution_units: heatmap.contribution.map(|value| value.to_string()),
+            total_groups: groups.len() as u32,
+            groups: groups_on_page,
+        }
+    });
+    Ok(())
+}
+
+impl From<&Classification> for SectorClassification {
+    fn from(report: &Classification) -> Self {
+        Self {
+            sector: report.sector.clone(),
+            weight: report.weight,
+            effective_at: report.effective_at,
+            observed_at: report.observed_at,
+        }
+    }
+}
+
+fn listing_ranges<T>(
+    groups: &[T],
+    listing_count: impl Fn(&T) -> usize,
+) -> (usize, Vec<(Range<usize>, &T)>) {
+    let mut total = 0;
+    let ranges = groups
+        .iter()
+        .map(|group| {
+            let start = total;
+            total += listing_count(group);
+            (start..total, group)
+        })
+        .collect();
+    (total, ranges)
+}
+
+fn listing_groups_on_page<'a, T>(
+    groups: &'a [(Range<usize>, &'a T)],
+    range: Range<usize>,
+) -> impl Iterator<Item = (&'a T, Range<usize>)> {
+    let first = groups.partition_point(|(group, _)| group.end <= range.start);
+    let end = range.end;
+    groups[first..]
+        .iter()
+        .take_while(move |(group, _)| group.start < end)
+        .map(move |(group_range, group)| {
+            let start = range.start.max(group_range.start) - group_range.start;
+            let end = range.end.min(group_range.end) - group_range.start;
+            (*group, start..end)
+        })
+}
+
+pub(crate) fn sector_total_return_heatmap(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_sector_total_return_heatmap(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SectorTotalReturnHeatmap(page))
+    })
+}
+
+pub(crate) fn evaluate_sector_total_return_heatmap(
+    query: SectorTotalReturnHeatmapQuery,
+    emit: &mut dyn FnMut(SectorTotalReturnHeatmapPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
+    let params = gross_return_query(
+        &query.calendar_csv,
+        &query.currency,
+        [&query.baseline_at, &query.effective_at, &query.known_at],
+        query.splits_csv.as_deref(),
+        query.dividends_csv.as_deref(),
+    )?;
+    let universe = parse_universe(&query.membership_csv).map_err(analytical_error)?;
+    let prices = PriceBook::parse(&universe, &query.prices_csv).map_err(analytical_error)?;
+    let heatmap = prices
+        .sector_total_return_heatmap(&query.sectors_csv, params)
+        .map_err(analytical_error)?;
+    let (total, groups) = listing_ranges(&heatmap.groups, |group| group.listings.len());
+    pages(offset, limit, total, emit, |offset, range, next_offset| {
+        let groups_on_page = listing_groups_on_page(&groups, range)
+            .map(|(group, listings)| SectorTotalReturnHeatmapGroup {
+                sector: group.sector.clone(),
+                breadth: Some(group.breadth.into()),
+                known_weight: group.known_weight,
+                covered_weight: group.covered_weight,
+                weighted_return_units: group.weighted_return.map(|value| value.to_string()),
+                contribution_units: group.contribution.map(|value| value.to_string()),
+                listings: group.listings[listings]
+                    .iter()
+                    .map(|listing| SectorTotalReturnHeatmapListing {
+                        ranking: Some(UniverseTotalReturnRankRow::from(&listing.ranking)),
+                        classification: listing
+                            .classification
+                            .as_ref()
+                            .map(SectorClassification::from),
+                        contribution_units: listing.contribution.map(|value| value.to_string()),
+                    })
+                    .collect(),
+            })
+            .collect();
+        SectorTotalReturnHeatmapPage {
+            universe: universe.name().to_owned(),
+            currency: query.currency.clone(),
+            baseline_at: query.baseline_at.clone(),
+            effective_at: query.effective_at.clone(),
+            known_at: query.known_at.clone(),
             total_listings: total as u32,
             offset,
             next_offset,
