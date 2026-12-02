@@ -170,3 +170,35 @@ const ranks = engine.universeTotalReturnScreen(membershipCsv, pricesCsv, {
 ```
 
 The example places BETA-001 first with `window.percentTicks === 13000000n` and `window.indexTicks === 113000000000000n`. Return percentage ticks have six decimal places and index ticks have twelve. Each row carries its stable listing ID, membership change and observation times, exact endpoint close ticks and their observation times if present. Completed rows also include split and dividend counts and their latest applied report times. Incomplete rows have `null` rank and window. A missing close provides the first relevant `missingCloseAt` UTC timestamp in seconds. A currency mismatch leaves that field `null`. Ranked rows come first, with listing ID ordering for ties and the unranked remainder.
+
+### Native and Python gross total-return ranking
+
+With the native Rust research executable installed, call `screen_universe_total_return` from the Python SDK. Use the membership and four universe total-return fixtures from the portable archive.
+
+```python
+report = engine.screen_universe_total_return(
+    membership_csv, prices_csv, calendar_csv,
+    currency="USD",
+    baseline_at="2025-06-02T14:00:00Z",
+    effective_at="2025-06-02T14:10:00Z",
+    known_at="2025-06-02T14:12:00Z",
+    splits_csv=splits_csv,
+    dividends_csv=dividends_csv,
+)
+assert report.rows[0].listing_id == "BETA-001"
+assert report.rows[0].window.percent_ticks == 13_000_000
+assert report.rows[0].window.index_ticks == 113_000_000_000_000
+```
+
+The result returns the three applied cutoffs in UTC seconds, the common quote currency and the full set of ranked and unranked member rows. Each complete window includes its split and dividend counts and the observation time of its latest applied report of each type. Missing windows, endpoints and observation times use `None`. [Read-only MCP paging](local-mcp-research.md#universe-gross-total-return-ranks).
+
+`marketweft-research universe-total-return` accepts a UTF-8 header line with 11 tab-separated fields. Send `marketweft-universe-total-return`, `1`, the five CSV byte lengths in order, the baseline, effective and known timestamps in `YYYY-MM-DDTHH:MM:SSZ` form, and the uppercase quote currency. After the newline concatenate membership, raw prices, calendar, split and dividend CSV bytes in that order. Supply a zero length for either omitted corporate reports file. Membership, calendar and each corporate file accept up to 1 MiB each. Prices accept up to 2 MiB.
+
+The response starts with the protocol, version and universe ID. The second line contains `H`, the three applied UTC seconds and the currency. Each row contains 16 tab-separated fields in this order.
+
+1. Listing ID, instrument, membership change ID, effective second and observed second.
+2. Rank, status and missing-close second.
+3. Baseline and target close. Each present close consists of positive millionth ticks and observation seconds separated by a comma.
+4. Linked index in trillionths of an index point, gross return in millionths of a percentage point, split count, dividend count, latest split report second and latest dividend report second.
+
+Empty fields represent unavailable values. See the browser contract for coverage priority, the action boundary and competition ranks. [Gross total-return methodology](universe-screen.md#gross-total-return-ranking).

@@ -37,6 +37,7 @@ __all__ = [
     "SessionTotalReturnPoint", "SessionTotalReturnSnapshot",
     "ObservedSessionTotalReturnLeg", "ObservedSessionTotalReturnPoint", "ObservedSessionTotalReturnSnapshot",
     "ObservedSessionTotalReturnComparisonPoint", "ObservedSessionTotalReturnComparisonSnapshot", "SessionCloseObservation",
+    "UniverseTotalReturnScreen", "UniverseTotalReturnRow", "UniverseTotalReturnWindow",
     "SessionWeekdayReturns",
     "SessionRelativeVolumePoint", "SessionRelativeVolumeSnapshot",
 ]
@@ -56,6 +57,9 @@ _MAX_SCALAR_PLUGIN = 64 * 1024
 _MAX_SCALAR_SERIES = 256
 _SCREEN_PROTOCOL = "marketweft-screen"
 _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
+_UNIVERSE_TOTAL_RETURN_PROTOCOL = "marketweft-universe-total-return"
+_UNIVERSE_TOTAL_RETURN_STATUSES = ("complete", "missing-baseline", "missing-target",
+                                   "missing-interior", "currency-mismatch")
 _BREADTH_SERIES_PROTOCOL = "marketweft-breadth-series"
 _SECTOR_HEATMAP_PROTOCOL = "marketweft-sector-heatmap"
 _SECTOR_COMPARISON_PROTOCOL = "marketweft-sector-comparison"
@@ -272,6 +276,41 @@ class ScreenRow:
 class ScreenResult:
     universe: str
     rows: tuple[ScreenRow, ...]
+
+
+@dataclass(frozen=True)
+class UniverseTotalReturnWindow:
+    index_ticks: int
+    percent_ticks: int
+    split_count: int
+    dividend_count: int
+    split_report_at: int | None
+    dividend_report_at: int | None
+
+
+@dataclass(frozen=True)
+class UniverseTotalReturnRow:
+    listing_id: str
+    instrument: str
+    membership_change_id: str
+    membership_effective_at: int
+    membership_observed_at: int
+    rank: int | None
+    status: str
+    missing_close_at: int | None
+    baseline: ScreenPrice | None
+    current: ScreenPrice | None
+    window: UniverseTotalReturnWindow | None
+
+
+@dataclass(frozen=True)
+class UniverseTotalReturnScreen:
+    universe: str
+    baseline_at: int
+    effective_at: int
+    known_at: int
+    currency: str
+    rows: tuple[UniverseTotalReturnRow, ...]
 
 
 @dataclass(frozen=True)
@@ -2254,6 +2293,87 @@ def _screen_result(output: bytes) -> ScreenResult:
     return ScreenResult(universe, _screen_rows(universe, lines))
 
 
+def _universe_rank_close(text: str, price_at: int, known: int) -> ScreenPrice | None:
+    if not text:
+        return None
+    ticks, _, observed = text.partition(",")
+    price = _price(ticks, observed)
+    if price is None or not price_at <= price.observed_at <= known or price.ticks > _MAX_PRICE_TICKS:
+        raise ResearchError("Invalid universe total-return close evidence.")
+    return price
+
+
+def _universe_rank_window(fields: list[str], known: int) -> UniverseTotalReturnWindow:
+    index, percent, split, dividend, split_at, dividend_at = fields
+    if not _WIDE.fullmatch(index) or not 0 <= int(index) < 1 << 128:
+        raise ResearchError("Invalid linked universe total-return index.")
+    dates = tuple(_whole(at) if at else None for at in (split_at, dividend_at))
+    counts = (_whole(split), _whole(dividend))
+    if any(not 0 <= count < 1 << 32 or bool(count) != (at is not None)
+           or (at is not None and not _MIN_UTC_SECOND <= at <= known)
+           for count, at in zip(counts, dates)):
+        raise ResearchError("Invalid universe total-return corporate report evidence.")
+    ticks = int(index)
+    percent_ticks = _i128(percent)
+    delta = ticks - 100 * 10**12
+    magnitude = (abs(delta) + 500_000) // 1_000_000
+    if percent_ticks != (-magnitude if delta < 0 else magnitude):
+        raise ResearchError("Universe total-return percent does not match the linked index.")
+    return UniverseTotalReturnWindow(ticks, percent_ticks, *counts, *dates)
+
+
+def _universe_total_return_result(
+    output: bytes, times: tuple[int, int, int], currency: str,
+) -> UniverseTotalReturnScreen:
+    baseline_at, effective_at, known_at = times
+    universe, lines = _response(output, _UNIVERSE_TOTAL_RETURN_PROTOCOL)
+    header = "\t".join(("H", *(str(at) for at in times), currency))
+    if not _IDENTITY.fullmatch(universe) or not lines or lines[0] != header or len(lines) > 5001:
+        raise ResearchError("Invalid universe total-return response identity, cutoff or row count.")
+    rows = []
+    ids = set()
+    previous_order = None
+    previous_index = None
+    previous_rank = None
+    for position, line in enumerate(lines[1:], 1):
+        fields = line.split("\t")
+        if len(fields) != 16:
+            raise ResearchError("Invalid universe total-return response row.")
+        listing, instrument, change, member_at, observed_at, rank_text, status, missing_text, base, target, *window = fields
+        member, observed = _whole(member_at), _whole(observed_at)
+        if (not _IDENTITY.fullmatch(listing) or listing in ids or not _IDENTITY.fullmatch(change)
+                or not _INSTRUMENT.fullmatch(instrument) or not _MIN_UTC_SECOND <= member <= effective_at
+                or not _MIN_UTC_SECOND <= observed <= known_at):
+            raise ResearchError("Invalid universe total-return membership evidence.")
+        ids.add(listing)
+        baseline = _universe_rank_close(base, baseline_at, known_at)
+        current = _universe_rank_close(target, effective_at, known_at)
+        missing = _whole(missing_text) if missing_text else None
+        rank = _whole(rank_text) if rank_text else None
+        linked = _universe_rank_window(window, known_at) if status == "complete" else None
+        if baseline is None:
+            expected_status, expected_gap = "missing-baseline", baseline_at
+        elif current is None:
+            expected_status, expected_gap = "missing-target", effective_at
+        elif missing is not None and baseline_at < missing < effective_at:
+            expected_status, expected_gap = "missing-interior", missing
+        else:
+            expected_status = "complete" if linked is not None else "currency-mismatch"
+            expected_gap = None
+        if (status != expected_status or missing != expected_gap
+                or (linked is None and (rank is not None or any(window)))):
+            raise ResearchError("Inconsistent universe total-return row coverage.")
+        index = linked.index_ticks if linked is not None else None
+        order = (index is None, -index if index is not None else 0, listing)
+        expected_rank = None if index is None else previous_rank if previous_index == index else position
+        if rank != expected_rank or (previous_order is not None and order <= previous_order):
+            raise ResearchError("Inconsistent universe total-return rank order.")
+        previous_order, previous_index, previous_rank = order, index, rank
+        rows.append(UniverseTotalReturnRow(listing, instrument, change, member, observed, rank, status,
+                                           missing, baseline, current, linked))
+    return UniverseTotalReturnScreen(universe, *times, currency, tuple(rows))
+
+
 def _breadth_counts(fields: list[str]) -> MarketBreadth:
     if len(fields) != 5:
         raise ResearchError("Missing or invalid market breadth counts.")
@@ -2852,6 +2972,38 @@ class ResearchEngine:
         times = (baseline_at, effective_at, known_at)
         request = _screen_wire(membership_csv, prices_csv, times, _SCREEN_REPORT_PROTOCOL)
         return _screen_report_result(self._invoke(request, "screen-report"))
+
+    def screen_universe_total_return(
+        self,
+        membership_csv: str,
+        prices_csv: str,
+        calendar_csv: str,
+        *,
+        currency: str,
+        baseline_at: str,
+        effective_at: str,
+        known_at: str,
+        splits_csv: str | None = None,
+        dividends_csv: str | None = None,
+    ) -> UniverseTotalReturnScreen:
+        """Rank effective members by linked gross return using reports at the knowledge cutoff."""
+        times = (baseline_at, effective_at, known_at)
+        if any(not isinstance(value, str) or not _UTC.fullmatch(value) for value in times):
+            raise ValueError("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.")
+        times_seconds = tuple(_epoch_second(datetime.fromisoformat(value[:-1])) for value in times)
+        if not isinstance(currency, str) or not _CURRENCY.fullmatch(currency):
+            raise ValueError("Provide a three-letter uppercase quote currency.")
+        texts = (membership_csv, prices_csv, calendar_csv,
+                 "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv)
+        if any(not isinstance(text, str) for text in texts):
+            raise ValueError("Provide membership, prices, calendar and optional corporate reports as CSV text.")
+        csvs = tuple(text.encode("utf-8") for text in texts)
+        if any(len(data) > limit * 1024 * 1024 for data, limit in zip(csvs, (1, 2, 1, 1, 1))):
+            raise ValueError("Universe total-return CSVs exceed the input limits.")
+        header = "\t".join((_UNIVERSE_TOTAL_RETURN_PROTOCOL, "1", *(str(len(data)) for data in csvs),
+                            *times, currency)).encode("ascii")
+        output = self._invoke(b"\n".join((header, b"".join(csvs))), "universe-total-return")
+        return _universe_total_return_result(output, times_seconds, currency)
 
     def market_breadth_series(
         self,

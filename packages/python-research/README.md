@@ -359,3 +359,7 @@ The read-only MCP tool `return_distribution_as_of` uses the same result and repe
 Call `ResearchEngine.recorded_price_profile` with the recorded trades, inclusive UTC execution and observation cutoffs, bracket seconds and decimal price width. The result includes its query, exact signed bins, volume by aggressor, observed bracket count and both value areas. Empty profiles return `None` for both areas. [Recorded price profile examples](../../docs/price-profiles.md#research-interfaces).
 
 The read-only MCP tool `recorded_price_profile` returns the same signed bins in pages and both full-snapshot value areas with every page. [MCP tool contract](../../docs/local-mcp-research.md#recorded-price-profiles).
+
+## Universe gross total-return ranking
+
+Call `screen_universe_total_return(membership_csv, prices_csv, calendar_csv, currency=..., baseline_at=..., effective_at=..., known_at=...)` with the optional `splits_csv` and `dividends_csv` grouped by stable listing ID. It returns exact raw endpoint closes, linked gross return ticks, membership evidence and the latest applied action observations. An unranked row retains any available endpoint and reports a missing close or mismatched dividend currency. The same wheel exposes the read-only MCP tool `screen_universe_total_return_as_of` for paged results. [Python example and native protocol](../../docs/research-universe-screen.md#native-and-python-gross-total-return-ranking) · [MCP arguments and paging](../../docs/local-mcp-research.md#universe-gross-total-return-ranks).

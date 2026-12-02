@@ -1409,82 +1409,18 @@ pub extern "C" fn mw_universe_total_return_screen(
     calendar_bytes: usize,
     split_bytes: usize,
 ) -> u32 {
-    use std::fmt::Write;
     process(|input| {
-        let ([baseline_at, effective_at, known_at], csvs) = screen_inputs(input)?;
+        let (times, csvs) = screen_inputs(input)?;
         let (currency, csvs) = csvs
             .split_once('\n')
             .ok_or("Supply the quote currency and universe CSVs.")?;
-        let (membership, csvs) = csvs
-            .split_at_checked(membership_bytes)
-            .ok_or("Invalid membership CSV length.")?;
-        let (prices, csvs) = csvs
-            .split_at_checked(price_bytes)
-            .ok_or("Invalid price CSV length.")?;
-        let (calendar_csv, csvs) = csvs
-            .split_at_checked(calendar_bytes)
-            .ok_or("Invalid calendar CSV length.")?;
-        let (splits, dividends) = csvs
-            .split_at_checked(split_bytes)
-            .ok_or("Invalid split CSV length.")?;
-        let universe = parse_universe(membership)?;
-        let prices = PriceBook::parse(&universe, prices)?;
-        let rows = prices.total_return_screen(crate::UniverseTotalReturnQuery {
-            calendar_csv,
+        let (_, rows) = crate::universe_total_return::screen_report(
+            csvs,
+            [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+            times,
             currency,
-            baseline_at,
-            effective_at,
-            known_at,
-            splits_csv: (!splits.is_empty()).then_some(splits),
-            dividends_csv: (!dividends.is_empty()).then_some(dividends),
-        })?;
-        let mut output = String::new();
-        for row in rows {
-            let listing = row.listing;
-            write!(
-                output,
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                listing.listing_id,
-                listing.instrument,
-                listing.change_id,
-                listing.effective_at,
-                listing.observed_at,
-                row.rank.map(|rank| rank.to_string()).unwrap_or_default(),
-                row.status.as_str(),
-                row.missing_close_at
-                    .map(|at| at.to_string())
-                    .unwrap_or_default(),
-            )
-            .unwrap();
-            for price in [row.baseline, row.current] {
-                output.push('\t');
-                if let Some(price) = price {
-                    write!(output, "{},{}", price.ticks, price.observed_at).unwrap();
-                }
-            }
-            if let Some(window) = row.window {
-                writeln!(
-                    output,
-                    "\t{}\t{}\t{}\t{}\t{}\t{}",
-                    window.index,
-                    window.percent,
-                    window.split_count,
-                    window.dividend_count,
-                    window
-                        .split_report_at
-                        .map(|at| at.to_string())
-                        .unwrap_or_default(),
-                    window
-                        .dividend_report_at
-                        .map(|at| at.to_string())
-                        .unwrap_or_default()
-                )
-                .unwrap();
-            } else {
-                output.push_str("\t\t\t\t\t\t\n");
-            }
-        }
-        Ok(output.into_bytes())
+        )?;
+        Ok(rows.into_bytes())
     })
 }
 

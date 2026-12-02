@@ -3,11 +3,14 @@ use crate::{
     delisting::valid_currency,
     dividend::{GROSS_HEADER, WITHHOLDING_HEADER},
     history::valid_second,
-    parse_sessions,
+    parse_sessions, parse_universe,
     session_total_return::{linked_return_window, KnownReturnActions},
     Instrument, LinkedReturnWindow, PriceBook, PriceObservation, UniverseAction, UniverseChange,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+
+pub(crate) const MAX_ACTION_CSV_BYTES: usize = 1024 * 1024;
 
 pub struct UniverseTotalReturnQuery<'a> {
     pub calendar_csv: &'a str,
@@ -189,6 +192,84 @@ impl<'a> PriceBook<'a> {
     }
 }
 
+pub(crate) fn screen_report(
+    csvs: &str,
+    [membership_bytes, price_bytes, calendar_bytes, split_bytes]: [usize; 4],
+    [baseline_at, effective_at, known_at]: [i64; 3],
+    currency: &str,
+) -> Result<(String, String), String> {
+    let (membership, csvs) = csvs
+        .split_at_checked(membership_bytes)
+        .ok_or("Invalid membership CSV boundary.")?;
+    let (prices, csvs) = csvs
+        .split_at_checked(price_bytes)
+        .ok_or("Invalid price CSV boundary.")?;
+    let (calendar_csv, csvs) = csvs
+        .split_at_checked(calendar_bytes)
+        .ok_or("Invalid calendar CSV boundary.")?;
+    let (splits, dividends) = csvs
+        .split_at_checked(split_bytes)
+        .ok_or("Invalid split CSV boundary.")?;
+    let universe = parse_universe(membership)?;
+    let prices = PriceBook::parse(&universe, prices)?;
+    let rows = prices.total_return_screen(UniverseTotalReturnQuery {
+        calendar_csv,
+        currency,
+        baseline_at,
+        effective_at,
+        known_at,
+        splits_csv: (!splits.is_empty()).then_some(splits),
+        dividends_csv: (!dividends.is_empty()).then_some(dividends),
+    })?;
+    let mut output = String::new();
+    for row in rows {
+        let listing = row.listing;
+        write!(
+            output,
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            listing.listing_id,
+            listing.instrument,
+            listing.change_id,
+            listing.effective_at,
+            listing.observed_at,
+            row.rank.map(|rank| rank.to_string()).unwrap_or_default(),
+            row.status.as_str(),
+            row.missing_close_at
+                .map(|at| at.to_string())
+                .unwrap_or_default(),
+        )
+        .unwrap();
+        for price in [row.baseline, row.current] {
+            output.push('\t');
+            if let Some(price) = price {
+                write!(output, "{},{}", price.ticks, price.observed_at).unwrap();
+            }
+        }
+        if let Some(window) = row.window {
+            writeln!(
+                output,
+                "\t{}\t{}\t{}\t{}\t{}\t{}",
+                window.index,
+                window.percent,
+                window.split_count,
+                window.dividend_count,
+                window
+                    .split_report_at
+                    .map(|at| at.to_string())
+                    .unwrap_or_default(),
+                window
+                    .dividend_report_at
+                    .map(|at| at.to_string())
+                    .unwrap_or_default()
+            )
+            .unwrap();
+        } else {
+            output.push_str("\t\t\t\t\t\t\n");
+        }
+    }
+    Ok((universe.name().to_string(), output))
+}
+
 fn reports_by_listing<'a>(
     csv: Option<&'a str>,
     instruments: &BTreeMap<&str, &Instrument>,
@@ -197,7 +278,7 @@ fn reports_by_listing<'a>(
 ) -> Result<BTreeMap<&'a str, String>, String> {
     let mut groups = BTreeMap::new();
     let Some(csv) = csv else { return Ok(groups) };
-    if csv.len() > 1024 * 1024 {
+    if csv.len() > MAX_ACTION_CSV_BYTES {
         return Err(format!("Universe {kind} CSV exceeds 1 MiB."));
     }
     let mut lines = csv

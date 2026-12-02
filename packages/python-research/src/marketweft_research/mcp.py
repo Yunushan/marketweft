@@ -16,18 +16,19 @@ from . import (
 from . import (
     _MAX_CONCENTRATION_POSITIONS, _MAX_CSV, _MAX_EQUITY_TARGET_ROWS, _MAX_FINANCIAL_CSV, _MAX_FX_CURRENCIES, _MAX_MACRO_CSV, _MAX_MACRO_REPORTS,
     _MAX_MONTHLY_YEARS, _MAX_OPTION_CSV, _MAX_OPTION_DIVIDEND_CSV, _MAX_OPTION_ROWS, _MAX_PRICE_TICKS, _OPTION_STATUSES,
-    _CANDLE_CONTEXT, _MAX_CANDLE_PATTERN_HITS, _MAX_SESSION_CALENDAR_BYTES, _PORTFOLIO_START, _TOTAL_RETURN_STATUSES, _WIDE,
+    _CANDLE_CONTEXT, _MAX_CANDLE_PATTERN_HITS, _MAX_SESSION_CALENDAR_BYTES, _PORTFOLIO_START, _TOTAL_RETURN_STATUSES, _UNIVERSE_TOTAL_RETURN_STATUSES, _WIDE,
 )
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.33.0"
+SERVER_VERSION = "0.34.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
 MIN_I64 = -(1 << 63)
 TOOL_NAME = "evaluate_historical_formula"
 SCREEN_TOOL_NAME = "screen_universe_as_of"
+UNIVERSE_TOTAL_RETURN_TOOL_NAME = "screen_universe_total_return_as_of"
 SECTOR_HEATMAP_TOOL_NAME = "sector_heatmap_as_of"
 BREADTH_SERIES_TOOL_NAME = "market_breadth_series_as_of"
 RANK_COMPARISON_TOOL_NAME = "compare_universe_ranks_as_of"
@@ -256,6 +257,46 @@ SCREEN_TOOL = {
     "annotations": TOOL["annotations"],
     "inputSchema": SCREEN_INPUT_SCHEMA,
     "outputSchema": SCREEN_OUTPUT_SCHEMA,
+}
+
+_UNIVERSE_TOTAL_RETURN_INPUT_PROPERTIES = {
+    **{key: value for key, value in SCREEN_INPUT_SCHEMA["properties"].items() if key != "include_breadth"},
+    "calendar_csv": {"type": "string", "minLength": 1, "maxLength": _MAX_SESSION_CALENDAR_BYTES},
+    "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    **{key: {"type": "string", "maxLength": 1024 * 1024} for key in ("splits_csv", "dividends_csv")},
+}
+_UNIVERSE_TOTAL_RETURN_REQUIRED = [*SCREEN_INPUT_SCHEMA["required"], "calendar_csv", "currency"]
+_UNIVERSE_TOTAL_RETURN_ACTIONS = ("splits_csv", "dividends_csv")
+_UNIVERSE_TOTAL_RETURN_WINDOW = {
+    "index_ticks": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,38})$"},
+    "percent_ticks": {"type": "string", "pattern": "^-?(0|[1-9][0-9]{0,38})$"},
+    **{key: {"type": "integer", "minimum": 0, "maximum": 0xffffffff} for key in ("split_count", "dividend_count")},
+    **{key: {"type": ["integer", "null"]} for key in ("split_report_at", "dividend_report_at")},
+}
+_UNIVERSE_TOTAL_RETURN_ROW = {
+    **{key: value for key, value in _SCREEN_ROW_PROPERTIES.items() if key != "return_units"},
+    "status": {"enum": list(_UNIVERSE_TOTAL_RETURN_STATUSES)},
+    "missing_close_at": {"type": ["integer", "null"]},
+    "window": {"type": ["object", "null"], "properties": _UNIVERSE_TOTAL_RETURN_WINDOW,
+               "required": list(_UNIVERSE_TOTAL_RETURN_WINDOW), "additionalProperties": False},
+}
+_UNIVERSE_TOTAL_RETURN_OUTPUT = {
+    **_SCREEN_PAGE_PROPERTIES,
+    **{key: _UTC_SCHEMA for key in ("baseline_at", "effective_at", "known_at")},
+    "currency": _UNIVERSE_TOTAL_RETURN_INPUT_PROPERTIES["currency"],
+    "rows": {"type": "array", "maxItems": MAX_ROWS, "items": {
+        "type": "object", "properties": _UNIVERSE_TOTAL_RETURN_ROW,
+        "required": list(_UNIVERSE_TOTAL_RETURN_ROW), "additionalProperties": False,
+    }},
+}
+UNIVERSE_TOTAL_RETURN_TOOL = {
+    "name": UNIVERSE_TOTAL_RETURN_TOOL_NAME,
+    "description": "Rank effective universe members by linked gross return through the selected calendar close. Uses raw close revisions, splits and gross dividends available at the independent knowledge cutoff and identifies any missing close.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": {"type": "object", "properties": _UNIVERSE_TOTAL_RETURN_INPUT_PROPERTIES,
+                    "required": _UNIVERSE_TOTAL_RETURN_REQUIRED, "additionalProperties": False},
+    "outputSchema": {"type": "object", "properties": _UNIVERSE_TOTAL_RETURN_OUTPUT,
+                     "required": list(_UNIVERSE_TOTAL_RETURN_OUTPUT), "additionalProperties": False},
 }
 
 _RANK_TIMES = ("baseline_at", "before_effective_at", "before_known_at", "after_effective_at", "after_known_at")
@@ -1410,7 +1451,7 @@ class ResearchServer:
         if method == "tools/list":
             if params.get("cursor") is not None:
                 raise RequestError(-32602, "The tool list fits on a single page.")
-            return {"tools": [TOOL, SCREEN_TOOL, RANK_COMPARISON_TOOL, FINANCIAL_TOOL, OPTION_SNAPSHOT_TOOL,
+            return {"tools": [TOOL, SCREEN_TOOL, UNIVERSE_TOTAL_RETURN_TOOL, RANK_COMPARISON_TOOL, FINANCIAL_TOOL, OPTION_SNAPSHOT_TOOL,
                               AMERICAN_OPTION_TOOL, MONTHLY_RETURNS_TOOL, MACRO_CALENDAR_TOOL, PORTFOLIO_SCENARIOS_TOOL,
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
@@ -1426,6 +1467,8 @@ class ResearchServer:
                 return self._evaluate(arguments)
             if name == SCREEN_TOOL_NAME:
                 return self._screen(arguments)
+            if name == UNIVERSE_TOTAL_RETURN_TOOL_NAME:
+                return self._universe_total_return(arguments)
             if name == SECTOR_HEATMAP_TOOL_NAME:
                 return self._sector_heatmap(arguments)
             if name == BREADTH_SERIES_TOOL_NAME:
@@ -2167,6 +2210,41 @@ class ResearchServer:
                 }
                 for row in page
             ],
+        })
+
+    def _universe_total_return(self, arguments) -> dict:
+        if not isinstance(arguments, dict) or set(arguments) - _UNIVERSE_TOTAL_RETURN_INPUT_PROPERTIES.keys():
+            raise RequestError(-32602, "Supply only the documented universe total-return arguments.")
+        inputs = {key: arguments.get(key) for key in _UNIVERSE_TOTAL_RETURN_REQUIRED}
+        if not all(isinstance(text, str) and text for text in inputs.values()):
+            raise RequestError(-32602, "Supply the membership, prices, calendar, quote currency and three UTC cutoffs.")
+        for key in _UNIVERSE_TOTAL_RETURN_ACTIONS:
+            if key in arguments:
+                if not isinstance(arguments[key], str):
+                    raise RequestError(-32602, "Provide optional corporate reports as CSV text.")
+                inputs[key] = arguments[key]
+        offset = _integer(arguments, "offset", 0, 0, 5000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            result = self._engine.screen_universe_total_return(**inputs)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        page = result.rows[offset:offset + limit]
+        rows = []
+        for item in page:
+            row = asdict(item)
+            row.update(baseline=_price(item.baseline), current=_price(item.current))
+            if item.window is not None:
+                row["window"].update(index_ticks=str(item.window.index_ticks), percent_ticks=str(item.window.percent_ticks))
+            rows.append(row)
+        end = offset + len(page)
+        return _structured({
+            **{key: inputs[key] for key in ("baseline_at", "effective_at", "known_at", "currency")},
+            "universe": result.universe,
+            "total_rows": len(result.rows),
+            "offset": offset,
+            "next_offset": end if end < len(result.rows) else None,
+            "rows": rows,
         })
 
     def _sector_heatmap(self, arguments) -> dict:

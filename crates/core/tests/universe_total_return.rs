@@ -119,3 +119,76 @@ fn validates_exact_endpoints_and_isolates_corporate_actions_by_stable_listing() 
         })
         .is_err());
 }
+
+fn framed_request(parts: [&str; 5], sizes: [usize; 5]) -> String {
+    let [membership, prices, calendar, splits, dividends] = sizes;
+    format!(
+        "marketweft-universe-total-return\t1\t{membership}\t{prices}\t{calendar}\t{splits}\t{dividends}\t2025-06-02T14:00:00Z\t2025-06-02T14:10:00Z\t2025-06-02T14:12:00Z\tUSD\n{}",
+        parts.concat()
+    )
+}
+
+#[test]
+fn native_rank_protocol_preserves_the_time_and_every_endpoint_and_action_field() {
+    use marketweft_core::research::screen_universe_total_return_request as screen;
+    let parts = [MEMBERSHIP, PRICES, CALENDAR, SPLITS, DIVIDENDS];
+    let request = framed_request(parts, parts.map(str::len));
+    let output = screen(request.as_bytes()).unwrap();
+    let rows: Vec<_> = output.lines().collect();
+    assert_eq!(rows[0], "marketweft-universe-total-return\t1\tDEMO-BASKET");
+    assert_eq!(
+        rows[1],
+        format!(
+            "H\t{}\t{}\t{}\tUSD",
+            at("14:00:00"),
+            at("14:10:00"),
+            at("14:12:00")
+        )
+    );
+    let beta: Vec<_> = rows[2].split('\t').collect();
+    assert_eq!(beta.len(), 16);
+    assert_eq!(&beta[..3], &["BETA-001", "DEMO:BETA", "BETA-JOIN"]);
+    assert_eq!(&beta[5..8], &["1", "complete", ""]);
+    assert_eq!(beta[8], format!("50000000,{}", at("14:00:00")));
+    assert_eq!(beta[9], format!("28000000,{}", at("14:12:00")));
+    assert_eq!(&beta[10..14], &["113000000000000", "13000000", "1", "1"]);
+    assert_eq!(beta[14], at("14:01:00").to_string());
+    assert_eq!(beta[15], at("14:02:00").to_string());
+    assert_eq!(screen(request.as_bytes()).unwrap(), output);
+
+    let price_only = [MEMBERSHIP, PRICES, CALENDAR, "", ""];
+    let output = screen(framed_request(price_only, price_only.map(str::len)).as_bytes()).unwrap();
+    assert!(output.lines().nth(2).unwrap().starts_with("ALFA-001\t"));
+    assert!(output.contains("\t56000000000000\t-44000000\t0\t0\t\t\n"));
+}
+
+#[test]
+fn native_rank_protocol_rejects_wrong_version_sizes_and_utf8_boundary() {
+    use marketweft_core::research::screen_universe_total_return_request as screen;
+    let parts = [MEMBERSHIP, PRICES, CALENDAR, SPLITS, DIVIDENDS];
+    let sizes = parts.map(str::len);
+    let request = framed_request(parts, sizes);
+    for rejected in [
+        request.replacen("\t1\t", "\t2\t", 1),
+        request.replacen("\tUSD\n", "\tUSD\textra\n", 1),
+        request.clone() + "extra",
+        request[..request.len() - 1].into(),
+        framed_request(
+            parts,
+            [sizes[0], sizes[1], (1 << 20) + 1, sizes[3], sizes[4]],
+        ),
+    ] {
+        assert!(screen(rejected.as_bytes()).is_err());
+    }
+    let bom_membership = format!("\u{feff}{MEMBERSHIP}");
+    let framed = [bom_membership.as_str(), PRICES, CALENDAR, SPLITS, DIVIDENDS];
+    let sizes = framed.map(str::len);
+    let split_codepoint = framed_request(
+        framed,
+        [1, sizes[0] + sizes[1] - 1, sizes[2], sizes[3], sizes[4]],
+    );
+    assert!(screen(split_codepoint.as_bytes())
+        .unwrap_err()
+        .contains("membership CSV boundary"));
+    assert!(screen(framed_request(framed, sizes).as_bytes()).is_ok());
+}

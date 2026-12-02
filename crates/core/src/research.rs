@@ -24,6 +24,9 @@ use crate::sector::MAX_SECTOR_CSV_BYTES;
 use crate::sector_wire::{append_heatmap, heatmap_sources};
 use crate::tick_bars::write_price_profile;
 use crate::universe::{valid_id, MAX_MEMBERSHIP_BYTES};
+use crate::universe_total_return::{
+    screen_report as total_return_screen_report, MAX_ACTION_CSV_BYTES,
+};
 use crate::{
     observed_candle_patterns, observed_normal_qq, observed_return_distribution, parse_csv,
     parse_dividends, parse_universe, AggressorSide, AmericanValuation, AmericanValuationRequest,
@@ -37,6 +40,11 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_REQUEST_BYTES: usize =
     MAX_INPUT_BYTES + MAX_FORMULA_LIBRARY_BYTES + MAX_SOURCE_BYTES + 128;
 pub const MAX_SCREEN_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + 128;
+pub const MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES
+    + MAX_PRICE_BYTES
+    + MAX_CALENDAR_CSV_BYTES
+    + 2 * MAX_ACTION_CSV_BYTES
+    + 192;
 pub const MAX_RANK_COMPARISON_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + 192;
 pub const MAX_SECTOR_REQUEST_BYTES: usize =
     MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + MAX_SECTOR_CSV_BYTES + 256;
@@ -1572,6 +1580,58 @@ pub fn screen_universe_request(bytes: &[u8]) -> Result<String, String> {
 /// Return exact breadth counts followed by each ranked listing and its evidence.
 pub fn screen_universe_report_request(bytes: &[u8]) -> Result<String, String> {
     screen_request(bytes, true)
+}
+
+/// Rank effective members by linked gross returns using observed closes and corporate reports.
+pub fn screen_universe_total_return_request(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES {
+        return Err("Universe total-return request exceeds its byte limit.".into());
+    }
+    let request =
+        std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 universe total-return request.")?;
+    let (header, payload) = request
+        .split_once('\n')
+        .ok_or("Missing universe total-return request header.")?;
+    let fields: Vec<_> = header.splitn(12, '\t').collect();
+    let [protocol @ "marketweft-universe-total-return", "1", membership, prices, calendar, splits, dividends, baseline, effective, known, currency] =
+        fields.as_slice()
+    else {
+        return Err("Invalid universe total-return request or protocol version.".into());
+    };
+    let mut lengths = [0; 5];
+    for ((field, limit), length) in [membership, prices, calendar, splits, dividends]
+        .into_iter()
+        .zip([
+            MAX_MEMBERSHIP_BYTES,
+            MAX_PRICE_BYTES,
+            MAX_CALENDAR_CSV_BYTES,
+            MAX_ACTION_CSV_BYTES,
+            MAX_ACTION_CSV_BYTES,
+        ])
+        .zip(&mut lengths)
+    {
+        *length = field
+            .parse::<usize>()
+            .ok()
+            .filter(|size| *size <= limit && field.bytes().all(|byte| byte.is_ascii_digit()))
+            .ok_or("Invalid universe total-return CSV byte length.")?;
+    }
+    if lengths.iter().sum::<usize>() != payload.len() {
+        return Err("Universe total-return CSV lengths do not match the payload.".into());
+    }
+    let [Some(baseline), Some(effective), Some(known)] =
+        [baseline, effective, known].map(|at| exact_utc(at))
+    else {
+        return Err("Screen times require YYYY-MM-DDTHH:MM:SSZ UTC timestamps.".into());
+    };
+    let [membership, prices, calendar, splits, _] = lengths;
+    let (universe, rows) = total_return_screen_report(
+        payload,
+        [membership, prices, calendar, splits],
+        [baseline, effective, known],
+        currency,
+    )?;
+    Ok(format!("{protocol}\t{PROTOCOL_VERSION}\t{universe}\nH\t{baseline}\t{effective}\t{known}\t{currency}\n{rows}"))
 }
 
 fn screen_request_parts(bytes: &[u8]) -> Result<(&str, &str), String> {

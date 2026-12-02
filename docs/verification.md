@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.378.0 · Native, Python and MCP gross total-return ranks
+
+- The Rust binary and installed Python wheel reproduce the original and revised return percentages, close timestamps, action counts, linked index and rank order. Tests reject inconsistent byte framing and altered evidence and retain available endpoints when an intermediate close is missing.
+- The read-only MCP tool returns bounded pages with the same UTC cutoff pair and baseline, signed decimal strings, membership change IDs and missing-close or currency status. Tests rewind to the original page and reject unsupported input and pagination fields. The official MCP client matches the rebuilt Wasm SDK row for row across 11 cutoff queries.
+
 ## 0.377.0 · Point-in-time universe gross total-return ranks
 
 - Rust, Wasm and TypeScript verify independent cutoffs, late and corrected closes, a two-for-one split and a revised gross dividend. They distinguish a missing target close, a missing intermediate close and a missing baseline under a reused ticker.
