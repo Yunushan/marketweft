@@ -334,6 +334,21 @@ pub(crate) async fn session_total_returns(
     .await
 }
 
+pub(crate) async fn session_net_total_returns(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::session_net_total_returns,
+    )
+    .await
+}
+
 pub(crate) async fn session_weekday_returns(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,

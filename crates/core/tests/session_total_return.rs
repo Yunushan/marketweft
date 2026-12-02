@@ -1,12 +1,13 @@
 use marketweft_core::{
-    parse_csv, parse_exact_utc, parse_sessions, session_total_returns, Instrument,
-    SessionTotalReturn, SessionTotalReturnQuery, TotalReturnStatus,
+    parse_csv, parse_exact_utc, parse_sessions, session_net_total_returns, session_total_returns,
+    Instrument, SessionTotalReturn, SessionTotalReturnQuery, TotalReturnStatus,
 };
 
 const CALENDAR: &str = include_str!("fixtures/synthetic-total-return-sessions.csv");
 const HISTORY: &str = include_str!("fixtures/synthetic-total-return-bars.csv");
 const SPLITS: &str = include_str!("fixtures/synthetic-total-return-splits.csv");
 const DIVIDENDS: &str = include_str!("fixtures/synthetic-total-return-dividends.csv");
+const WITHHOLDING: &str = include_str!("fixtures/synthetic-session-net-total-return-dividends.csv");
 
 fn at(utc: &str) -> i64 {
     parse_exact_utc(utc).unwrap()
@@ -63,6 +64,69 @@ fn observes_the_short_close_and_reconstructs_the_original_and_revised_dividend()
     assert_eq!(next[2].percent, Some(12_244_898));
     assert_eq!(next[2].index_ticks, Some(113_928_571));
     assert_eq!(run("2025-06-03T14:01:30Z"), original);
+}
+
+#[test]
+fn net_session_returns_replay_missing_zero_full_and_revised_withholding() {
+    let calendar = parse_sessions(CALENDAR).unwrap();
+    let history = parse_csv(HISTORY).unwrap();
+    let instrument = Instrument::new("DEMO", "TOTAL").unwrap();
+    let query = |cutoff, currency| SessionTotalReturnQuery {
+        instrument: &instrument,
+        currency,
+        interval_seconds: 60,
+        known_through: at(cutoff),
+        splits_csv: Some(SPLITS),
+        dividends_csv: Some(WITHHOLDING),
+    };
+    let run =
+        |cutoff| session_net_total_returns(&calendar, &history, query(cutoff, "USD")).unwrap();
+    assert_eq!(run("2025-06-03T14:01:29Z").len(), 1);
+    let cutoff = "2025-06-03T14:01:30Z";
+    let earlier = run(cutoff);
+    let missing = &earlier[1];
+    assert_eq!(missing.status, TotalReturnStatus::MissingWithholding);
+    assert_eq!(missing.current.unwrap().ticks, 49_000_000);
+    assert_eq!(
+        (missing.cash_ticks, missing.percent, missing.index_ticks),
+        (None, None, None)
+    );
+    let gross = session_total_returns(&calendar, &history, query(cutoff, "USD")).unwrap();
+    assert_eq!(gross[1].percent, Some(1_000_000));
+
+    for (known, cash, percent, index) in [
+        ("2025-06-04T14:00:15Z", 3_000_000, 1_000_000, 101_000_000),
+        ("2025-06-04T14:00:30Z", 3_500_000, 1_500_000, 101_500_000),
+        ("2025-06-05T14:00:15Z", 0, -2_000_000, 98_000_000),
+        ("2025-06-06T14:00:30Z", 2_500_000, 500_000, 100_500_000),
+    ] {
+        let row = &run(known)[1];
+        assert_eq!(row.status, TotalReturnStatus::Complete);
+        assert_eq!(
+            (row.cash_ticks, row.percent, row.index_ticks),
+            (Some(cash), Some(percent), Some(index))
+        );
+        assert_eq!(row.dividend_report_at, Some(at(known)));
+    }
+    let blank = run("2025-06-06T14:00:00Z");
+    assert_eq!(blank[1].status, TotalReturnStatus::MissingWithholding);
+    assert_eq!(
+        (blank[2].percent, blank[2].index_ticks),
+        (Some(12_244_898), None)
+    );
+    let final_rows = run("2025-06-09T14:02:00Z");
+    assert_eq!(final_rows[2].index_ticks, Some(112_806_122));
+    assert_eq!(final_rows[3].status, TotalReturnStatus::MissingClose);
+    assert_eq!(final_rows[4].status, TotalReturnStatus::MissingPrior);
+    assert_eq!(
+        (final_rows[5].percent, final_rows[5].index_ticks),
+        (Some(5_000_000), None)
+    );
+    let converted =
+        session_net_total_returns(&calendar, &history, query("2025-06-04T14:00:15Z", "EUR"))
+            .unwrap();
+    assert_eq!(converted[1].status, TotalReturnStatus::CurrencyMismatch);
+    assert_eq!(run(cutoff), earlier);
 }
 
 #[test]

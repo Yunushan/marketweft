@@ -103,7 +103,7 @@ pub struct DividendBook {
 
 pub(crate) struct DividendSchedule<'a> {
     pub(crate) at: i64,
-    kind: DividendKind,
+    pub(crate) kind: DividendKind,
     pub(crate) row: &'a Dividend,
     pub(crate) withholding_per_share: Option<i64>,
 }

@@ -309,7 +309,27 @@ pub fn dividend_ledger_request(bytes: &[u8]) -> Result<String, String> {
 
 /// Reconstruct gross total-return evidence from bounded replay inputs.
 pub fn session_total_returns_request(bytes: &[u8]) -> Result<String, String> {
-    const TAG: &str = "marketweft-session-total-returns";
+    session_returns_request(
+        bytes,
+        "marketweft-session-total-returns",
+        ReturnCashBasis::Gross,
+    )
+}
+
+/// Reconstruct net session total-return evidence using dividend withholding reports.
+pub fn session_net_total_returns_request(bytes: &[u8]) -> Result<String, String> {
+    session_returns_request(
+        bytes,
+        "marketweft-session-net-total-returns",
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn session_returns_request(
+    bytes: &[u8],
+    protocol: &str,
+    basis: ReturnCashBasis,
+) -> Result<String, String> {
     if bytes.len() > MAX_SESSION_TOTAL_RETURN_REQUEST_BYTES {
         return Err("Session total returns request exceeds its byte limit.".into());
     }
@@ -319,11 +339,14 @@ pub fn session_total_returns_request(bytes: &[u8]) -> Result<String, String> {
         .split_once('\n')
         .ok_or("Missing session total-return request header.")?;
     let fields: Vec<_> = header.splitn(10, '\t').collect();
-    let [TAG, "1", calendar_len, split_len, dividend_len, interval, identity, currency, known] =
+    let [tag, "1", calendar_len, split_len, dividend_len, interval, identity, currency, known] =
         fields.as_slice()
     else {
         return Err("Invalid session total-return protocol or version.".into());
     };
+    if *tag != protocol {
+        return Err("Invalid session total-return protocol or version.".into());
+    }
     let length = |value: &str| {
         value
             .parse::<usize>()
@@ -349,7 +372,7 @@ pub fn session_total_returns_request(bytes: &[u8]) -> Result<String, String> {
         return Err("Use a canonical VENUE:SYMBOL instrument.".into());
     }
     let known = exact_utc(known).ok_or("Use a YYYY-MM-DDTHH:MM:SSZ observation cutoff.")?;
-    let rows = crate::session_total_returns(
+    let rows = crate::session_total_return::session_returns_at_basis(
         &crate::parse_sessions(calendar)?,
         &parse_csv(bars)?,
         crate::SessionTotalReturnQuery {
@@ -360,9 +383,10 @@ pub fn session_total_returns_request(bytes: &[u8]) -> Result<String, String> {
             splits_csv: (!splits.is_empty()).then_some(splits),
             dividends_csv: (!dividends.is_empty()).then_some(dividends),
         },
+        basis,
     )?;
     let mut result = format!(
-        "{TAG}\t{PROTOCOL_VERSION}\t{}\nS\t{instrument}\t{currency}\t{interval}\t{known}\n",
+        "{protocol}\t{PROTOCOL_VERSION}\t{}\nS\t{instrument}\t{currency}\t{interval}\t{known}\n",
         rows.len()
     );
     for row in rows {

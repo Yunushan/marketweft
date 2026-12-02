@@ -414,6 +414,10 @@ export type SessionTotalReturn = {
   status: typeof totalReturnStatuses[number];
 };
 
+export type NetSessionTotalReturn = Omit<SessionTotalReturn, 'status'> & {
+  status: SessionTotalReturn['status'] | 'missing-withholding';
+};
+
 export type SessionTotalReturnSources = {
   instrument: string;
   currency: string;
@@ -1907,6 +1911,8 @@ export interface MarketCore {
     selection?: CandlePatternSet): CandlePatternHit[];
   sessionTotalReturns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number,
     sources: SessionTotalReturnSources): SessionTotalReturn[];
+  sessionNetTotalReturns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number,
+    sources: SessionTotalReturnSources): NetSessionTotalReturn[];
   compareSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
     series: SessionTotalReturnLeg, benchmark: SessionTotalReturnLeg): SessionTotalReturnComparison[];
   observedSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
@@ -1919,6 +1925,7 @@ export interface MarketCore {
   splitBook(instrument: string, csv: string): Split[];
   adjustSplits(bars: readonly Bar[], splits: readonly Split[], asOf: number): Bar[];
   dividendLedger(instrument: string, csv: string, entitledShares: number): DividendEvent[];
+  dividendReplayClock(instrument: string, dividends: string, positions?: string): DividendEvent[];
   dividendPositionLedger(instrument: string, dividends: string, positions: string): DividendEvent[];
   universeIndex(csv: string): { name: string; checkpoints: number[] };
   universeAsOf(csv: string, effectiveAt: string, knownAt: string): UniverseListing[];
@@ -2183,6 +2190,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_replay_long_shadow_patterns(calendarBytes: number, intervalSeconds: number): number;
   mw_session_total_returns(calendarBytes: number, intervalSeconds: number, instrumentBytes: number,
     splitsBytes: number, dividendsBytes: number): number;
+  mw_session_net_total_returns(calendarBytes: number, intervalSeconds: number, instrumentBytes: number,
+    splitsBytes: number, dividendsBytes: number): number;
   mw_compare_session_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number): number;
   mw_observed_session_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number,
     providerLegs: number): number;
@@ -2193,6 +2202,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_adjust_splits(records: number): number;
   mw_adjust_split_revisions(records: number): number;
   mw_dividend_ledger(shares: number): number;
+  mw_dividend_replay_clock(dividendBytes: number): number;
   mw_dividend_position_ledger(dividendBytes: number): number;
   mw_universe_index(): number;
   mw_universe_as_of(): number;
@@ -3048,7 +3058,9 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     for (const [index, bar] of bars.entries()) putBar(dest, start + index * 48, bar, label);
   }
 
-  function readSessionTotalReturn(out: DataView, offset: number): SessionTotalReturn {
+  function readSessionTotalReturn(out: DataView, offset: number): SessionTotalReturn;
+  function readSessionTotalReturn(out: DataView, offset: number, reportedNet: true): NetSessionTotalReturn;
+  function readSessionTotalReturn(out: DataView, offset: number, reportedNet = false): NetSessionTotalReturn {
     const time = (offset: number) => {
       const value = out.getBigInt64(offset, true);
       return value === MISSING ? null : Number(value);
@@ -3062,7 +3074,9 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       return value === -(1n << 127n) ? null : value;
     };
 
-    const status = totalReturnStatuses[out.getUint8(offset + 148)];
+    const statusCode = out.getUint8(offset + 148);
+    const status = reportedNet && statusCode === totalReturnStatuses.length
+      ? 'missing-withholding' : totalReturnStatuses[statusCode];
     if (!status) throw new Error('Invalid session total-return row status.');
     return {
       tradingDate: Number(out.getBigInt64(offset, true)), closedAt: Number(out.getBigInt64(offset + 8, true)),
@@ -3073,6 +3087,20 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       cashTicks: fixed(offset + 96), percent: fixed(offset + 112), indexTicks: fixed(offset + 128),
       splitCount: out.getUint16(offset + 144, true), dividendCount: out.getUint16(offset + 146, true), status,
     };
+  }
+
+  function sessionReturnOutput(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number,
+    sources: SessionTotalReturnSources, evaluate: MarketExports['mw_session_total_returns']) {
+    if (!/^[A-Z]{3}$/.test(sources.currency)) throw new Error('Use a three-letter uppercase quote currency.');
+    const [named, splits, dividends] = encodeTotalReturnSources(sources);
+    const encoded = replayCalendar(calendar, intervalSeconds, bars.length);
+    putReplayObservationHistory(encoded, bars, knownAt, 'Session total returns',
+      [encoder.encode(sources.currency), named, splits, dividends]);
+    const out = output(evaluate(encoded.length, intervalSeconds, named.length, splits.length, dividends.length));
+    if (out.byteLength % TOTAL_RETURN_ROW_BYTES || out.byteLength / TOTAL_RETURN_ROW_BYTES > 10_000) {
+      throw new Error('Invalid session total-return response size.');
+    }
+    return out;
   }
 
   function encodeTotalReturnSources(sources: Omit<SessionTotalReturnSources, 'currency'>) {
@@ -4601,18 +4629,14 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       });
     },
     sessionTotalReturns(calendar, intervalSeconds, bars, knownAt, sources) {
-      if (!/^[A-Z]{3}$/.test(sources.currency)) throw new Error('Use a three-letter uppercase quote currency.');
-      const [named, splits, dividends] = encodeTotalReturnSources(sources);
-      const encoded = replayCalendar(calendar, intervalSeconds, bars.length);
-      putReplayObservationHistory(encoded, bars, knownAt, 'Session total returns',
-        [encoder.encode(sources.currency), named, splits, dividends]);
-      const out = output(api.mw_session_total_returns(encoded.length, intervalSeconds, named.length,
-        splits.length, dividends.length));
-      const rowSize = TOTAL_RETURN_ROW_BYTES;
-      if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
-        throw new Error('Invalid session total-return response size.');
-      }
-      return Array.from({ length: out.byteLength / rowSize }, (_, index) => readSessionTotalReturn(out, rowSize * index));
+      const out = sessionReturnOutput(calendar, intervalSeconds, bars, knownAt, sources, api.mw_session_total_returns);
+      return Array.from({ length: out.byteLength / TOTAL_RETURN_ROW_BYTES }, (_, index) =>
+        readSessionTotalReturn(out, TOTAL_RETURN_ROW_BYTES * index));
+    },
+    sessionNetTotalReturns(calendar, intervalSeconds, bars, knownAt, sources) {
+      const out = sessionReturnOutput(calendar, intervalSeconds, bars, knownAt, sources, api.mw_session_net_total_returns);
+      return Array.from({ length: out.byteLength / TOTAL_RETURN_ROW_BYTES }, (_, index) =>
+        readSessionTotalReturn(out, TOTAL_RETURN_ROW_BYTES * index, true));
     },
     compareSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark) {
       const { calendarBytes, seriesBytes } = putTotalReturnLegs(calendar, intervalSeconds, knownAt, currency,
@@ -5887,6 +5911,10 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     dividendPositionLedger(instrument, dividends, positions) {
       textInput(instrument + '\n' + dividends + positions);
       return decodeDividendEvents(decoder.decode(output(api.mw_dividend_position_ledger(encoder.encode(dividends).length))), true);
+    },
+    dividendReplayClock(instrument, dividends, positions = '') {
+      textInput(instrument + '\n' + dividends + positions);
+      return decodeDividendEvents(decoder.decode(output(api.mw_dividend_replay_clock(encoder.encode(dividends).length))));
     },
     adjustSplits(bars, splits, asOf) {
       if (bars.length > 100_000 || splits.length > 1_000) throw new Error('Split-adjustment input is too large.');

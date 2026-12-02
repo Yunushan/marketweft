@@ -56,6 +56,33 @@ pub extern "C" fn mw_dividend_position_ledger(dividend_bytes: usize) -> u32 {
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_dividend_replay_clock(dividend_bytes: usize) -> u32 {
+    process(|input| {
+        let (instrument, csv) = action_source(input)?;
+        let (dividends, positions) = csv
+            .split_at_checked(dividend_bytes)
+            .ok_or("Supply dividend history before position history.")?;
+        let book = crate::dividend::parse_return_dividends(dividends, &instrument)?;
+        if !positions.is_empty() {
+            crate::parse_dividend_positions(positions, &instrument)?;
+        }
+        let events = book
+            .schedule()
+            .into_iter()
+            .map(|event| crate::DividendEvent {
+                at: event.at,
+                kind: event.kind,
+                revision: event.row.clone(),
+                entitled_shares: None,
+                withholding_per_share: event.withholding_per_share,
+                movements: Vec::new(),
+            })
+            .collect();
+        Ok(encode_dividend_ledger(events, false))
+    })
+}
+
 fn encode_dividend_ledger(events: Vec<crate::DividendEvent>, include_positions: bool) -> Vec<u8> {
     let mut text = String::new();
     crate::dividend::write_ledger_rows(&mut text, &events, include_positions);
@@ -5861,6 +5888,42 @@ pub extern "C" fn mw_session_total_returns(
     splits_bytes: usize,
     dividends_bytes: usize,
 ) -> u32 {
+    session_returns(
+        calendar_bytes,
+        interval,
+        instrument_bytes,
+        splits_bytes,
+        dividends_bytes,
+        ReturnCashBasis::Gross,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_session_net_total_returns(
+    calendar_bytes: usize,
+    interval: u32,
+    instrument_bytes: usize,
+    splits_bytes: usize,
+    dividends_bytes: usize,
+) -> u32 {
+    session_returns(
+        calendar_bytes,
+        interval,
+        instrument_bytes,
+        splits_bytes,
+        dividends_bytes,
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn session_returns(
+    calendar_bytes: usize,
+    interval: u32,
+    instrument_bytes: usize,
+    splits_bytes: usize,
+    dividends_bytes: usize,
+    basis: ReturnCashBasis,
+) -> u32 {
     process(|input| {
         let (currency, input) = input
             .split_at_checked(3)
@@ -5880,7 +5943,7 @@ pub extern "C" fn mw_session_total_returns(
         let instrument = Instrument::new(venue, symbol)?;
         let (sessions, bars, known_through) =
             decode_replay_observation_history(input, calendar_bytes)?;
-        let rows = crate::session_total_returns(
+        let rows = crate::session_total_return::session_returns_at_basis(
             &sessions,
             &bars,
             crate::SessionTotalReturnQuery {
@@ -5893,6 +5956,7 @@ pub extern "C" fn mw_session_total_returns(
                     .then(|| utf8(dividends))
                     .transpose()?,
             },
+            basis,
         )?;
         let mut bytes = Vec::with_capacity(rows.len() * 149);
         for row in rows {

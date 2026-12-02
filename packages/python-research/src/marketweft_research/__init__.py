@@ -95,6 +95,7 @@ _TRADE_MARKOUTS_PROTOCOL = "marketweft-recorded-trade-markouts"
 _DIVIDEND_LEDGER_PROTOCOL = "marketweft-dividend-ledger"
 _SESSION_RELATIVE_VOLUME_PROTOCOL = "marketweft-session-relative-volume"
 _SESSION_TOTAL_RETURN_PROTOCOL = "marketweft-session-total-returns"
+_SESSION_NET_TOTAL_RETURN_PROTOCOL = "marketweft-session-net-total-returns"
 _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL = "marketweft-session-total-return-comparison"
 _OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL = "marketweft-observed-session-total-returns"
 _TOTAL_RETURN_STATUSES = (
@@ -1666,24 +1667,29 @@ def _positive_u128(text: str) -> int:
 
 
 def _session_total_returns(
-    output: bytes, instrument: str, currency: str, cutoff: int, interval: int,
+    output: bytes, instrument: str, currency: str, cutoff: int, interval: int, *, reported_net: bool = False,
 ) -> SessionTotalReturnSnapshot:
-    count, lines = _response(output, _SESSION_TOTAL_RETURN_PROTOCOL)
+    protocol = _SESSION_NET_TOTAL_RETURN_PROTOCOL if reported_net else _SESSION_TOTAL_RETURN_PROTOCOL
+    count, lines = _response(output, protocol)
     count = _whole(count)
     if not 0 <= count <= _MAX_WEEKDAY_SESSIONS or len(lines) != count + 1:
         raise ResearchError("Invalid session total-return row count.")
     if lines[0].split("\t") != ["S", instrument, currency, str(interval), str(cutoff)]:
         raise ResearchError("Session total-return settings differ from the request.")
-    return SessionTotalReturnSnapshot(instrument, currency, interval, cutoff, _session_total_return_points(lines[1:], cutoff))
+    points = _session_total_return_points(lines[1:], cutoff, reported_net=reported_net)
+    return SessionTotalReturnSnapshot(instrument, currency, interval, cutoff, points)
 
 
-def _session_total_return_points(lines: list[str], cutoff: int) -> tuple[SessionTotalReturnPoint, ...]:
+def _session_total_return_points(
+    lines: list[str], cutoff: int, *, reported_net: bool = False,
+) -> tuple[SessionTotalReturnPoint, ...]:
+    statuses = (*_TOTAL_RETURN_STATUSES, "missing-withholding") if reported_net else _TOTAL_RETURN_STATUSES
     previous_time, previous_close = _MIN_UTC_SECOND - 1, None
     baseline_seen, index_linked = False, False
     sessions = []
     for line in lines:
         fields = line.split("\t")
-        if len(fields) != 17 or fields[0] != "R" or fields[16] not in _TOTAL_RETURN_STATUSES:
+        if len(fields) != 17 or fields[0] != "R" or fields[16] not in statuses:
             raise ResearchError("Invalid session total-return row.")
         midnight, closed_at = map(_whole, fields[1:3])
         if (not _MIN_UTC_SECOND <= midnight <= _MAX_UTC_SECOND or midnight % 86_400
@@ -1704,7 +1710,7 @@ def _session_total_return_points(lines: list[str], cutoff: int) -> tuple[Session
         cash, percent, index = (_i128(value) if value else None for value in fields[13:16])
         if (math.gcd(numerator, denominator) != 1 or not split_count and (numerator, denominator) != (1, 1)
                 or not dividend_count and cash != 0 or cash is not None and cash < 0):
-            raise ResearchError("Invalid split factor or gross cash evidence.")
+            raise ResearchError("Invalid split factor or cash evidence.")
 
         if current is None:
             expected_status = "missing-close"
@@ -1716,12 +1722,16 @@ def _session_total_return_points(lines: list[str], cutoff: int) -> tuple[Session
             expected_status = "missing-prior"
         elif prior.ticks <= 0:
             expected_status = "nonpositive-prior"
+        elif cash is not None:
+            expected_status = "complete"
+        elif reported_net and fields[16] == "missing-withholding":
+            expected_status = "missing-withholding"
         else:
-            expected_status = "currency-mismatch" if cash is None else "complete"
+            expected_status = "currency-mismatch"
         if fields[16] != expected_status or (percent is not None) != (expected_status == "complete"):
             raise ResearchError("Total-return status does not match its available evidence.")
         if percent is not None and percent < -100_000_000:
-            raise ResearchError("A gross session return is outside its supported range.")
+            raise ResearchError("A session return is outside its supported range.")
         if expected_status == "baseline":
             if index != 100_000_000:
                 raise ResearchError("The linked total-return index must start at 100.")
@@ -3611,6 +3621,22 @@ class ResearchEngine:
         interval_seconds: int, known_at: str, splits_csv: str | None = None, dividends_csv: str | None = None,
     ) -> SessionTotalReturnSnapshot:
         """Reconstruct linked gross session returns from raw prices and observed corporate actions."""
+        return self._session_returns(calendar_csv, bars_csv, instrument, currency, interval_seconds, known_at,
+                                     splits_csv, dividends_csv, reported_net=False)
+
+    def session_net_total_returns(
+        self, calendar_csv: str, bars_csv: str, *, instrument: str, currency: str,
+        interval_seconds: int, known_at: str, splits_csv: str | None = None, dividends_csv: str | None = None,
+    ) -> SessionTotalReturnSnapshot:
+        """Reconstruct linked session returns using cash after reported dividend withholding."""
+        return self._session_returns(calendar_csv, bars_csv, instrument, currency, interval_seconds, known_at,
+                                     splits_csv, dividends_csv, reported_net=True)
+
+    def _session_returns(
+        self, calendar_csv: str, bars_csv: str, instrument: str, currency: str,
+        interval_seconds: int, known_at: str, splits_csv: str | None, dividends_csv: str | None, *,
+        reported_net: bool,
+    ) -> SessionTotalReturnSnapshot:
         if not isinstance(calendar_csv, str) or not isinstance(bars_csv, str):
             raise TypeError("Supply the session calendar and OHLCV CSV contents as text.")
         if any(value is not None and not isinstance(value, str) for value in (splits_csv, dividends_csv)):
@@ -3623,11 +3649,12 @@ class ResearchEngine:
         )
         if max(len(calendar), len(splits), len(dividends)) > _MAX_SESSION_CALENDAR_BYTES or len(bars) > _MAX_CSV:
             raise ValueError("Use up to 1 MiB per calendar, split or dividend CSV and 8 MiB of OHLCV.")
-        header = "\t".join((_SESSION_TOTAL_RETURN_PROTOCOL, "1", *map(str, (len(calendar), len(splits), len(dividends))),
+        protocol = _SESSION_NET_TOTAL_RETURN_PROTOCOL if reported_net else _SESSION_TOTAL_RETURN_PROTOCOL
+        command = "session-net-total-returns" if reported_net else "session-total-returns"
+        header = "\t".join((protocol, "1", *map(str, (len(calendar), len(splits), len(dividends))),
                             str(interval_seconds), instrument, currency, known_at))
-        output = self._invoke(header.encode("ascii") + b"\n" + calendar + splits + dividends + bars,
-                              "session-total-returns")
-        return _session_total_returns(output, instrument, currency, cutoff, interval_seconds)
+        output = self._invoke(header.encode("ascii") + b"\n" + calendar + splits + dividends + bars, command)
+        return _session_total_returns(output, instrument, currency, cutoff, interval_seconds, reported_net=reported_net)
 
     def compare_session_total_returns(
         self, calendar_csv: str, *, series: SessionTotalReturnLeg, benchmark: SessionTotalReturnLeg,

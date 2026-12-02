@@ -17,7 +17,7 @@ export type {
   NetHeatmapListing, NetSectorHeatmap, NetSectorHeatmapComparison, SectorReturnComparisonQuery,
   GrossSectorComparisonQuery, GrossSectorHeatmapComparison, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
-  SessionTotalReturn, SessionTotalReturnComparison, SessionTotalReturnLeg, SessionTotalReturnSources,
+  SessionTotalReturn, NetSessionTotalReturn, SessionTotalReturnComparison, SessionTotalReturnLeg, SessionTotalReturnSources,
   ObservedSessionTotalReturn, ObservedSessionTotalReturnComparison, ObservedSessionTotalReturnLeg,
   SessionCloseObservation, SessionTotalReturnPriceSource,
   RegressionPredictionErrorBand,
@@ -137,6 +137,7 @@ export interface MarketResearch {
   leastSquaresMovingAverage: MarketCore['leastSquaresMovingAverage']
   replayCandlePatterns: MarketCore['replayCandlePatterns']
   sessionTotalReturns: MarketCore['sessionTotalReturns']
+  sessionNetTotalReturns: MarketCore['sessionNetTotalReturns']
   compareSessionTotalReturns: MarketCore['compareSessionTotalReturns']
   observedSessionTotalReturns: MarketCore['observedSessionTotalReturns']
   compareObservedSessionTotalReturns: MarketCore['compareObservedSessionTotalReturns']
@@ -255,6 +256,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     leastSquaresMovingAverage: core.leastSquaresMovingAverage,
     replayCandlePatterns: core.replayCandlePatterns,
     sessionTotalReturns: core.sessionTotalReturns,
+    sessionNetTotalReturns: core.sessionNetTotalReturns,
     compareSessionTotalReturns: core.compareSessionTotalReturns,
     observedSessionTotalReturns: core.observedSessionTotalReturns,
     compareObservedSessionTotalReturns: core.compareObservedSessionTotalReturns,

@@ -1488,27 +1488,52 @@ pub(crate) fn session_total_returns(
     })
 }
 
+pub(crate) fn session_net_total_returns(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_session_net_total_returns(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SessionTotalReturns(page))
+    })
+}
+
 pub(crate) fn evaluate_session_total_returns(
     query: SessionTotalReturnsQuery,
     emit: &mut dyn FnMut(SessionTotalReturnsPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_session_returns(query, emit, false)
+}
+
+pub(crate) fn evaluate_session_net_total_returns(
+    query: SessionTotalReturnsQuery,
+    emit: &mut dyn FnMut(SessionTotalReturnsPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_session_returns(query, emit, true)
+}
+
+fn evaluate_session_returns(
+    query: SessionTotalReturnsQuery,
+    emit: &mut dyn FnMut(SessionTotalReturnsPage) -> bool,
+    reported_net: bool,
 ) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, MAX_REPLAY_SESSIONS)?;
     let known = total_return_cutoff(&query.known_at)?;
     let instrument = total_return_instrument(&query.instrument)?;
     let sessions = parse_sessions(&query.calendar_csv).map_err(analytical_error)?;
     let bars = parse_csv(&query.bars_csv).map_err(analytical_error)?;
-    let report = marketweft_core::session_total_returns(
-        &sessions,
-        &bars,
-        SessionTotalReturnQuery {
-            instrument: &instrument,
-            currency: &query.currency,
-            interval_seconds: query.interval_seconds,
-            known_through: known,
-            splits_csv: query.splits_csv.as_deref().filter(|csv| !csv.is_empty()),
-            dividends_csv: query.dividends_csv.as_deref().filter(|csv| !csv.is_empty()),
-        },
-    )
+    let params = SessionTotalReturnQuery {
+        instrument: &instrument,
+        currency: &query.currency,
+        interval_seconds: query.interval_seconds,
+        known_through: known,
+        splits_csv: query.splits_csv.as_deref().filter(|csv| !csv.is_empty()),
+        dividends_csv: query.dividends_csv.as_deref().filter(|csv| !csv.is_empty()),
+    };
+    let report = if reported_net {
+        marketweft_core::session_net_total_returns(&sessions, &bars, params)
+    } else {
+        marketweft_core::session_total_returns(&sessions, &bars, params)
+    }
     .map_err(analytical_error)?;
     pages(
         offset,

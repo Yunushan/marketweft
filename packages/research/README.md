@@ -58,6 +58,8 @@ Call `recordedTradeMarkouts(instrument, tradesCsv, depthCsv, query)` with UTC `f
 
 Use `sessionTotalReturns(calendar, intervalSeconds, bars, knownAt, { instrument, currency, splitsCsv, dividendsCsv })` for gross total-return replay. The two report CSVs are optional. Outputs retain exact `bigint` price and cash ticks, split factors, report observations, signed percent millionths and linked index millionths. Missing fields use `null`. [Total-return replay contract and examples](../../docs/historical-replay.md#point-in-time-session-total-returns)
 
+Call `sessionNetTotalReturns(calendar, intervalSeconds, bars, knownAt, { instrument, currency, splitsCsv, dividendsCsv })` for cash after reported withholding. The `NetSessionTotalReturn` row uses the same exact fields and adds the `missing-withholding` status, with null cash, percent and index when the withholding on a positive dividend is unknown. [Net replay contract and example](../../docs/historical-replay.md#net-session-total-returns)
+
 ### Session total-return comparison
 
 Use `compareSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark)` with two distinct instruments on the same raw bar grid and in the same quote currency. Each leg provides `instrument`, `bars`, and optional `splitsCsv` and `dividendsCsv`. Rows contain both total-return results and `activePercent`, the exact difference rounded to bigint millionths of a percentage point. If either leg has no return, `activePercent` is `null`. [Benchmark replay and fixtures](../../docs/historical-replay.md#benchmark-relative-session-total-returns).

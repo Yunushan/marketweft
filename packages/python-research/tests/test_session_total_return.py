@@ -1,10 +1,14 @@
 from datetime import date, datetime
+import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
 from marketweft_research import ObservedSessionTotalReturnLeg, ResearchEngine, ResearchError, SessionTotalReturnLeg
+from test_mcp import INITIALIZE, rpc, wire
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -19,6 +23,7 @@ BENCHMARK_BARS, BENCHMARK_DIVIDENDS = (
     (FIXTURES / f"synthetic-total-return-benchmark-{kind}.csv").read_text(encoding="utf-8")
     for kind in ("bars", "dividends")
 )
+NET_DIVIDENDS = (FIXTURES / "synthetic-session-net-total-return-dividends.csv").read_text(encoding="utf-8")
 PRICE_SERIES, PRICE_BENCHMARK = (
     (FIXTURES / f"synthetic-total-return-provider-{kind}.csv").read_text(encoding="utf-8")
     for kind in ("series", "benchmark")
@@ -146,6 +151,49 @@ class SessionTotalReturnTests(unittest.TestCase):
         self.assertEqual(revised.dividend_report_at, changed.known_at)
         self.assertEqual((revised.cash_ticks, revised.percent, revised.index_ticks), (3_500_000, 1_500_000, 101_500_000))
         self.assertEqual(self.report(cutoff), original)
+
+    def test_net_returns_match_native_evidence_and_read_only_mcp_pages(self):
+        inputs = dict(calendar_csv=CALENDAR, bars_csv=BARS, instrument="DEMO:TOTAL", currency="USD",
+                      interval_seconds=60, splits_csv=SPLITS, dividends_csv=NET_DIVIDENDS)
+        first = "2025-06-03T14:01:30Z"
+        latest = "2025-06-09T14:02:00Z"
+        original = self.engine.session_net_total_returns(**inputs, known_at=first)
+        final = self.engine.session_net_total_returns(**inputs, known_at=latest)
+        row = original.sessions[1]
+        self.assertEqual((row.status, row.current.ticks, row.cash_ticks, row.percent, row.index_ticks),
+                         ("missing-withholding", 49_000_000, None, None, None))
+        row = final.sessions[1]
+        self.assertEqual((row.cash_ticks, row.percent, row.index_ticks), (2_500_000, 500_000, 100_500_000))
+        self.assertEqual(final.sessions[2].index_ticks, 112_806_122)
+        self.assertEqual(self.engine.session_net_total_returns(**inputs, known_at=first), original)
+
+        def call(request_id, cutoff, offset):
+            return rpc("tools/call", request_id, {
+                "name": "session_net_total_returns",
+                "arguments": dict(inputs, known_at=cutoff, offset=offset, limit=2),
+            })
+
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", 0, INITIALIZE), rpc("notifications/initialized"),
+                       rpc("tools/list", 1), call(2, first, 0), call(3, latest, 0),
+                       call(4, latest, 2), call(5, first, 0)),
+            timeout=15, capture_output=True, check=True,
+        )
+        self.assertEqual(process.stderr, b"")
+        replies = [json.loads(line)["result"] for line in process.stdout.splitlines()]
+        tool = next(tool for tool in replies[1]["tools"] if tool["name"] == "session_net_total_returns")
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        pages = [reply["structuredContent"] for reply in replies[2:]]
+        for reply, page in zip(replies[2:], pages):
+            self.assertEqual(json.loads(reply["content"][0]["text"]), page)
+        self.assertEqual(pages[0]["rows"][1]["status"], "missing-withholding")
+        self.assertIsNone(pages[0]["rows"][1]["cash_ticks"])
+        self.assertEqual(pages[1]["next_offset"], 2)
+        self.assertEqual(pages[1]["rows"][1]["cash_ticks"], "2500000")
+        self.assertEqual(pages[2]["rows"][0]["index_ticks"], "112806122")
+        self.assertEqual(pages[2]["rows"][1]["status"], "missing-close")
+        self.assertEqual(pages[3], pages[0])
 
     def test_gap_currency_and_price_only_mode(self):
         cutoff = "2025-06-09T14:02:00Z"

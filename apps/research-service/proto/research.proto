@@ -26,6 +26,7 @@ service Research {
   rpc GetDividendLedger(DividendLedgerQuery) returns (DividendLedgerPage);
   rpc GetSessionRelativeVolume(SessionRelativeVolumeQuery) returns (SessionRelativeVolumePage);
   rpc GetSessionTotalReturns(SessionTotalReturnsQuery) returns (SessionTotalReturnsPage);
+  rpc GetSessionNetTotalReturns(SessionTotalReturnsQuery) returns (SessionTotalReturnsPage);
   rpc CompareSessionTotalReturns(SessionTotalReturnComparisonQuery) returns (SessionTotalReturnComparisonPage);
   rpc GetObservedSessionTotalReturns(ObservedSessionTotalReturnsQuery) returns (ObservedSessionTotalReturnsPage);
   rpc GetSessionWeekdayReturns(SessionWeekdayReturnsQuery) returns (SessionWeekdayReturnsPage);

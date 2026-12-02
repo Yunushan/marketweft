@@ -244,6 +244,12 @@ Connect to `/v1/session-total-returns/stream` and send the same JSON request for
 
 Each page echoes the instrument, currency, cutoff and interval and gives the total completed row count. Rows expose the local trading date as midnight Unix seconds, the closing second, raw prices, split ratio and action counts, latest action observations, gross cash per prior share, return and linked index. Exact prices, factors, cash, percentages and index values are decimal strings. A missing value is null. Calculations link from the first positive close across page boundaries and report gaps in the index. [Replay method and fixtures](historical-replay.md#point-in-time-session-total-returns)
 
+## Net session total returns
+
+Send `POST /v1/session-net-total-returns` with a screen-scoped bearer credential and the same fields and limits as [session total returns](#session-total-returns). The corresponding WebSocket endpoint is `/v1/session-net-total-returns/stream`. Reuse the request and its cutoff with `next_offset` to reconnect. The unary gRPC method `marketweft.research.v1.Research/GetSessionNetTotalReturns` accepts the same `SessionTotalReturnsQuery` and returns the same page as REST.
+
+The row's `cash_ticks` is net dividend cash per prior share. A positive dividend with unreported withholding yields `missing-withholding` with null cash, return and index. Raw closes, split factors and the latest report time remain available on these rows. [Replay example and fixtures](historical-replay.md#net-session-total-returns) · [Read-only MCP](local-mcp-research.md#net-session-total-returns)
+
 ## Benchmark-relative session total returns
 
 Send `POST /v1/session-total-returns/compare` with a screen-scoped bearer credential. Supply one authorized `calendar_csv`, uppercase quote `currency`, `interval_seconds`, and exact UTC `known_at`. Both `series` and `benchmark` require a distinct canonical `instrument` and its raw `bars_csv`. Each leg accepts its own optional `splits_csv` and `dividends_csv`. Allow up to 1 MiB per calendar or action CSV and 8 MiB per bars CSV within the shared 16 MiB encoded message limit.

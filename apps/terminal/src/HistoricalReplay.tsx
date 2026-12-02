@@ -37,6 +37,7 @@ import totalReturnCalendar from '../../../crates/core/tests/fixtures/synthetic-t
 import totalReturnBars from '../../../crates/core/tests/fixtures/synthetic-total-return-bars.csv?raw'
 import totalReturnSplits from '../../../crates/core/tests/fixtures/synthetic-total-return-splits.csv?raw'
 import totalReturnDividends from '../../../crates/core/tests/fixtures/synthetic-total-return-dividends.csv?raw'
+import netReturnDividends from '../../../crates/core/tests/fixtures/synthetic-session-net-total-return-dividends.csv?raw'
 import totalReturnBenchmarkBars from '../../../crates/core/tests/fixtures/synthetic-total-return-benchmark-bars.csv?raw'
 import totalReturnBenchmarkDividends from '../../../crates/core/tests/fixtures/synthetic-total-return-benchmark-dividends.csv?raw'
 import demoDividendPositions from '../../../crates/core/tests/fixtures/synthetic-dividend-positions.csv?raw'
@@ -83,6 +84,7 @@ type ReplayRun = {
   splitsCsv?: string
   dividendsCsv?: string
   initialQuoteCurrency?: string
+  initialNetReturn?: boolean
   demoBenchmark?: SessionTotalReturnLeg
   dividends?: { events: DividendEvent[]; shares: number | null }
 }
@@ -164,19 +166,32 @@ export function HistoricalReplay({
     calendar: string,
     seconds: number,
     calendarName: string,
-    inputs?: { splits?: string; dividends?: DividendInput; quoteCurrency?: string; demoBenchmark?: SessionTotalReturnLeg },
+    inputs?: { splits?: string; dividends?: DividendInput; quoteCurrency?: string; demoBenchmark?: SessionTotalReturnLeg; netReturn?: boolean },
   ) {
     const splits =
       inputs?.splits === undefined
         ? []
         : core.splitBook(asset.id, inputs.splits)
     const cash = inputs?.dividends
-    const dividends = cash && ('positions' in cash
-      ? { events: core.dividendPositionLedger(asset.id, cash.csv, cash.positions), shares: null }
-      : { events: core.dividendLedger(asset.id, cash.csv, cash.shares), shares: cash.shares })
+    let dividends: ReplayRun['dividends']
+    let dividendEvents: DividendEvent[] = []
+    if (cash) {
+      const positions = 'positions' in cash ? cash.positions : undefined
+      try {
+        dividends = 'positions' in cash
+          ? { events: core.dividendPositionLedger(asset.id, cash.csv, cash.positions), shares: null }
+          : { events: core.dividendLedger(asset.id, cash.csv, cash.shares), shares: cash.shares }
+        dividendEvents = dividends.events
+      } catch (error) {
+        if (positions === '' || ('shares' in cash && (!Number.isInteger(cash.shares) || cash.shares < 0 || cash.shares > 1_000_000))) {
+          throw error
+        }
+        dividendEvents = core.dividendReplayClock(asset.id, cash.csv, positions)
+      }
+    }
     const events = dividendTimeline(
       splitTimeline(core.replay(calendar, seconds, asset.bars), splits),
-      dividends?.events ?? [],
+      dividendEvents,
     )
     const counts = new Uint32Array(events.length + 1)
     events.forEach((event, i) => {
@@ -189,7 +204,7 @@ export function HistoricalReplay({
     setActive(previous => ({ sequence: (previous?.sequence ?? 0) + 1,
       asset, calendarName, calendar, seconds, sourceHistory, events, counts, splits, dividends,
       splitsCsv: inputs?.splits, dividendsCsv: cash?.csv, initialQuoteCurrency: inputs?.quoteCurrency,
-      demoBenchmark: inputs?.demoBenchmark }))
+      demoBenchmark: inputs?.demoBenchmark, initialNetReturn: inputs?.netReturn }))
   }
 
   function splitDemo(actions: string) {
@@ -218,14 +233,15 @@ export function HistoricalReplay({
     }
   }
 
-  function totalReturnDemo() {
+  function totalReturnDemo(net = false) {
     setError('')
     try {
       start({
         id: 'DEMO:TOTAL', venue: 'DEMO', symbol: 'TOTAL',
         name: 'Synthetic total-return history', source: 'sample', bars: core.parseCsv(totalReturnBars),
       }, totalReturnCalendar, 60, 'Synthetic market · Jun 2–9, 2025', {
-        splits: totalReturnSplits, dividends: { csv: totalReturnDividends, shares: 100 }, quoteCurrency: 'USD',
+        splits: totalReturnSplits, dividends: { csv: net ? netReturnDividends : totalReturnDividends, shares: 100 },
+        quoteCurrency: 'USD', netReturn: net,
         demoBenchmark: { instrument: 'DEMO:BENCHMARK', bars: core.parseCsv(totalReturnBenchmarkBars),
           dividendsCsv: totalReturnBenchmarkDividends },
       })
@@ -482,8 +498,11 @@ export function HistoricalReplay({
               </section>
               <section className="side-card replay-panel">
                 <h2>Session total returns</h2>
-                <p>Reconstruct a gross return index through a split, a dividend revision and a missing close.</p>
-                <button className="primary" onClick={totalReturnDemo} disabled={busy}>Start total-return demo</button>
+                <p>Replay a split, a dividend revision and a missing close. The net demo includes reported withholding.</p>
+                <div className="replay-controls">
+                  <button className="primary" onClick={() => totalReturnDemo()} disabled={busy}>Start total-return demo</button>
+                  <button className="outline" onClick={() => totalReturnDemo(true)} disabled={busy}>Start net total-return demo</button>
+                </div>
               </section>
               <section className="side-card replay-panel">
                 <h2>Universe membership</h2>
@@ -897,6 +916,9 @@ export function HistoricalReplay({
                 current={event?.kind === 'dividend' ? event.dividends : []}
               />
             )}
+            {active.dividendsCsv && !active.dividends && <p role="status">
+              Cash ledger totals require a withholding amount on every report that includes a withholding column.
+            </p>}
             <CandlePatternReplay
               core={core}
               calendar={active.calendar}
@@ -921,6 +943,7 @@ export function HistoricalReplay({
               splitsCsv={active.splitsCsv}
               dividendsCsv={active.dividendsCsv}
               initialCurrency={active.initialQuoteCurrency}
+              initialNet={active.initialNetReturn}
               histories={histories}
               demoBenchmark={active.demoBenchmark}
               sourceRights={histories.find(history => history.id === active.asset.id)?.descriptor.sourceRights ??

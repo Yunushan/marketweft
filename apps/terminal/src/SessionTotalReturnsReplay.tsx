@@ -6,13 +6,13 @@ import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import type {
   Bar, MarketCore, ObservedSessionTotalReturn, ObservedSessionTotalReturnLeg, SessionCloseObservation,
-  SessionTotalReturn, SessionTotalReturnLeg,
+  NetSessionTotalReturn, SessionTotalReturnLeg,
 } from './market-core'
 import { utc } from './workspace'
 import seriesObservations from '../../../crates/core/tests/fixtures/synthetic-total-return-provider-series.csv?raw'
 import benchmarkObservations from '../../../crates/core/tests/fixtures/synthetic-total-return-provider-benchmark.csv?raw'
 
-const statusNames: Record<SessionTotalReturn['status'], string> = {
+const statusNames: Record<NetSessionTotalReturn['status'], string> = {
   baseline: 'Baseline',
   complete: 'Observed',
   'missing-close': 'Missing final bar',
@@ -20,6 +20,7 @@ const statusNames: Record<SessionTotalReturn['status'], string> = {
   'nonpositive-close': 'Nonpositive close',
   'nonpositive-prior': 'Nonpositive prior close',
   'currency-mismatch': 'Dividend currency differs',
+  'missing-withholding': 'Missing reported withholding',
 }
 
 const tradingDate = (date: number) => utc(date).slice(0, 10)
@@ -32,7 +33,7 @@ const returnColumns = ['prior_close_at_utc', 'prior_close', 'current_close_at_ut
   'split_numerator', 'split_denominator', 'split_count', 'split_report_at_utc',
   'dividend_count', 'dividend_report_at_utc', 'gross_cash_per_prior_share', 'total_return_percent', 'index_level', 'status']
 
-function returnEvidence(row: SessionTotalReturn) {
+function returnEvidence(row: NetSessionTotalReturn) {
   return [time(row.prior?.at), numeric(row.prior?.ticks), time(row.current?.at), numeric(row.current?.ticks),
     row.splitNumerator, row.splitDenominator, row.splitCount, time(row.splitReportAt),
     row.dividendCount, time(row.dividendReportAt), numeric(row.cashTicks),
@@ -46,7 +47,7 @@ function downloadReport(filename: string, header: string[], lines: (string | num
 
 export function SessionTotalReturnsReplay({
   core, series, calendar, interval, bars, allBars, cutoff, splitsCsv, dividendsCsv, initialCurrency, sourceRights,
-  histories, demoBenchmark,
+  histories, demoBenchmark, initialNet = false,
 }: {
   core: MarketCore
   series: string
@@ -58,6 +59,7 @@ export function SessionTotalReturnsReplay({
   splitsCsv?: string
   dividendsCsv?: string
   initialCurrency?: string
+  initialNet?: boolean
   sourceRights?: SourceRights
   histories: readonly History[]
   demoBenchmark?: SessionTotalReturnLeg
@@ -65,18 +67,21 @@ export function SessionTotalReturnsReplay({
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(initialCurrency ?? '')
   const [currency, setCurrency] = useState(initialCurrency ?? '')
+  const [net, setNet] = useState(initialNet)
+  const basis = net ? 'Net' : 'Gross'
   const restriction = sourcePermissionRestriction(sourceRights, 'automatedUse')
   const exportRestriction = sourcePermissionRestriction(sourceRights, 'redistribution')
   const result = useMemo(() => {
     if (!open || !currency || restriction || cutoff === undefined) return null
     try {
-      return { rows: core.sessionTotalReturns(calendar, interval, bars, cutoff, {
+      const calculate = net ? core.sessionNetTotalReturns : core.sessionTotalReturns
+      return { rows: calculate(calendar, interval, bars, cutoff, {
         instrument: series, currency, splitsCsv, dividendsCsv,
       }) }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not calculate session total returns.' }
     }
-  }, [open, currency, restriction, cutoff, core, series, calendar, interval, bars, splitsCsv, dividendsCsv])
+  }, [open, currency, restriction, cutoff, core, series, calendar, interval, bars, splitsCsv, dividendsCsv, net])
   const rows = result?.rows
   const error = result?.error || (restriction === 'expired' ? 'The source grant has expired.' :
     restriction === 'permission' ? 'Session total returns require granted automated-use permission.' : '')
@@ -85,7 +90,11 @@ export function SessionTotalReturnsReplay({
   return <details className="side-card replay-panel" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Session total returns</summary>
     {open && <>
-      <p>The gross index starts at 100 and links observed session returns. A missing return breaks the link.</p>
+      <p>The index starts at 100 and links observed session returns. A missing return breaks the link.</p>
+      <label>Session return basis <select value={net ? 'net' : 'gross'} onChange={event => setNet(event.currentTarget.value === 'net')}>
+        <option value="gross">Gross total return</option>
+        <option value="net">Net total return after reported withholding</option>
+      </select></label>
       {error && <p role="alert">{error}</p>}
       <form className="replay-controls" onSubmit={event => {
         event.preventDefault()
@@ -104,10 +113,10 @@ export function SessionTotalReturnsReplay({
         </p>
         {rows.length > 25 && <p>Showing the latest 25 completed sessions.</p>}
         {rows.length > 0 && <div className="replay-table-scroll">
-          <table className="universe-table" aria-label="Total return across completed sessions">
+          <table className="universe-table" aria-label={net ? "Net total return across completed sessions" : "Total return across completed sessions"}>
             <thead><tr>
               <th scope="col">Trading date</th><th scope="col">Prior raw close</th><th scope="col">Raw close</th>
-              <th scope="col">Split factor</th><th scope="col">Gross cash per prior share ({currency})</th>
+              <th scope="col">Split factor</th><th scope="col">{basis} cash per prior share ({currency})</th>
               <th scope="col">Latest dividend report (UTC)</th><th scope="col">Total return</th>
               <th scope="col">Linked index</th><th scope="col">Evidence</th>
             </tr></thead>
@@ -125,19 +134,21 @@ export function SessionTotalReturnsReplay({
         <button type="button" className="outline" disabled={Boolean(exportRestriction)} onClick={() => {
           if (!sourcePermissionRestriction(sourceRights, 'automatedUse') &&
             !sourcePermissionRestriction(sourceRights, 'redistribution')) {
-            downloadReport('session-total-returns.csv',
-              ['series', 'currency', 'interval_seconds', 'known_through_utc', 'trading_date', 'session_closed_at_utc', ...returnColumns],
+            const columns = net ? returnColumns.map(column => column === 'gross_cash_per_prior_share'
+              ? 'net_cash_per_prior_share' : column) : returnColumns
+            downloadReport(net ? 'session-net-total-returns.csv' : 'session-total-returns.csv',
+              ['series', 'currency', 'interval_seconds', 'known_through_utc', 'trading_date', 'session_closed_at_utc', ...columns],
               rows.map(row => [quoteText(series), currency, interval, utc(cutoff), tradingDate(row.tradingDate),
                 utc(row.closedAt), ...returnEvidence(row)]))
           }
-        }}>Download session total returns CSV</button>
+        }}>{net ? 'Download net session total returns CSV' : 'Download session total returns CSV'}</button>
         {exportRestriction && <p role="status">CSV export requires a current redistribution grant.</p>}
       </>}
-      {!restriction && currency && <SessionTotalReturnBenchmarkReplay
+      {!net && !restriction && currency && <SessionTotalReturnBenchmarkReplay
         core={core} calendar={calendar} interval={interval} cutoff={cutoff} currency={currency}
         primary={{ instrument: series, bars, splitsCsv, dividendsCsv }} primaryRights={sourceRights}
         histories={histories} demoBenchmark={demoBenchmark} />}
-      {currency && <ObservedTotalReturnReplay
+      {!net && currency && <ObservedTotalReturnReplay
         key={currency}
         core={core} calendar={calendar} interval={interval} cutoff={cutoff} currency={currency}
         primary={{ instrument: series, bars: allBars, splitsCsv, dividendsCsv }}

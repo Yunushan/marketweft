@@ -129,6 +129,10 @@ Call the read-only `session_total_returns` tool with authorized `calendar_csv`, 
 
 Optional `offset` and `limit` page the completed sessions. The default is 200 rows and the maximum is 1,000. Reuse the same inputs and `next_offset` to resume. Each page preserves the linked index as calculated from the start of the session history. Exact values, including both parts of the split factor, are decimal strings. The local trading date is `YYYY-MM-DD`. Missing close, cash, return or index evidence is null. [Calculation and cutoff fixtures](historical-replay.md#point-in-time-session-total-returns)
 
+## Net session total returns
+
+Call the read-only `session_net_total_returns` tool with the same arguments and page limits as [session total returns](#session-total-returns). Pass the reported withholding as the final column of `dividends_csv` when available. `cash_ticks` is net cash per prior share in integer millionths encoded as a decimal string. A positive dividend with unreported withholding returns `missing-withholding` and null cash, return and index. Use the original source text and UTC cutoff with `next_offset` to resume. [Replay and fixtures](historical-replay.md#net-session-total-returns) · [Scoped API](local-rest-research.md#net-session-total-returns)
+
 ## Benchmark-relative session total returns
 
 Call the read-only `compare_session_total_returns` tool with authorized `calendar_csv`, quote `currency`, `interval_seconds`, exact UTC `known_at` and two objects named `series` and `benchmark`. Each leg supplies a canonical `instrument`, raw `bars_csv` and optional `splits_csv` and `dividends_csv`. Each leg uses the same raw bar grid and currency. Each file has the same limits as for the single-instrument tool, subject to the 16 MiB MCP frame limit.

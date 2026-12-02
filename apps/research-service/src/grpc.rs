@@ -139,6 +139,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                     service.clone(),
                 )
                 .route_service(
+                    "/marketweft.research.v1.Research/GetSessionNetTotalReturns",
+                    service.clone(),
+                )
+                .route_service(
                     "/marketweft.research.v1.Research/CompareSessionTotalReturns",
                     service.clone(),
                 )
@@ -431,6 +435,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<SessionTotalReturnsQuery>,
     ) -> Result<GrpcResponse<SessionTotalReturnsPage>, Status> {
         unary(request, analytics::evaluate_session_total_returns).await
+    }
+
+    async fn get_session_net_total_returns(
+        &self,
+        request: GrpcRequest<SessionTotalReturnsQuery>,
+    ) -> Result<GrpcResponse<SessionTotalReturnsPage>, Status> {
+        unary(request, analytics::evaluate_session_net_total_returns).await
     }
 
     async fn get_session_weekday_returns(

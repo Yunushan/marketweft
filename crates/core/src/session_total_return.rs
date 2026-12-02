@@ -103,7 +103,7 @@ pub struct SessionTotalReturn {
     pub dividend_count: u16,
     pub split_report_at: Option<i64>,
     pub dividend_report_at: Option<i64>,
-    /// Gross cash per share on the prior close's share basis, in millionths.
+    /// Cash per prior share in millionths, on the gross or reported net basis of the request.
     pub cash_ticks: Option<i128>,
     /// Session total return in millionths of a percentage point.
     pub percent: Option<i128>,
@@ -286,12 +286,33 @@ pub fn session_total_returns(
     bars: &[Bar],
     query: SessionTotalReturnQuery<'_>,
 ) -> Result<Vec<SessionTotalReturn>, String> {
-    Ok(
-        observed_session_total_returns(sessions, SessionTotalReturnPriceSource::Raw(bars), query)?
-            .into_iter()
-            .map(|row| row.row)
-            .collect(),
-    )
+    session_returns_at_basis(sessions, bars, query, ReturnCashBasis::Gross)
+}
+
+/// Reconstruct net session total returns from raw prices and reported withholding.
+pub fn session_net_total_returns(
+    sessions: &[Session],
+    bars: &[Bar],
+    query: SessionTotalReturnQuery<'_>,
+) -> Result<Vec<SessionTotalReturn>, String> {
+    session_returns_at_basis(sessions, bars, query, ReturnCashBasis::ReportedNet)
+}
+
+pub(crate) fn session_returns_at_basis(
+    sessions: &[Session],
+    bars: &[Bar],
+    query: SessionTotalReturnQuery<'_>,
+    basis: ReturnCashBasis,
+) -> Result<Vec<SessionTotalReturn>, String> {
+    Ok(observe_total_returns(
+        sessions,
+        SessionTotalReturnPriceSource::Raw(bars),
+        query,
+        basis,
+    )?
+    .into_iter()
+    .map(|result| result.observed.row)
+    .collect())
 }
 
 /// Use provider prices known by the cutoff and retain the evidence for each exact final bar.
@@ -300,10 +321,12 @@ pub fn observed_session_total_returns(
     prices: SessionTotalReturnPriceSource<'_>,
     query: SessionTotalReturnQuery<'_>,
 ) -> Result<Vec<ObservedSessionTotalReturn>, String> {
-    Ok(observe_total_returns(sessions, prices, query)?
-        .into_iter()
-        .map(|result| result.observed)
-        .collect())
+    Ok(
+        observe_total_returns(sessions, prices, query, ReturnCashBasis::Gross)?
+            .into_iter()
+            .map(|result| result.observed)
+            .collect(),
+    )
 }
 
 /// Compare two histories in the same quote currency and on the same session calendar.
@@ -357,6 +380,7 @@ pub fn compare_observed_session_total_returns(
                 splits_csv: input.splits_csv,
                 dividends_csv: input.dividends_csv,
             },
+            ReturnCashBasis::Gross,
         )
     };
     let series = observe(series)?;
@@ -383,6 +407,7 @@ fn observe_total_returns(
     sessions: &[Session],
     prices: SessionTotalReturnPriceSource<'_>,
     query: SessionTotalReturnQuery<'_>,
+    basis: ReturnCashBasis,
 ) -> Result<Vec<SessionReturnResult>, String> {
     let SessionTotalReturnQuery {
         instrument,
@@ -395,13 +420,8 @@ fn observe_total_returns(
     if !valid_currency(currency) || !valid_second(known_through) {
         return Err("Use a three-letter uppercase quote currency and exact UTC cutoff.".into());
     }
-    let reports = KnownReturnActions::parse(
-        instrument,
-        splits_csv,
-        dividends_csv,
-        known_through,
-        ReturnCashBasis::Gross,
-    )?;
+    let reports =
+        KnownReturnActions::parse(instrument, splits_csv, dividends_csv, known_through, basis)?;
     let (known_bars, provider) = match prices {
         SessionTotalReturnPriceSource::Raw(bars) => (
             session_final_bars(sessions, bars, interval_seconds, known_through)?,

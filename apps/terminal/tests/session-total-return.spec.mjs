@@ -76,6 +76,56 @@ test('total-return replay links the known split and ex-date cash and rewinds exa
   expect(await download()).toBe(original)
 })
 
+test('net session total-return replay updates withholding evidence and rewinds its offline CSV', async ({ page, context }) => {
+  await startOffline(page, context)
+  await page.getByRole('button', { name: 'Historical replay', exact: true }).click()
+  await page.getByRole('button', { name: 'Start net total-return demo', exact: true }).click()
+  const panel = await openTotalReturns(page)
+  const table = panel.getByRole('table', { name: 'Net total return across completed sessions', exact: true })
+  const row = date => table.getByRole('row', { name: new RegExp('^' + date) }).getByRole('cell')
+  const currentEvent = page.locator('.replay-state time').last()
+  const eventKind = page.locator('.replay-state strong')
+  const move = async (at, buttonName = 'Next event', label) => {
+    const button = page.getByRole('button', { name: buttonName, exact: true })
+    for (let index = 0; index < 48; index++) {
+      if (await currentEvent.count() && await currentEvent.getAttribute('datetime') === at &&
+          (!label || await eventKind.textContent() === label)) return
+      if (!(await button.isEnabled())) break
+      await button.click()
+    }
+    throw new Error('Could not reach ' + at)
+  }
+  const download = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      panel.getByRole('button', { name: 'Download net session total returns CSV', exact: true }).click(),
+    ])
+    expect(file.suggestedFilename()).toBe('session-net-total-returns.csv')
+    return readFile(await file.path(), 'utf8')
+  }
+  const cutoff = '2025-06-03T14:01:30Z'
+  await move(cutoff, 'Next event', 'Bar observed')
+  await expect(row('2025-06-03')).toHaveText([
+    '100', '49', '2/1', 'Unavailable', '2025-06-02T14:00:30Z', 'Unavailable', 'Unavailable', 'Missing reported withholding',
+  ])
+  const original = await download()
+  expect(original).toContain('net_cash_per_prior_share')
+  expect(original).toContain('missing-withholding')
+  await move('2025-06-04T14:00:15Z')
+  await expect(row('2025-06-03').nth(5)).toHaveText('1%')
+  await move('2025-06-04T14:00:30Z')
+  await expect(row('2025-06-03').nth(5)).toHaveText('1.5%')
+  await move('2025-06-05T14:00:15Z')
+  await expect(row('2025-06-03').nth(3)).toHaveText('0')
+  await expect(row('2025-06-03').nth(5)).toHaveText('-2%')
+  await move('2025-06-09T14:02:00Z', 'Next event', 'Bar observed')
+  await expect(row('2025-06-04').nth(6)).toHaveText('112.806122')
+  await expect(row('2025-06-05').last()).toHaveText('Missing final bar')
+  await expect(row('2025-06-09').nth(6)).toHaveText('Unavailable')
+  await move(cutoff, 'Previous event', 'Bar observed')
+  expect(await download()).toBe(original)
+})
+
 test('total-return evidence requires redistribution permission to export', async ({ page, context }) => {
   const fixture = kind => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-total-return-' + kind + '.csv', import.meta.url))
   const [bars, calendar] = await Promise.all([fixture('bars'), fixture('sessions')])

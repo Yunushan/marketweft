@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.39.0"
+SERVER_VERSION = "0.40.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -55,6 +55,7 @@ RECORDED_TRADE_MARKOUTS_TOOL_NAME = "recorded_trade_markouts"
 DIVIDEND_LEDGER_TOOL_NAME = "dividend_ledger"
 SESSION_RELATIVE_VOLUME_TOOL_NAME = "session_relative_volume"
 SESSION_TOTAL_RETURN_TOOL_NAME = "session_total_returns"
+SESSION_NET_TOTAL_RETURN_TOOL_NAME = "session_net_total_returns"
 TOTAL_RETURN_COMPARISON_TOOL_NAME = "compare_session_total_returns"
 OBSERVED_TOTAL_RETURN_TOOL_NAME = "observed_session_total_returns"
 SESSION_WEEKDAY_RETURNS_TOOL_NAME = "session_weekday_returns"
@@ -1355,7 +1356,20 @@ TOTAL_RETURN_COMPARISON_INPUT = _object_schema({
     "series": _TOTAL_RETURN_LEG_INPUT,
     "benchmark": _TOTAL_RETURN_LEG_INPUT,
 }, optional=("offset", "limit"))
-_TOTAL_RETURN_ROW_OUTPUT = SESSION_TOTAL_RETURN_OUTPUT["properties"]["rows"]["items"]
+_TOTAL_RETURN_ROWS = SESSION_TOTAL_RETURN_OUTPUT["properties"]["rows"]
+_TOTAL_RETURN_ROW_OUTPUT = _TOTAL_RETURN_ROWS["items"]
+SESSION_NET_TOTAL_RETURN_TOOL = {
+    **SESSION_TOTAL_RETURN_TOOL,
+    "name": SESSION_NET_TOTAL_RETURN_TOOL_NAME,
+    "description": "Read net session total returns at an observation cutoff using reported dividend withholding. Cases with missing withholding keep their close evidence.",
+    "outputSchema": _object_schema({
+        **SESSION_TOTAL_RETURN_OUTPUT["properties"],
+        "rows": {**_TOTAL_RETURN_ROWS, "items": _object_schema({
+            **_TOTAL_RETURN_ROW_OUTPUT["properties"],
+            "status": {"type": "string", "enum": [*_TOTAL_RETURN_STATUSES, "missing-withholding"]},
+        })},
+    }),
+}
 TOTAL_RETURN_COMPARISON_OUTPUT = _object_schema({
     **SESSION_TOTAL_RETURN_OUTPUT["properties"],
     "benchmark": _CANONICAL_INSTRUMENT,
@@ -1632,7 +1646,8 @@ class ResearchServer:
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
-                              SESSION_WEEKDAY_RETURNS_TOOL, SESSION_TOTAL_RETURN_TOOL, TOTAL_RETURN_COMPARISON_TOOL,
+                              SESSION_WEEKDAY_RETURNS_TOOL, SESSION_TOTAL_RETURN_TOOL, SESSION_NET_TOTAL_RETURN_TOOL,
+                              TOTAL_RETURN_COMPARISON_TOOL,
                               OBSERVED_TOTAL_RETURN_TOOL,
                               BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL,
                               CANDLE_PATTERN_TOOL, SECTOR_HEATMAP_TOOL]}
@@ -1681,8 +1696,8 @@ class ResearchServer:
                 return self._dividend_ledger(arguments)
             if name == SESSION_RELATIVE_VOLUME_TOOL_NAME:
                 return self._session_relative_volume(arguments)
-            if name == SESSION_TOTAL_RETURN_TOOL_NAME:
-                return self._session_total_returns(arguments)
+            if name in (SESSION_TOTAL_RETURN_TOOL_NAME, SESSION_NET_TOTAL_RETURN_TOOL_NAME):
+                return self._session_total_returns(arguments, reported_net=name == SESSION_NET_TOTAL_RETURN_TOOL_NAME)
             if name == TOTAL_RETURN_COMPARISON_TOOL_NAME:
                 return self._compare_session_total_returns(arguments)
             if name == OBSERVED_TOTAL_RETURN_TOOL_NAME:
@@ -2027,7 +2042,7 @@ class ResearchServer:
                      for row in page],
         })
 
-    def _session_total_returns(self, arguments) -> dict:
+    def _session_total_returns(self, arguments, *, reported_net: bool) -> dict:
         schema = SESSION_TOTAL_RETURN_INPUT
         if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
                 or set(schema["required"]) - arguments.keys()):
@@ -2038,8 +2053,9 @@ class ResearchServer:
         interval = _integer(arguments, "interval_seconds", 0, 1, 86_400)
         offset = _integer(arguments, "offset", 0, 0, 10_000)
         limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        replay = self._engine.session_net_total_returns if reported_net else self._engine.session_total_returns
         try:
-            report = self._engine.session_total_returns(**fields, interval_seconds=interval)
+            report = replay(**fields, interval_seconds=interval)
         except (ResearchError, ValueError) as error:
             return {"content": _text(str(error)), "isError": True}
         rows = [_total_return_payload(row) for row in report.sessions[offset:offset + limit]]

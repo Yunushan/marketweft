@@ -21,6 +21,7 @@ use tonic::{transport::Endpoint, Code};
 use tower::ServiceExt;
 
 const ROUTE: &str = "/v1/session-total-returns";
+const NET_ROUTE: &str = "/v1/session-net-total-returns";
 const CALENDAR: &str =
     include_str!("../../../crates/core/tests/fixtures/synthetic-total-return-sessions.csv");
 const BARS: &str =
@@ -30,6 +31,9 @@ const SPLITS: &str =
     include_str!("../../../crates/core/tests/fixtures/synthetic-total-return-splits.csv");
 const DIVIDENDS: &str =
     include_str!("../../../crates/core/tests/fixtures/synthetic-total-return-dividends.csv");
+const NET_DIVIDENDS: &str = include_str!(
+    "../../../crates/core/tests/fixtures/synthetic-session-net-total-return-dividends.csv"
+);
 
 fn query() -> Value {
     json!({
@@ -48,7 +52,16 @@ fn router() -> Router {
 }
 
 async fn rest(router: &Router, token: Option<&str>, query: &Value) -> (StatusCode, Value) {
-    let mut request = Request::post(ROUTE)
+    rest_route(router, ROUTE, token, query).await
+}
+
+async fn rest_route(
+    router: &Router,
+    path: &str,
+    token: Option<&str>,
+    query: &Value,
+) -> (StatusCode, Value) {
+    let mut request = Request::post(path)
         .header("host", "127.0.0.1:4174")
         .header("content-type", "application/json");
     if let Some(token) = token {
@@ -62,6 +75,107 @@ async fn rest(router: &Router, token: Option<&str>, query: &Value) -> (StatusCod
     let status = response.status();
     let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
     (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+#[tokio::test]
+async fn net_return_scope_replay_and_resumed_transport_pages_agree() {
+    let app = router();
+    let first_cutoff = "2025-06-03T14:01:30Z";
+    let mut settings = query();
+    settings["offset"] = json!(0);
+    settings["dividends_csv"] = json!(NET_DIVIDENDS);
+    settings["known_at"] = json!(first_cutoff);
+    assert_eq!(
+        rest_route(&app, NET_ROUTE, Some(FORMULA_TOKEN), &settings)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let access = Some(SCREEN_TOKEN);
+    let (status, original) = rest_route(&app, NET_ROUTE, access, &settings).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(original["rows"][1]["status"], "missing-withholding");
+    assert_eq!(original["rows"][1]["current"]["ticks"], "49000000");
+    assert!(original["rows"][1]["cash_ticks"].is_null());
+    assert!(original["rows"][1]["index_ticks"].is_null());
+    settings["known_at"] = json!("2025-06-05T14:00:15Z");
+    let (_, full_withholding) = rest_route(&app, NET_ROUTE, access, &settings).await;
+    assert_eq!(full_withholding["rows"][1]["cash_ticks"], "0");
+    assert_eq!(full_withholding["rows"][1]["percent"], "-2000000");
+    settings["known_at"] = query()["known_at"].clone();
+    let (_, first) = rest_route(&app, NET_ROUTE, access, &settings).await;
+    assert_eq!(first["rows"][1]["index_ticks"], "100500000");
+    let mut rewind = settings.clone();
+    rewind["known_at"] = json!(first_cutoff);
+    assert_eq!(
+        rest_route(&app, NET_ROUTE, access, &rewind).await.1,
+        original
+    );
+
+    let server = ResearchProcess::start(Settings::default());
+    let url = format!(
+        "{}{NET_ROUTE}/stream",
+        server.origin.replace("http://", "ws://")
+    );
+    for expected in [first, {
+        let mut continuation = settings.clone();
+        continuation["offset"] = json!(2);
+        rest_route(&app, NET_ROUTE, access, &continuation).await.1
+    }] {
+        let mut request = url.as_str().into_client_request().unwrap();
+        request.headers_mut().insert(
+            "authorization",
+            format!("Bearer {SCREEN_TOKEN}").parse().unwrap(),
+        );
+        let (mut stream, _) = connect_async(request).await.unwrap();
+        stream
+            .send(Message::Text(settings.to_string().into()))
+            .await
+            .unwrap();
+        let frame = timeout(IO_DEADLINE, stream.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(frame.to_text().unwrap()).unwrap(),
+            json!({"type": "page", "page": expected})
+        );
+        if settings["offset"] == 0 {
+            settings["offset"] = expected["next_offset"].clone();
+        } else {
+            assert_eq!(expected["rows"][0]["index_ticks"], "112806122");
+            assert_eq!(expected["rows"][1]["status"], "missing-close");
+            let channel = Endpoint::from_shared(server.origin.clone())
+                .unwrap()
+                .connect_timeout(IO_DEADLINE)
+                .timeout(IO_DEADLINE)
+                .connect()
+                .await
+                .unwrap();
+            let mut client = ResearchClient::new(channel);
+            let typed: SessionTotalReturnsQuery = serde_json::from_value(settings.clone()).unwrap();
+            assert_eq!(
+                client
+                    .get_session_net_total_returns(typed.clone())
+                    .await
+                    .unwrap_err()
+                    .code(),
+                Code::Unauthenticated
+            );
+            let mut authorized = tonic::Request::new(typed);
+            authorized.metadata_mut().insert(
+                "authorization",
+                format!("Bearer {SCREEN_TOKEN}").parse().unwrap(),
+            );
+            let result = client
+                .get_session_net_total_returns(authorized)
+                .await
+                .unwrap()
+                .into_inner();
+            assert_eq!(serde_json::to_value(result).unwrap(), expected);
+        }
+    }
 }
 
 #[tokio::test]

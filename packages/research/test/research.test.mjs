@@ -600,6 +600,31 @@ test('point-in-time total returns keep exact split and dividend revisions and re
   assert.deepEqual(report('2025-06-03T14:01:30Z'), before);
 });
 
+test('net session returns distinguish missing and reported withholding at the historical cutoff', async () => {
+  const engine = await createResearchEngine(wasm);
+  const fixture = name => readFile(new URL(`../../../crates/core/tests/fixtures/synthetic-${name}.csv`, import.meta.url), 'utf8');
+  const [calendar, history, splitsCsv, dividendsCsv] = await Promise.all([
+    'total-return-sessions', 'total-return-bars', 'total-return-splits', 'session-net-total-return-dividends',
+  ].map(fixture));
+  const bars = engine.parseBars(history);
+  const inputs = { instrument: 'DEMO:TOTAL', currency: 'USD', splitsCsv, dividendsCsv };
+  const report = timestamp => engine.sessionNetTotalReturns(calendar, 60, bars, Date.parse(timestamp) / 1000, inputs);
+  const cutoff = '2025-06-03T14:01:30Z';
+  const original = report(cutoff);
+  const evidence = row => [row.status, row.cashTicks, row.percent, row.indexTicks];
+  assert.deepEqual(evidence(original[1]), ['missing-withholding', null, null, null]);
+  assert.equal(original[1].current.ticks, 49000000n);
+  assert.deepEqual(evidence(report('2025-06-04T14:00:15Z')[1]), ['complete', 3000000n, 1000000n, 101000000n]);
+  assert.deepEqual(evidence(report('2025-06-04T14:00:30Z')[1]), ['complete', 3500000n, 1500000n, 101500000n]);
+  assert.deepEqual(evidence(report('2025-06-05T14:00:15Z')[1]), ['complete', 0n, -2000000n, 98000000n]);
+  const revised = report('2025-06-09T14:02:00Z');
+  assert.deepEqual(evidence(revised[1]), ['complete', 2500000n, 500000n, 100500000n]);
+  assert.equal(revised[2].indexTicks, 112806122n);
+  assert.deepEqual(revised.slice(3).map(row => row.status), ['missing-close', 'missing-prior', 'complete']);
+  assert.equal(revised[5].indexTicks, null);
+  assert.deepEqual(report(cutoff), original);
+});
+
 test('the benchmark SDK reports an active return rounded from exact underlying returns', async () => {
   const fixture = kind => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-total-return-' + kind + '.csv', import.meta.url), 'utf8');
   const calendar = await fixture('sessions');

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.390.0 · Point-in-time net session total returns
+
+- Native and WebAssembly rows match across 15 requests. The fixtures cover the shortened close, missing, zero, full and revised withholding, foreign-currency cash, and a missing close that interrupts the linked index.
+- Offline replay restores the earlier missing-withholding CSV byte for byte after a later report restores the index. Scoped REST, resumed WebSocket, typed gRPC, the Python SDK and read-only MCP reproduce the cutoff and paging evidence.
+
 ## 0.389.0 · Compare net sector cutoffs
 
 - Native and WebAssembly comparison bodies match byte for byte across 15 cutoff pairs. REST, resumed WebSocket, typed gRPC and read-only MCP verify preserved ranks and sector totals, reversed cutoffs and pagination through an empty side.

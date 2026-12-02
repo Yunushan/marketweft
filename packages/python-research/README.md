@@ -78,6 +78,8 @@ print(report.sessions[-1].index_ticks)  # 101500000
 
 The result carries both raw closes, the exact split factor, the latest report times, gross ex-date cash per prior share, the session percentage and its linked index. Missing values are `None`. The portable browser package contains the four example CSVs. [Native process format](../../docs/historical-replay.md#native-and-python-session-total-returns) · [Read-only MCP tool](../../docs/local-mcp-research.md#session-total-returns)
 
+Use `engine.session_net_total_returns` with the same arguments to replay cash after reported withholding. Set the final `withholding_per_share` column in the dividend CSV when the amount is known. A positive dividend with unreported withholding produces `missing-withholding`, with `None` for cash, return and the linked index. [Net replay example](../../docs/historical-replay.md#net-session-total-returns) · [Read-only net tool](../../docs/local-mcp-research.md#net-session-total-returns)
+
 ## Benchmark-relative session total returns
 
 Construct two `SessionTotalReturnLeg` inputs and call `ResearchEngine.compare_session_total_returns` with a shared session calendar, currency, bar interval and UTC cutoff.

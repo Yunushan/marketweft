@@ -117,6 +117,11 @@ total-return-bars.csv as DEMO:TOTAL with total-return-sessions.csv and a 60-seco
 interval. Supply total-return-splits.csv and total-return-dividends.csv and apply
 USD in Session total returns. The June 3 close gives an index of 101. The June 4
 dividend report revises that level to 101.5. Rewind for the original evidence.
+For cash after reported withholding, choose Start net total-return demo, or
+apply session-net-total-return-dividends.csv with the same bars, calendar and
+splits and select the net session return basis. The June 3 close has missing
+withholding. The first June 4 report gives a net index of 101 and the next
+gives 101.5 with explicit zero withholding. Rewind to restore the earlier CSV.
 Open Compare with a benchmark and choose Load benchmark demo for a second
 gross-return history. The June 3 active return changes from 0.25 percentage
 points to -0.25 after both revisions. The benchmark CSVs are also included.
@@ -438,6 +443,9 @@ def main():
     for name in ("sessions", "bars", "splits", "dividends", "benchmark-bars", "benchmark-dividends",
                  "provider-series", "provider-benchmark"):
         files[f"total-return-{name}.csv"] = (fixture / f"synthetic-total-return-{name}.csv").read_bytes()
+    files["session-net-total-return-dividends.csv"] = (
+        fixture / "synthetic-session-net-total-return-dividends.csv"
+    ).read_bytes()
     files["weekday-bars.csv"] = (fixture / "synthetic-weekday-bars.csv").read_bytes()
     files["weekday-sessions.csv"] = (fixture / "synthetic-weekday-sessions.csv").read_bytes()
     files["session-volume-bars.csv"] = (fixture / "synthetic-session-volume-bars.csv").read_bytes()
