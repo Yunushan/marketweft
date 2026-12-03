@@ -2062,7 +2062,40 @@ pub extern "C" fn mw_cross_section_with_splits(
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_cross_section_total_return_replay(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    dividend_bytes: usize,
+    lookback_sessions: usize,
+    net: u32,
+) -> u32 {
+    process(|input| {
+        if net > 1 {
+            return Err("Choose gross or reported-net total returns.".into());
+        }
+        cross_section_input(
+            input,
+            membership_bytes,
+            price_bytes,
+            None,
+            CrossSectionOutput::TotalReturn {
+                lengths: [calendar_bytes, split_bytes, dividend_bytes],
+                lookback_sessions,
+                net: net == 1,
+            },
+        )
+    })
+}
+
 enum CrossSectionOutput {
+    TotalReturn {
+        lengths: [usize; 3],
+        lookback_sessions: usize,
+        net: bool,
+    },
     Splits(usize),
     Valuation([usize; 3], bool),
     Replay,
@@ -2084,12 +2117,13 @@ fn cross_section_input(
     let csvs = fields
         .next()
         .ok_or("Supply membership, price and liquidity reports.")?;
-    let (currency, csvs) = if reports.is_some() {
-        csvs.split_once('\n')
-            .ok_or("Supply the paper account currency.")?
-    } else {
-        ("", csvs)
-    };
+    let (currency, csvs) =
+        if reports.is_some() || matches!(mode, CrossSectionOutput::TotalReturn { .. }) {
+            csvs.split_once('\n')
+                .ok_or("Supply the paper account currency.")?
+        } else {
+            ("", csvs)
+        };
     let (fold_settings, csvs) = if matches!(mode, CrossSectionOutput::Walk) {
         let (settings, csvs) = csvs
             .split_once('\n')
@@ -2132,6 +2166,49 @@ fn cross_section_input(
     };
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
+    if let CrossSectionOutput::TotalReturn {
+        lengths: [calendar, splits, dividends],
+        lookback_sessions,
+        net,
+    } = mode
+    {
+        use std::fmt::Write;
+        let (calendar_csv, rest) = rest
+            .split_at_checked(calendar)
+            .ok_or("Invalid session calendar boundary.")?;
+        let (splits, rest) = rest
+            .split_at_checked(splits)
+            .ok_or("Invalid paper split boundary.")?;
+        let (dividends, liquidity) = rest
+            .split_at_checked(dividends)
+            .ok_or("Invalid dividend report boundary.")?;
+        let tape = crate::LiquidityTape::parse(&universe, liquidity)?;
+        let result = book.cross_section_total_return_replay(
+            &tape,
+            query,
+            crate::CrossSectionTotalReturnSources {
+                calendar_csv,
+                currency,
+                lookback_sessions,
+                net,
+                splits_csv: (!splits.is_empty()).then_some(splits),
+                dividends_csv: (!dividends.is_empty()).then_some(dividends),
+            },
+        )?;
+        let basis = if net {
+            ReturnCashBasis::ReportedNet
+        } else {
+            ReturnCashBasis::Gross
+        };
+        let mut text = encode_cross_section(result.replay);
+        for decision in result.decisions {
+            for row in decision.selected {
+                write!(&mut text, "T\t{}\t{}\t", decision.baseline_at, decision.at).unwrap();
+                crate::universe_total_return::append_rank_row(&mut text, &row, basis);
+            }
+        }
+        return Ok(text.into_bytes());
+    }
     if let CrossSectionOutput::Splits(split_bytes) = mode {
         let (splits, liquidity) = rest
             .split_at_checked(split_bytes)
@@ -2432,6 +2509,9 @@ fn encode_cross_section(report: crate::CrossSectionReport) -> String {
             optional_number(row.mark)
         )
         .unwrap();
+    }
+    if report.unresolved_dividends > 0 {
+        writeln!(&mut text, "U\t{}", report.unresolved_dividends).unwrap();
     }
     for row in report.split_postings {
         write!(

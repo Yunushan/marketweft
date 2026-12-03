@@ -1801,3 +1801,39 @@ test('offline SDK schedules known split reports and keeps raw fills and split ba
   assert.deepEqual(run('04:00', late), later)
   assert.throws(() => run('04:20', late), /A-SPLIT changed after posting/)
 })
+
+test('total-return paper replay keeps calendar signals, raw quotes, and observed distributions distinct', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, splitsCsv, calendarCsv, dividendsCsv] = await Promise.all([
+    'listing-risk-membership', 'cross-section-split-prices', 'cross-section-split-liquidity',
+    'cross-section-return-splits', 'cross-section-return-calendar', 'cross-section-return-dividends',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = (known, net, splits = splitsCsv) =>
+    engine.crossSectionTotalReturnReplay(membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
+      { currency: 'USD', calendarCsv, splitsCsv: splits, dividendsCsv, net, lookbackSessions: 1 })
+  const pending = run('03:00', true)
+  assert.equal(pending.unresolvedDividends, 1)
+  assert.equal(pending.cash, 762_500_000n)
+  assert.equal(pending.dividendPostings.length, 0)
+  const paid = run('03:15', true)
+  assert.equal(paid.unresolvedDividends, undefined)
+  assert.deepEqual(paid.dividendPostings.map(row => [row.shares, row.cashDelta, row.grossDelta, row.withholdingDelta]),
+    [[4n, 1_000_000n, 8_000_000n, 7_000_000n]])
+  const net = run('04:00', true)
+  const gross = run('04:00', false)
+  assert.deepEqual(net.decisions.map(row => row.selected), [['A'], ['A'], ['A']])
+  assert.deepEqual(gross.decisions.map(row => row.selected), [['A'], ['A'], ['B']])
+  assert.equal(net.returnSelections.at(-1).baselineAt, Date.parse(at('02:00')) / 1000)
+  assert.equal(net.cash, gross.cash)
+  assert.equal(net.equity, null)
+  assert.deepEqual(net.receipts.filter(row => row.kind === 'fill').map(row => row.price), [120_000_000n, 62_000_000n])
+  assert.deepEqual(run('03:00', true), pending)
+  const ambiguous = splitsCsv.replaceAll('14:01:59Z,', '14:02:00Z,')
+  assert.throws(() => run('04:00', false, ambiguous), /falls exactly at a scheduled decision close/)
+})

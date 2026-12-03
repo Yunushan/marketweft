@@ -544,6 +544,9 @@ def main():
     for report in ("prices", "liquidity", "reports"):
         key = f"cross-section-split-{report}.csv"
         files[key] = (fixture / f"synthetic-{key}").read_bytes()
+    for report in ("calendar", "dividends", "splits"):
+        key = f"cross-section-return-{report}.csv"
+        files[key] = (fixture / f"synthetic-{key}").read_bytes()
     files["cross-section-walk-liquidity.csv"] = (fixture / "synthetic-cross-section-walk-liquidity.csv").read_bytes()
     files["cross-section-membership.csv"] = (fixture / "synthetic-cross-section-membership.csv").read_bytes()
     files["cross-section-dividends.csv"] = (fixture / "synthetic-cross-section-dividends.csv").read_bytes()

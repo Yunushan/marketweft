@@ -57,7 +57,7 @@ Choose **Split-adjusted price return** in **Cross-sectional paper replay**. Supp
 
 An action posts at the later of its effective time and observation time. A revision or cancellation observed by activation supersedes earlier terms. Before processing liquidity at that same observation, the ledger cancels the pre-split working order, releases its reserves and rescales the held shares. The postings export gives separate report observation, effective and ledger posting times. A split report dated before the simulation window can affect ranking baselines across its effective time. The account starts flat at the first decision.
 
-A material change observed after posting, or a late split with accepted execution at or after its effective time, requires reconciliation. The requested replay stops at that observation with the action and listing identified. Earlier cutoffs remain reproducible. An unsettled fractional claim leaves ending equity unavailable while cash, receipts, whole-share marks and cost remain visible. This mode covers split reports and price-return decisions. Automatic fractional settlements, other corporate distributions in this mode, and total-return strategy execution are tracked separately.
+A material change observed after posting, or a late split with accepted execution at or after its effective time, requires reconciliation. The requested replay stops at that observation with the action and listing identified. Earlier cutoffs remain reproducible. An unsettled fractional claim leaves ending equity unavailable while cash, receipts, whole-share marks and cost remain visible. Use the session calendar for the [gross and reported-net strategy modes](#total-return-paper-strategies). Automatic fractional settlement and other corporate distributions in this mode are tracked separately.
 
 ### Verify the split strategy demo
 
@@ -67,3 +67,20 @@ Open **Historical replay → Open universe replay → Start split strategy demo*
 - At 14:02 the revised 2-for-1 split has posted. A still ranks first across the split. The old pending buy is canceled before the raw 62 quote, and the strategy submits a sell for two excess shares.
 - At 14:03:01 the account holds four shares with 762.5 cash and 484 turnover. The canceled second split generated no posting.
 - At 14:04 the 1-for-3 reverse split leaves one whole share and a one-third claim. Rewinding to 14:01:30 reproduces the original replay CSV.
+
+## Total-return paper strategies
+
+Choose **Gross total return** or **Reported-net total return** in **Paper ranking signal**. Supply recorded raw closes and liquidity, a [session calendar](historical-replay.md), a quote currency and a lookback in sessions. Optional split and dividend CSVs use the listing-prefixed [Universe total-return formats](universe-screen.md#gross-total-return-ranking). The first and last decision must be exact scheduled closes. Each scheduled close is a decision, including shortened sessions. The strategy's knowledge at each decision ends at that close.
+
+The ranking links exact closes across the lookback and includes reported splits and eligible gross or net dividends. Reinvestment is part of the ranking index. The account holds simulated positions, executes orders at raw quotes and posts actual reported dividend terms for eligible shares. Both ranking modes apply the same cash accounting rules. Cash reported at a dividend ex-time that coincides with a split uses the post-split share count. For reported-net strategies or reports with a withholding column, a due payment with unknown withholding defers a new cash movement and leaves equity incomplete until a report resolves it. Any previously observed payment remains recorded until an updated amount can be reconciled. The gross input format supplies gross cash when there is no withholding column.
+
+Use a calendar and raw data that agree on the side of each split. The linked window uses the final interval's price. When a posting falls exactly at a decision close, replay requires the source boundary to be resolved before using that close for both ranking and orders. Other corporate distributions and automatic settlement of split fractions remain separate. The download includes the selected link evidence, source labels, cutoffs, orders and receipts. The dividend movements and split postings also have ledger exports.
+
+### Verify the total-return strategy demo
+
+Use **Start split strategy demo** and choose a total-return signal, then **Use sample total-return reports and liquidity**. Keep the first decision at 14:01 UTC, the effective cutoff at 14:04 UTC and the lookback at one session on June 2, 2025.
+
+- At 14:02 the revised split has posted, the ranked listing is A and its position has six shares. The next raw fill sells two shares at 62.
+- At 14:03 there is no scheduled decision. Cash is 762.5 while the dividend withholding is still unknown.
+- At 14:03:15 the report supplies gross cash of 8 and withholding of 7 for the four entitled shares. Cash reaches 763.5.
+- At 14:04 reported net selects A and gross selects B. Both accounts report the same cash. The reverse split leaves a fractional claim. Rewind the reported-net strategy to 14:03 to reproduce the earlier export.

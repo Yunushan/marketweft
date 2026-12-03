@@ -19,7 +19,7 @@ pub struct CrossSectionSplitPosting {
 pub(super) struct SplitReports(BTreeMap<String, SplitRevisionBook>);
 
 impl SplitReports {
-    fn parse(prices: &PriceBook<'_>, csv: &str) -> Result<Self, String> {
+    pub(super) fn parse(prices: &PriceBook<'_>, csv: &str) -> Result<Self, String> {
         let instruments = prices.universe.listing_instruments();
         reports_by_listing(
             Some(csv),
@@ -197,6 +197,27 @@ impl<'a> SplitReplay<'a> {
         if conflict {
             return Err(format!("Listing {listing}: split {} changed after posting. Reconcile the paper history at that observation.", row.action_id));
         }
+        if at > row.effective_at
+            && replay.holdings.is_some()
+            && replay
+                .events
+                .iter()
+                .rev()
+                .take_while(|event| event.event.observed_at >= row.effective_at)
+                .any(|event| {
+                    event.listing_id == listing
+                        && event.receipt.rejection.is_none()
+                        && matches!(
+                            event.event.action,
+                            PaperAction::Fill { .. }
+                                | PaperAction::CorporateCash { .. }
+                                | PaperAction::CorporatePosition { .. }
+                                | PaperAction::Split { .. }
+                        )
+                })
+        {
+            return Err(format!("Listing {listing}: split {} requires reconciliation of fills or cash postings between its effective and observed times.", row.action_id));
+        }
         let receipt = replay.record(
             listing,
             at,
@@ -244,9 +265,14 @@ impl PriceBook<'_> {
     ) -> Result<CrossSectionReport, String> {
         let count = config.decisions()?;
         let reports = SplitReports::parse(self, splits)?;
-        self.run_ranked_cross_section(liquidity, config, None, Some(&reports), count, |at| {
-            reports.rank(self, at, config)
-        })
+        self.run_ranked_cross_section(
+            liquidity,
+            config,
+            None,
+            Some(&reports),
+            config.decision_times(count),
+            |at| reports.rank(self, at, config),
+        )
         .map(|outcome| outcome.report)
     }
 }

@@ -165,4 +165,4 @@ Each decision uses its scheduled close for both effective and knowledge time. Th
 
 For the synthetic ranking demo on June 2, 2025, set the first decision to 14:05 UTC, the last to 14:25 UTC and the lookback to one session. At 14:10 knowledge, the history has two decisions. ALFA is the sole member at 14:05. BETA joins by 14:10 and is unranked because its close arrives at 14:12. Advance knowledge to 14:30 to reveal four decisions. Both listings rank at 14:20. At 14:25 ALFA's removal is known and BETA's close is missing, so the decision has zero ranked and one unranked listing. Rewinding to 14:10 reproduces the first download.
 
-The history reports signals for research. Split-aware position accounting is a separate requirement for executing them in paper replay.
+Run the same signals against a split-aware ledger in [Total-return paper strategies](cross-sectional-paper.md#total-return-paper-strategies).

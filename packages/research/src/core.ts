@@ -1262,6 +1262,19 @@ export interface CrossSectionSuccessorClaim {
   value: bigint | null;
 }
 
+export type CrossSectionTotalReturnSources = Pick<UniverseReturnHistoryQuery,
+  'lookbackSessions' | 'calendarCsv' | 'currency' | 'net' | 'splitsCsv' | 'dividendsCsv'>;
+
+export interface CrossSectionTotalReturnSelection {
+  at: number;
+  baselineAt: number;
+  row: UniverseTotalReturnRow | UniverseNetTotalReturnRow;
+}
+
+export interface CrossSectionTotalReturnReport extends CrossSectionReport {
+  returnSelections: CrossSectionTotalReturnSelection[];
+}
+
 export interface CrossSectionReport {
   cash: bigint;
   reservedCash: bigint;
@@ -1270,6 +1283,7 @@ export interface CrossSectionReport {
   equity: bigint | null;
   decisions: { at: number; eligible: number; missing: number; selected: string[] }[];
   positions: { listingId: string; shares: bigint; cost: bigint; mark: bigint | null }[];
+  unresolvedDividends?: number;
   splitPostings?: (PaperSplitPosting & { listingId: string; reportObservedAt: number })[];
   receipts: (PaperReceipt & { listingId: string; side: string })[];
   hasReportedDividendWithholding?: true;
@@ -2157,6 +2171,9 @@ export interface MarketCore {
     query: PortfolioVarianceQuery): PortfolioVarianceReport;
   listingRisk(membership: string, prices: string, leftId: string, rightId: string, query: ListingRiskQuery): ListingRiskPoint[];
   listingDownsideRisk(membership: string, prices: string, leftId: string, rightId: string, query: ListingRiskQuery): ListingDownsideRiskPoint[];
+  crossSectionTotalReturnReplay(membership: string, prices: string, liquidity: string, from: string,
+    through: string, known: string, config: Omit<CrossSectionConfig, 'decisionSeconds' | 'lookbackSeconds'>,
+    sources: CrossSectionTotalReturnSources): CrossSectionTotalReturnReport;
   crossSectionSplitReplay(membership: string, prices: string, liquidity: string, splits: string, from: string,
     through: string, known: string, config: CrossSectionConfig): CrossSectionReport;
   crossSectionReplay(membership: string, prices: string, liquidity: string, from: string,
@@ -2466,6 +2483,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_paper_depth_input(bytes: number): number;
   mw_paper_depth_index(controlsBytes: number): number;
   mw_paper_depth_replay(controlsBytes: number): number;
+  mw_cross_section_total_return_replay(membership: number, prices: number, calendar: number, splits: number,
+    dividends: number, lookbackSessions: number, net: number): number;
   mw_cross_section_with_splits(membershipBytes: number, priceBytes: number, splitBytes: number): number;
   mw_cross_section_replay(membershipBytes: number, priceBytes: number): number;
   mw_cross_section_valuation_replay(membershipBytes: number, priceBytes: number, liquidityBytes: number,
@@ -2732,6 +2751,7 @@ function decodeCrossSectionReplay(text: string, selections?: CrossSectionValuati
       missing: Number(c), selected: d ? d.split(',') : [] });
     else if (type === 'P') report.positions.push({ listingId: a, shares: BigInt(b),
       cost: BigInt(c), mark: d ? BigInt(d) : null });
+    else if (type === 'U') report.unresolvedDividends = Number(a);
     else if (type === 'B') (report.splitPostings ??= []).push({ listingId: a, reportObservedAt: Number(b),
       ...decodePaperSplitPosting(row.split('\t').slice(3)) });
     else if (type === 'E') report.receipts.push({ listingId: a, side: b,
@@ -5864,6 +5884,28 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
           leftDownside: listingRiskMetric(out, start + 64), rightDownside: listingRiskMetric(out, start + 72),
         };
       });
+    },
+    crossSectionTotalReturnReplay(membership, prices, liquidity, from, through, known, config, sources) {
+      const { currency, calendarCsv, lookbackSessions, net, splitsCsv = '', dividendsCsv = '' } = sources;
+      if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
+      if (!Number.isInteger(lookbackSessions) || lookbackSessions < 1 || lookbackSessions > 252) {
+        throw new Error('Use 1–252 lookback sessions.');
+      }
+      screenInput([from, through, known], crossSectionSettings({ ...config, decisionSeconds: '0', lookbackSeconds: '0' }),
+        currency + '\n', membership, prices, calendarCsv, splitsCsv, dividendsCsv, liquidity);
+      const text = decoder.decode(output(api.mw_cross_section_total_return_replay(
+        encoder.encode(membership).length, encoder.encode(prices).length, encoder.encode(calendarCsv).length,
+        encoder.encode(splitsCsv).length, encoder.encode(dividendsCsv).length, lookbackSessions, Number(net),
+      )));
+      const returnSelections: CrossSectionTotalReturnSelection[] = [];
+      const ledger = text.slice(0, -1).split('\n').filter(line => {
+        if (!line.startsWith('T\t')) return true;
+        const [, baseline, at, ...fields] = line.split('\t');
+        returnSelections.push({ baselineAt: Number(baseline), at: Number(at),
+          row: net ? decodeReturnRankFields(fields, true) : decodeUniverseTotalReturnRow(fields) });
+        return false;
+      }).join('\n') + '\n';
+      return { ...decodeCrossSectionReplay(ledger), returnSelections };
     },
     crossSectionSplitReplay(membership, prices, liquidity, splits, from, through, known, config) {
       screenInput([from, through, known], crossSectionSettings(config), membership, prices, splits, liquidity);

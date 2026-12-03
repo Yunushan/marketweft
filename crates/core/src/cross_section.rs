@@ -40,6 +40,10 @@ mod split;
 pub use split::CrossSectionSplitPosting;
 use split::{SplitReplay, SplitReports};
 
+#[path = "cross_section_total_return.rs"]
+mod total_return;
+pub use total_return::{CrossSectionTotalReturnReport, CrossSectionTotalReturnSources};
+
 const BPS: i128 = 10_000;
 const MAX_DECISIONS: i64 = 512;
 
@@ -82,6 +86,14 @@ impl CrossSectionConfig {
         if span % step != 0 || span / step >= MAX_DECISIONS {
             return Err("Use at most 512 decisions with the UTC end on the decision grid.".into());
         }
+        self.validate_order_settings()?;
+        Ok((span / step + 1) as usize)
+    }
+    fn decision_times(self, count: usize) -> impl Iterator<Item = i64> {
+        (0..count).map(move |slot| self.from_at + slot as i64 * i64::from(self.decision_seconds))
+    }
+
+    fn validate_order_settings(self) -> Result<(), String> {
         if !(1..=64).contains(&self.top_listings)
             || !(1..=MAX_SHARES).contains(&self.target_shares)
             || self.limit_buffer_bps > 10_000
@@ -91,7 +103,7 @@ impl CrossSectionConfig {
                 "Supply valid ranking, share, order buffer and participation settings.".into(),
             );
         }
-        Ok((span / step + 1) as usize)
+        Ok(())
     }
 }
 
@@ -142,6 +154,7 @@ struct CorporateReports<'a> {
     delistings: DelistingBook,
     successors: Option<SuccessorReports>,
     currency: &'a str,
+    defer_unknown_withholding: bool,
 }
 
 impl<'a> CorporateReports<'a> {
@@ -172,6 +185,7 @@ impl<'a> CorporateReports<'a> {
                 .then(|| parse_successor_terms(prices.universe, successor_terms))
                 .transpose()?,
             currency: sources.account_currency,
+            defer_unknown_withholding: false,
         })
     }
 }
@@ -285,11 +299,13 @@ pub struct CrossSectionReport {
     pub delisting_postings: Vec<CrossSectionDelistingPosting>,
     pub successor_claims: Vec<CrossSectionSuccessorClaim>,
     pub split_postings: Vec<CrossSectionSplitPosting>,
+    pub unresolved_dividends: usize,
 }
 
 struct PaperPositionObservation {
     shares: u32,
     event_index: usize,
+    after_split: bool,
 }
 
 type PaperHoldings = BTreeMap<String, BTreeMap<i64, PaperPositionObservation>>;
@@ -343,7 +359,9 @@ impl Replay<'_> {
             receipt.rejection.is_none()
                 && matches!(
                     event.action,
-                    PaperAction::Fill { .. } | PaperAction::CorporatePosition { .. }
+                    PaperAction::Fill { .. }
+                        | PaperAction::CorporatePosition { .. }
+                        | PaperAction::Split { .. }
                 )
         }) {
             let shares = self
@@ -351,11 +369,16 @@ impl Replay<'_> {
                 .positions()
                 .get(&self.aliases[listing_id].to_string())
                 .map_or(0, |position| position.shares as u32);
+            let holding_at = match event.action {
+                PaperAction::Split { effective_at, .. } => effective_at,
+                _ => at,
+            };
             holdings.entry(listing_id.to_owned()).or_default().insert(
-                at,
+                holding_at,
                 PaperPositionObservation {
                     shares,
                     event_index: self.events.len(),
+                    after_split: matches!(event.action, PaperAction::Split { .. }),
                 },
             );
         }
@@ -606,34 +629,41 @@ impl PriceBook<'_> {
     ) -> Result<CrossSectionReport, String> {
         let (financials, links, metric, basis) = valuation;
         let slots = config.decision_slots()?;
-        self.run_ranked_cross_section(liquidity, config, corporate, None, slots, |at| {
-            let rows = screen_with_issuer_links(
-                self.universe,
-                financials,
-                links,
-                ValuationScreenQuery {
-                    effective_at: at,
-                    known_at: at,
-                    metric,
-                    basis,
-                },
-            )?;
-            let ranked = rows.iter().take_while(|row| row.rank.is_some()).count();
-            let selected = rows
-                .iter()
-                .take(ranked.min(config.top_listings))
-                .map(|row| {
-                    record(at, row);
-                    row.membership.listing_id.clone()
+        self.run_ranked_cross_section(
+            liquidity,
+            config,
+            corporate,
+            None,
+            config.decision_times(slots),
+            |at| {
+                let rows = screen_with_issuer_links(
+                    self.universe,
+                    financials,
+                    links,
+                    ValuationScreenQuery {
+                        effective_at: at,
+                        known_at: at,
+                        metric,
+                        basis,
+                    },
+                )?;
+                let ranked = rows.iter().take_while(|row| row.rank.is_some()).count();
+                let selected = rows
+                    .iter()
+                    .take(ranked.min(config.top_listings))
+                    .map(|row| {
+                        record(at, row);
+                        row.membership.listing_id.clone()
+                    })
+                    .collect();
+                Ok(RankingDecision {
+                    at,
+                    eligible_count: ranked,
+                    missing_count: rows.len() - ranked,
+                    selected,
                 })
-                .collect();
-            Ok(RankingDecision {
-                at,
-                eligible_count: ranked,
-                missing_count: rows.len() - ranked,
-                selected,
-            })
-        })
+            },
+        )
         .map(|outcome| outcome.report)
     }
 
@@ -767,7 +797,7 @@ impl PriceBook<'_> {
             config,
             corporate,
             None,
-            config.decisions()?,
+            config.decision_times(config.decisions()?),
             |at| {
                 let candidates = self.screen(at - i64::from(config.lookback_seconds), at, at)?;
                 let ranked = candidates
@@ -794,17 +824,21 @@ impl PriceBook<'_> {
         config: CrossSectionConfig,
         corporate: Option<&CorporateReports<'_>>,
         splits: Option<&SplitReports>,
-        count: usize,
+        times: impl IntoIterator<Item = i64>,
         mut rank: impl FnMut(i64) -> Result<RankingDecision, String>,
     ) -> Result<ReplayOutcome, String> {
         if liquidity.universe_name() != self.universe.name() {
             return Err("Liquidity and price inputs must use the same universe.".into());
         }
-        let step = i64::from(config.decision_seconds);
         let account_currency = corporate.map_or("", |reports| reports.currency);
         let successors = corporate.and_then(|reports| reports.successors.as_ref());
         let income = corporate.and_then(|reports| reports.income.as_ref());
-        let mut dividends = income.map(|income| DividendReplay::new(income, account_currency));
+        let mut dividends = income.map(|income| {
+            let mut replay = DividendReplay::new(income, account_currency);
+            replay.defer_unknown_withholding =
+                corporate.is_some_and(|reports| reports.defer_unknown_withholding);
+            replay
+        });
         let return_reports = corporate.and_then(|reports| reports.capital_returns.as_ref());
         let mut capital_returns =
             return_reports.map(|reports| DividendReplay::new(reports, account_currency));
@@ -894,8 +928,7 @@ impl PriceBook<'_> {
             Ok(())
         };
         let mut decisions = Vec::new();
-        for slot in 0..count {
-            let at = config.from_at + slot as i64 * step;
+        for at in times {
             if at > config.known_at {
                 break;
             }
@@ -1097,9 +1130,14 @@ impl PriceBook<'_> {
                 .iter()
                 .all(|row| row.posting.fraction_numerator == 0 || row.posting.settlement.is_some())
         });
+        let unresolved_dividends = dividends
+            .as_ref()
+            .map_or(0, DividendReplay::unresolved_count);
+        let equity = equity.filter(|_| unresolved_dividends == 0);
         let report = CrossSectionReport {
             config,
             split_postings,
+            unresolved_dividends,
             decisions,
             events: replay.events,
             positions,

@@ -4,6 +4,7 @@ import type { Bar, EquityConcentration, EquityTargetDrift, FormulaFunction, Form
 export type {
   AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, BacktestConfig, Bar, CandlePatternHit, CandlePatternSet, CandleRange, CloseForecastErrors, CloseOrderStatistics, CloseRegressionDiagnostics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
   DigitalCloseFilters, DividendEvent, DividendMovement, GapAndBody,
+  CrossSectionTotalReturnSources, CrossSectionTotalReturnReport, CrossSectionTotalReturnSelection,
   CrossSectionActions, CrossSectionConfig, CrossSectionDividendPosting, CrossSectionReport,
   CrossSectionValuationReport, CrossSectionValuationSelection, CrossSectionValuationSources, CrossSectionValuationScore, CrossSectionWalkConfig, CrossSectionFold, CrossSectionScore,
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,
@@ -99,6 +100,7 @@ export interface MarketResearch {
   portfolioScenarios: MarketCore['portfolioScenarios']
   portfolioFxAsOf: MarketCore['portfolioFxAsOf']
   portfolioAsOf: MarketCore['portfolioAsOf']
+  crossSectionTotalReturnReplay: MarketCore['crossSectionTotalReturnReplay']
   crossSectionSplitReplay: MarketCore['crossSectionSplitReplay']
   crossSectionReplay: MarketCore['crossSectionReplay']
   crossSectionValuationWalk: MarketCore['crossSectionValuationWalk']
@@ -226,6 +228,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     portfolioScenarios: core.portfolioScenarios,
     portfolioFxAsOf: core.portfolioFxAsOf,
     portfolioAsOf: core.portfolioAsOf,
+    crossSectionTotalReturnReplay: core.crossSectionTotalReturnReplay,
     crossSectionSplitReplay: core.crossSectionSplitReplay,
     crossSectionReplay: core.crossSectionReplay,
     crossSectionValuationReplay: core.crossSectionValuationReplay,

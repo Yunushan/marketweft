@@ -1,6 +1,10 @@
 use super::{PaperHoldings, Replay};
 use crate::{dividend::DividendSchedule, portfolio::PortfolioIncomeReports};
-use std::{collections::BTreeMap, iter::Peekable, vec};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    iter::Peekable,
+    vec,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CrossSectionDividendPosting {
@@ -35,6 +39,8 @@ impl Payment {
 
 pub(super) struct DividendReplay<'a> {
     currency: &'a str,
+    pub(super) defer_unknown_withholding: bool,
+    unresolved: BTreeSet<(&'a str, &'a str)>,
     pub postings: Vec<CrossSectionDividendPosting>,
     schedule: Peekable<vec::IntoIter<(&'a str, DividendSchedule<'a>)>>,
     paid: BTreeMap<(&'a str, &'a str), (&'a str, Payment)>,
@@ -51,10 +57,16 @@ impl<'a> DividendReplay<'a> {
         });
         Self {
             currency,
+            defer_unknown_withholding: false,
+            unresolved: BTreeSet::new(),
             postings: Vec::new(),
             schedule: schedule.into_iter().peekable(),
             paid: BTreeMap::new(),
         }
+    }
+
+    pub(super) fn unresolved_count(&self) -> usize {
+        self.unresolved.len()
     }
 
     pub fn next_time(&mut self) -> Option<i64> {
@@ -94,10 +106,32 @@ impl<'a> DividendReplay<'a> {
         let key = (listing, report.id.as_str());
         let entitled_shares = holdings
             .get(listing)
-            .and_then(|history| history.range(..report.ex_at).next_back())
-            .map_or(0, |(_, observation)| u64::from(observation.shares));
+            .and_then(|history| {
+                history
+                    .get(&report.ex_at)
+                    .filter(|observation| observation.after_split)
+                    .or_else(|| {
+                        history
+                            .range(..report.ex_at)
+                            .next_back()
+                            .map(|(_, observation)| observation)
+                    })
+            })
+            .map_or(0, |observation| u64::from(observation.shares));
+        let due = report.pay_at <= effective.min(event.at);
+        if self.defer_unknown_withholding
+            && due
+            && entitled_shares > 0
+            && report.amount_per_share > 0
+            && report.currency == self.currency
+            && event.withholding_per_share.is_none()
+        {
+            self.unresolved.insert(key);
+            return Vec::new();
+        }
+        self.unresolved.remove(&key);
         let zero = Payment::default();
-        let payment = if report.pay_at <= effective.min(event.at) {
+        let payment = if due {
             let shares = i128::from(entitled_shares);
             Payment {
                 gross: shares * i128::from(report.amount_per_share),

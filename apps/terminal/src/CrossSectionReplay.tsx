@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { CrossSectionConfig, CrossSectionReport, CrossSectionValuationSelection, CrossSectionWalkConfig, MarketCore, PaperConfig, PaperReceipt, UniverseValuationBasis, UniverseValuationMetric } from './market-core'
+import type { CrossSectionConfig, CrossSectionReport, CrossSectionTotalReturnSelection, CrossSectionValuationSelection, CrossSectionWalkConfig, MarketCore, PaperConfig, PaperReceipt, UniverseValuationBasis, UniverseValuationMetric } from './market-core'
 import { CrossSectionWalk } from './CrossSectionWalk'
 import { PaperSplitLedger } from './PaperSplitLedger'
 import { PaperCapitalReturns } from './PaperCapitalReturns'
@@ -23,6 +23,10 @@ import demoValuationLiquidity from '../../../crates/core/tests/fixtures/syntheti
 
 import demoStrategySplits from '../../../crates/core/tests/fixtures/synthetic-cross-section-split-reports.csv?raw'
 import demoStrategyLiquidity from '../../../crates/core/tests/fixtures/synthetic-cross-section-split-liquidity.csv?raw'
+
+import demoReturnSplits from '../../../crates/core/tests/fixtures/synthetic-cross-section-return-splits.csv?raw'
+import demoReturnCalendar from '../../../crates/core/tests/fixtures/synthetic-cross-section-return-calendar.csv?raw'
+import demoReturnDividends from '../../../crates/core/tests/fixtures/synthetic-cross-section-return-dividends.csv?raw'
 
 const valuationFields = [
   ['links', 'Paper issuer links CSV', demoValuationLinks],
@@ -54,11 +58,17 @@ type CorporateReports = {
 }
 type ValuationFile = typeof valuationFields[number][0]
 type ValuationReports = Record<ValuationFile, Source> & { metric: UniverseValuationMetric; basis: UniverseValuationBasis }
-type StrategyReport = CrossSectionReport & { valuationSelections?: CrossSectionValuationSelection[] }
+type StrategyReport = CrossSectionReport & {
+  valuationSelections?: CrossSectionValuationSelection[]
+  returnSelections?: CrossSectionTotalReturnSelection[]
+}
+type TotalReturnReports = { calendar: Source; dividends: Source | null; currency: string; lookbackSessions: number; net: boolean }
+type PaperRanking = UniverseValuationMetric | 'split-price-return' | 'gross-total-return' | 'net-total-return' | ''
 type Run = {
   from: string; config: CrossSectionConfig; liquidity: Source; corporate: CorporateReports | null
   valuation: ValuationReports | null
   splits: Source | null
+  totalReturn: TotalReturnReports | null
 }
 type ReplayProps = {
   core: MarketCore; membership: string; membershipSource: string; prices: string; priceSource: string;
@@ -83,6 +93,11 @@ async function readReport(file: File | null, prior: Source | null, label: string
 function calculateReplay(props: Pick<ReplayProps, 'core' | 'membership' | 'prices' | 'effective' | 'known'>, run: Run): StrategyReport {
   const { core, membership, prices, effective, known } = props
   const { liquidity, from, config, valuation } = run
+  if (run.totalReturn) {
+    const { calendar, dividends, currency, lookbackSessions, net } = run.totalReturn
+    return core.crossSectionTotalReturnReplay(membership, prices, liquidity.csv, from, effective, known, config,
+      { calendarCsv: calendar.csv, currency, lookbackSessions, net, splitsCsv: run.splits?.csv, dividendsCsv: dividends?.csv })
+  }
   if (run.splits) return core.crossSectionSplitReplay(membership, prices, liquidity.csv, run.splits.csv,
     from, effective, known, config)
   const actions = calculationInputs(run.corporate)
@@ -104,7 +119,7 @@ function decimal(value: bigint | null) {
 function downloadReplay(report: StrategyReport, run: Run, props: ReplayProps) {
   const { membershipSource, priceSource, effective, known } = props
   const { config, liquidity, from, valuation } = run
-  const settings = [...rankingFields.map(([key]) => valuation && key === 'lookbackSeconds' ? '' : config[key]), ...accountFields.map(([key]) => config.paper[key])]
+  const settings = [...rankingFields.map(([key]) => (valuation && key === 'lookbackSeconds') || (run.totalReturn && (key === 'lookbackSeconds' || key === 'decisionSeconds')) ? '' : config[key]), ...accountFields.map(([key]) => config.paper[key])]
   const prefix = [membershipSource, priceSource, liquidity.name, from, effective, known, ...settings].map(quoteText)
   const header = 'membership_source,price_source,liquidity_source,from_utc,effective_through_utc,known_through_utc,decision_seconds,lookback_seconds,top_listings,target_shares,limit_buffer_bps,participation_bps,starting_cash,position_limit,committed_cost_limit,fee_per_share,fee_per_order,row,observed_utc,listing,event_id,action,side,order_id,quote_id,price_utc,shares,price,outcome,cash_change,fee,realized_change,ranked,missing,selected,position_cost,cash,reserved_cash,fees,turnover,equity'
   const rows = [
@@ -136,12 +151,47 @@ function downloadReplay(report: StrategyReport, run: Run, props: ReplayProps) {
     downloadFile('cross-sectional-valuation-replay.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     return
   }
+  if (run.totalReturn) {
+    const { calendar, dividends, currency, lookbackSessions, net } = run.totalReturn
+    const sources = [net ? 'reported-net' : 'gross', currency, lookbackSessions.toString(), calendar.name,
+      run.splits?.name ?? '', dividends?.name ?? '', String(report.unresolvedDividends ?? 0)].map(quoteText)
+    const inputFields = 'return_basis,currency,lookback_sessions,calendar_source,split_source,dividend_source,deferred_dividends,'
+    const evidenceFields = ',baseline_utc,rank,return_percent,linked_index,split_count,dividend_count,split_report_utc,dividend_report_utc'
+    const evidence = (report.returnSelections ?? []).map(({ at, baselineAt, row }) => [
+      ...sources, ...prefix, 'return-selection', utc(at), quoteText(row.listingId), ...Array<string>(21).fill(''),
+      utc(baselineAt), row.rank, decimal(row.window!.percentTicks), fixed(row.window!.indexTicks, 12),
+      row.window!.splitCount, row.window!.dividendCount, row.window!.splitReportAt === null ? '' : utc(row.window!.splitReportAt),
+      row.window!.dividendReportAt === null ? '' : utc(row.window!.dividendReportAt),
+    ])
+    const csv = [inputFields + header + evidenceFields,
+      ...[...rows.map(row => [...sources, ...prefix, ...row, ...Array<string>(8).fill('')]), ...evidence].map(row => row.join(',')),
+    ].join('\r\n') + '\r\n'
+    downloadFile('cross-sectional-total-return-replay.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    return
+  }
   const splitPrefix = run.splits ? [quoteText(run.splits.name)] : []
   const csv = [(run.splits ? 'split_source,' : '') + header,
     ...rows.map(row => [...splitPrefix, ...prefix, ...row].join(','))].join('\r\n') + '\r\n'
   downloadFile(run.splits ? 'cross-sectional-split-replay.csv' : 'cross-sectional-paper-replay.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' }))
 }
 
+function ReturnSelections({ rows }: { rows: CrossSectionTotalReturnSelection[] }) {
+  if (!rows.length) return null
+  return <details>
+    <summary>Selected total-return evidence</summary>
+    {rows.length > 50 && <p>Showing the latest 50 selections. The CSV includes every selection.</p>}
+    <div className="replay-table-scroll" tabIndex={0} role="region" aria-label="Scrollable return selections">
+      <table className="universe-table" aria-label="Total-return selections">
+        <thead><tr><th scope="col">Decision UTC</th><th scope="col">Baseline UTC</th><th scope="col">Listing</th>
+          <th scope="col">Return</th><th scope="col">Split reports</th><th scope="col">Dividend reports</th></tr></thead>
+        <tbody>{rows.slice(-50).map(({ at, baselineAt, row }) => <tr key={at + ':' + row.listingId}>
+          <th scope="row">{utc(at)}</th><td>{utc(baselineAt)}</td><td>{row.listingId}</td>
+          <td>{decimal(row.window!.percentTicks)}%</td><td>{row.window!.splitCount}</td><td>{row.window!.dividendCount}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </details>
+}
 function ValuationSelections({ rows }: { rows: CrossSectionValuationSelection[] }) {
   const [page, setPage] = useState(0)
   const perPage = 50
@@ -323,11 +373,19 @@ export function CrossSectionReplay(props: ReplayProps) {
   const [capitalReturns, setCapitalReturns] = useState<Source | null>(null)
   const [from, setFrom] = useState(() => utc(Date.parse(firstCutoff) / 1000 + 60))
   const [draft, setDraft] = useState(defaults)
-  const [metric, setMetric] = useState<UniverseValuationMetric | 'split-price-return' | ''>(
+  const [metric, setMetric] = useState<PaperRanking>(
     splitDemo ? 'split-price-return' : '')
   const [splits, setSplits] = useState<Source | null>(null)
   const [splitFile, setSplitFile] = useState<File | null>(null)
   const splitMode = metric === 'split-price-return'
+  const returnMode = metric === 'gross-total-return' || metric === 'net-total-return'
+  const valuationMode = metric && !splitMode && !returnMode
+  const [calendar, setCalendar] = useState<Source | null>(null)
+  const [calendarFile, setCalendarFile] = useState<File | null>(null)
+  const [returnDividends, setReturnDividends] = useState<Source | null>(null)
+  const [returnDividendFile, setReturnDividendFile] = useState<File | null>(null)
+  const [returnCurrency, setReturnCurrency] = useState('USD')
+  const [sessions, setSessions] = useState('1')
   const [basis, setBasis] = useState<UniverseValuationBasis>('annual')
   const [valuationFiles, setValuationFiles] = useState<Partial<Record<ValuationFile, File>>>({})
   const [valuationSources, setValuationSources] = useState<Partial<Record<ValuationFile, Source>>>({})
@@ -335,7 +393,7 @@ export function CrossSectionReplay(props: ReplayProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const calculateWalk = useCallback((settings: CrossSectionWalkConfig) => {
-    if (!run || run.splits) return []
+    if (!run || run.splits || run.totalReturn) return []
     if (run.valuation) {
       const { links, filings, caps } = run.valuation
       return core.crossSectionValuationWalk(membership, prices, run.liquidity.csv, run.from, effective, known,
@@ -364,9 +422,19 @@ export function CrossSectionReplay(props: ReplayProps) {
     if (!file && !source) return
     setBusy(true)
     try {
-      const splitReport = splitMode ? await readReport(splitFile, splits, 'Paper split report', 1) : null
+      const splitReport = splitMode || returnMode ? await readReport(splitFile, splits, 'Paper split report', 1) : null
       if (splitMode && !splitReport) throw new Error('Supply the paper split reports CSV.')
-      const useCorporate = enableCorporate && !splitMode
+      const useCorporate = enableCorporate && !splitMode && !returnMode
+      let totalReturn: TotalReturnReports | null = null
+      if (returnMode) {
+        const [sessionReport, cashReport] = await Promise.all([
+          readReport(calendarFile, calendar, 'Session calendar', 1),
+          readReport(returnDividendFile, returnDividends, 'Total-return dividend', 1),
+        ])
+        if (!sessionReport) throw new Error('Supply the total-return session calendar CSV.')
+        totalReturn = { calendar: sessionReport, dividends: cashReport, currency: returnCurrency.trim(),
+          lookbackSessions: Number(sessions), net: metric === 'net-total-return' }
+      }
 
       const [liquidity, dividendReport, delistingReport, successorReport, capitalReturnReport] = await Promise.all([
         readReport(file, source, 'Paper liquidity', 2),
@@ -380,19 +448,25 @@ export function CrossSectionReplay(props: ReplayProps) {
         dividends: dividendReport, delistings: delistingReport, successorShares: successorReport,
         capitalReturns: capitalReturnReport } : null
       let valuation: ValuationReports | null = null
-      if (metric && metric !== 'split-price-return') {
+      if (valuationMode) {
         const [links, filings, caps] = await Promise.all(valuationFields.map(([key, label]) =>
           readReport(valuationFiles[key] ?? null, valuationSources[key] ?? null, label, 2)))
         if (!links || !filings || !caps) throw new Error('Supply issuer links, financial filings and market capitalizations.')
         valuation = { metric, basis, links, filings, caps }
       }
-      const next = { from: from.trim(), config: draft, liquidity, corporate, valuation, splits: splitReport }
+      const next = { from: from.trim(), config: draft, liquidity, corporate, valuation, splits: splitReport, totalReturn }
       calculateReplay(props, next)
       if (valuation) {
         setValuationSources(valuation)
         setValuationFiles({})
       }
       setRun(next)
+      if (totalReturn) {
+        setCalendar(totalReturn.calendar)
+        setCalendarFile(null)
+        setReturnDividends(totalReturn.dividends)
+        setReturnDividendFile(null)
+      }
       if (splitReport) {
         setSplits(splitReport)
         setSplitFile(null)
@@ -447,12 +521,14 @@ export function CrossSectionReplay(props: ReplayProps) {
             <select value={metric} disabled={busy} onChange={event => setMetric(event.target.value as typeof metric)}>
               <option value="">Price return</option>
               <option value="split-price-return">Split-adjusted price return</option>
+              <option value="gross-total-return">Gross total return</option>
+              <option value="net-total-return">Reported-net total return</option>
               <option value="price-earnings">Price to earnings</option>
               <option value="price-sales">Price to sales</option>
               <option value="price-book">Price to book</option>
             </select>
           </label>
-          {metric && !splitMode && <label>Paper valuation basis
+          {valuationMode && <label>Paper valuation basis
             <select value={basis} disabled={busy} onChange={event => setBasis(event.target.value as typeof basis)}>
               <option value="annual">Annual</option>
               <option value="trailing">Trailing</option>
@@ -469,20 +545,24 @@ export function CrossSectionReplay(props: ReplayProps) {
             setError('')
           }}>Use sample valuation reports</button>}
         </div>
-        {metric && !splitMode && <div className="universe-query">
+        {valuationMode && <div className="universe-query">
           {valuationFields.map(([key, label]) => <label key={key}>{label}
             <input type="file" accept=".csv,text/csv" disabled={busy}
               onChange={event => setValuationFiles({ ...valuationFiles, [key]: event.target.files?.[0] })} />
             {valuationSources[key] && !valuationFiles[key] && <small>{valuationSources[key]?.name}</small>}
           </label>)}
         </div>}
-        {splitMode && <div className="universe-query">
+        {(splitMode || returnMode) && <div className="universe-query">
           <label>Paper split reports CSV
             <input type="file" accept=".csv,text/csv" disabled={busy}
               onChange={event => setSplitFile(event.target.files?.[0] ?? null)} />
             {splits && !splitFile && <small>{splits.name}</small>}
           </label>
-          {splitDemo && <button type="button" className="outline" disabled={busy} onClick={() => {
+          {returnMode && (splits || splitFile) && <button type="button" className="outline" onClick={() => {
+            setSplits(null)
+            setSplitFile(null)
+          }}>Remove split reports</button>}
+          {splitDemo && splitMode && <button type="button" className="outline" disabled={busy} onClick={() => {
             setSplits({ csv: demoStrategySplits, name: 'Synthetic strategy split reports' })
             setSplitFile(null)
             setSource({ csv: demoStrategyLiquidity, name: 'Synthetic raw split liquidity' })
@@ -490,9 +570,43 @@ export function CrossSectionReplay(props: ReplayProps) {
             setError('')
           }}>Use sample split reports and liquidity</button>}
         </div>}
+        {returnMode && <div className="universe-query">
+          <label>Strategy session calendar CSV
+            <input type="file" accept=".csv,text/csv" disabled={busy}
+              onChange={event => setCalendarFile(event.target.files?.[0] ?? null)} />
+            {calendar && !calendarFile && <small>{calendar.name}</small>}
+          </label>
+          <label>Strategy dividends CSV
+            <input type="file" accept=".csv,text/csv" disabled={busy}
+              onChange={event => setReturnDividendFile(event.target.files?.[0] ?? null)} />
+            {returnDividends && !returnDividendFile && <small>{returnDividends.name}</small>}
+          </label>
+          {(returnDividends || returnDividendFile) && <button type="button" className="outline" onClick={() => {
+            setReturnDividends(null)
+            setReturnDividendFile(null)
+          }}>Remove dividend reports</button>}
+          <label>Strategy currency
+            <input value={returnCurrency} required maxLength={3}
+              onChange={event => setReturnCurrency(event.target.value.toUpperCase())} />
+          </label>
+          <label>Strategy lookback (sessions)
+            <input type="number" min="1" max="252" required value={sessions} onChange={event => setSessions(event.target.value)} />
+          </label>
+          {splitDemo && <button type="button" className="outline" disabled={busy} onClick={() => {
+            setCalendar({ csv: demoReturnCalendar, name: 'Synthetic strategy session calendar' })
+            setReturnDividends({ csv: demoReturnDividends, name: 'Synthetic strategy dividends' })
+            setSplits({ csv: demoReturnSplits, name: 'Synthetic total-return split reports' })
+            setSource({ csv: demoStrategyLiquidity, name: 'Synthetic raw split liquidity' })
+            setCalendarFile(null)
+            setReturnDividendFile(null)
+            setSplitFile(null)
+            setFile(null)
+            setError('')
+          }}>Use sample total-return reports and liquidity</button>}
+        </div>}
         {source && !file && <p>Liquidity source {source.name}</p>}
         <div className="universe-query">
-          {rankingFields.filter(([key]) => !metric || splitMode || key !== 'lookbackSeconds').map(([key, label]) => <label key={key}>{label}
+          {rankingFields.filter(([key]) => (!returnMode || key !== 'decisionSeconds') && (!metric || splitMode || key !== 'lookbackSeconds')).map(([key, label]) => <label key={key}>{label}
             <input required inputMode="numeric" value={draft[key]}
               onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
           </label>)}
@@ -506,7 +620,7 @@ export function CrossSectionReplay(props: ReplayProps) {
             </label>)}
           </div>
         </details>
-        {!splitMode && <details>
+        {!splitMode && !returnMode && <details>
           <summary>Corporate cash reports</summary>
           <label><input type="checkbox" checked={enableCorporate} disabled={busy}
             onChange={event => setEnableCorporate(event.target.checked)} /> Apply corporate cash and delistings</label>
@@ -568,7 +682,7 @@ export function CrossSectionReplay(props: ReplayProps) {
           <div><dt>Reserved cash</dt><dd>{money(report.reservedCash)}</dd></div>
           <div><dt>Fees</dt><dd>{money(report.fees)}</dd></div>
           <div><dt>Filled turnover</dt><dd>{money(report.turnover)}</dd></div>
-          <div><dt>Marked equity</dt><dd>{report.equity === null ? report.splitPostings?.some(row => row.fractionNumerator && !row.settlement)
+          <div><dt>Marked equity</dt><dd>{report.equity === null ? report.unresolvedDividends ? 'Awaiting dividend withholding' : report.splitPostings?.some(row => row.fractionNumerator && !row.settlement)
             ? 'Unsettled split fraction' : 'Incomplete marks' : money(report.equity)}</dd></div>
         </dl>
         {!!report.decisions.length && <div className="replay-table-scroll" tabIndex={0} role="region" aria-label="Scrollable ranking decisions">
@@ -587,6 +701,10 @@ export function CrossSectionReplay(props: ReplayProps) {
           </table>
         </div>}
         <Receipts rows={report.receipts} />
+        {report.returnSelections && <ReturnSelections rows={report.returnSelections} />}
+        {run.totalReturn?.dividends && <CorporateCash report={report} props={props}
+          run={{ accountCurrency: run.totalReturn.currency, dividends: run.totalReturn.dividends,
+            delistings: null, successorShares: null, capitalReturns: null }} />}
         {report.splitPostings && run.splits && <PaperSplitLedger rows={report.splitPostings} source={run.splits.name}
           cutoff={known} config={run.config.paper} /> }
         {run.corporate && <CorporateCash report={report} run={run.corporate} props={props} />}
@@ -613,7 +731,7 @@ export function CrossSectionReplay(props: ReplayProps) {
           ]} />}
         <button type="button" className="outline" onClick={() => downloadReplay(report, run, props)}>Download paper replay</button>
       </>}
-      {run && !run.splits && <CrossSectionWalk key={run.valuation ? 'valuation' : 'return'} valuation={!!run.valuation} calculate={calculateWalk} metadata={[
+      {run && !run.splits && !run.totalReturn && <CrossSectionWalk key={run.valuation ? 'valuation' : 'return'} valuation={!!run.valuation} calculate={calculateWalk} metadata={[
         ['membership_source', props.membershipSource], ['price_source', props.priceSource],
         ['liquidity_source', run.liquidity.name], ['dividend_source', run.corporate?.dividends?.name ?? ''],
         ['delisting_source', run.corporate?.delistings?.name ?? ''], ['account_currency', run.corporate?.accountCurrency ?? ''],

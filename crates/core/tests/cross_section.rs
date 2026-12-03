@@ -963,3 +963,91 @@ fn split_aware_replay_uses_observed_revisions_and_raw_execution_units() {
         .unwrap_err()
         .contains("reconcile fills"));
 }
+
+#[test]
+fn total_return_strategy_links_sessions_but_accounts_for_cash_when_observed() {
+    use marketweft_core::CrossSectionTotalReturnSources;
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-prices.csv"),
+    )
+    .unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-liquidity.csv"),
+    )
+    .unwrap();
+    let start = universe.checkpoints()[0];
+    let dividend_reports = include_str!("fixtures/synthetic-cross-section-return-dividends.csv");
+    let run = |known: i64, net, dividends| {
+        prices
+            .cross_section_total_return_replay(
+                &liquidity,
+                CrossSectionConfig {
+                    through_at: start + 240,
+                    known_at: start + known,
+                    decision_seconds: 0,
+                    lookback_seconds: 0,
+                    ..settings(start, 4)
+                },
+                CrossSectionTotalReturnSources {
+                    calendar_csv: include_str!(
+                        "fixtures/synthetic-cross-section-return-calendar.csv"
+                    ),
+                    currency: "USD",
+                    lookback_sessions: 1,
+                    net,
+                    splits_csv: Some(include_str!(
+                        "fixtures/synthetic-cross-section-return-splits.csv"
+                    )),
+                    dividends_csv: Some(dividends),
+                },
+            )
+            .unwrap()
+    };
+    let early = run(120, true, dividend_reports);
+    assert_eq!(early.replay.decisions[1].selected, ["A"]);
+    assert_eq!(early.replay.positions[0].shares, 6);
+    assert!(early.replay.dividend_postings.is_empty());
+    let pending = run(180, true, dividend_reports);
+    assert_eq!(pending.replay.decisions.len(), 2);
+    assert_eq!(pending.replay.unresolved_dividends, 1);
+    assert_eq!(pending.replay.cash, 762_500_000);
+    let paid = run(195, true, dividend_reports);
+    assert_eq!(paid.replay.unresolved_dividends, 0);
+    assert_eq!(paid.replay.cash, 763_500_000);
+    assert_eq!(paid.replay.dividend_postings[0].entitled_shares, 4);
+    assert_eq!(paid.replay.dividend_postings[0].gross_delta, 8_000_000);
+    assert_eq!(
+        paid.replay.dividend_postings[0].withholding_delta,
+        Some(7_000_000)
+    );
+    assert_eq!(paid.replay.dividend_postings[0].posted_at, start + 195);
+    let net = run(240, true, dividend_reports);
+    let gross = run(240, false, dividend_reports);
+    assert_eq!(net.replay.decisions.len(), 3);
+    assert_eq!(net.replay.decisions[2].selected, ["A"]);
+    assert_eq!(gross.replay.decisions[2].selected, ["B"]);
+    assert_eq!(net.decisions[2].baseline_at, start + 120);
+    assert_eq!(
+        net.decisions[2].selected[0]
+            .window
+            .as_ref()
+            .unwrap()
+            .split_count,
+        1
+    );
+    assert_eq!(net.replay.split_postings.len(), 2);
+    assert_eq!(net.replay.cash, gross.replay.cash);
+    assert_eq!(net.replay.equity, None);
+    assert_eq!(net.decisions[..2], early.decisions);
+    assert_eq!(run(120, true, dividend_reports).replay, early.replay);
+    let same_ex = dividend_reports.replace(
+        "A-CASH,2025-06-02T14:01:00Z,2025-06-02T14:02:30Z",
+        "A-CASH,2025-06-02T14:01:00Z,2025-06-02T14:01:59Z",
+    );
+    let same_ex = run(195, true, &same_ex);
+    assert_eq!(same_ex.replay.dividend_postings[0].entitled_shares, 6);
+    assert_eq!(same_ex.replay.dividend_postings[0].cash_delta, 1_500_000);
+}

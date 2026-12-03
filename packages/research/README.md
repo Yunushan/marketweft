@@ -260,3 +260,7 @@ Call `paperIndex` for observed event cutoffs and `paperReplay` with the event CS
 ## Split-adjusted strategy replay
 
 Call `crossSectionSplitReplay` with membership, raw closes, recorded liquidity, listing-prefixed split reports, cutoffs and replay settings. The result includes chronological `splitPostings` with stable listing IDs, report and posting times, and fractional-cost evidence. [Split-adjusted replay](../../docs/cross-sectional-paper.md#split-adjusted-strategy-replay).
+
+## Total-return paper strategies
+
+Call `crossSectionTotalReturnReplay` with membership, raw closes, recorded liquidity, cutoffs, position and order settings, and the calendar and action sources. The lookback is in sessions. The result contains `returnSelections` with linked-rank evidence, as well as raw receipts, split postings and observed dividend cash. [Total-return paper strategies](../../docs/cross-sectional-paper.md#total-return-paper-strategies).

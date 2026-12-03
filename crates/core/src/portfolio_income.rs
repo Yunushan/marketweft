@@ -53,6 +53,38 @@ impl PortfolioIncomeReports {
         Self::parse_inner(universe, csv, HEADER, "dividend", true)
     }
 
+    pub(crate) fn from_return_dividends(
+        universe: &UniverseBook,
+        csv: &str,
+    ) -> Result<Self, String> {
+        use crate::dividend::{parse_return_dividends, GROSS_HEADER, WITHHOLDING_HEADER};
+        let instruments = universe.listing_instruments();
+        let groups = crate::universe_total_return::reports_by_listing(
+            Some(csv),
+            &instruments,
+            [GROSS_HEADER, WITHHOLDING_HEADER],
+            "dividend",
+        )?;
+        let has_reported_withholding = groups
+            .values()
+            .any(|rows| rows.starts_with(WITHHOLDING_HEADER));
+        let listings = groups
+            .into_iter()
+            .map(|(id, rows)| {
+                let listing = universe
+                    .for_listing(id)
+                    .ok_or("Missing dividend listing.")?;
+                let book = parse_return_dividends(&rows, instruments[id])
+                    .map_err(|cause| format!("Listing {id}: {cause}"))?;
+                Ok((id.to_owned(), (listing, book)))
+            })
+            .collect::<Result<_, String>>()?;
+        Ok(Self {
+            listings,
+            has_reported_withholding,
+        })
+    }
+
     pub(crate) fn has_reported_withholding(&self) -> bool {
         self.has_reported_withholding
     }
