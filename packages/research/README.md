@@ -64,6 +64,8 @@ Call `sessionNetTotalReturns(calendar, intervalSeconds, bars, knownAt, { instrum
 
 Use `compareSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark)` with two distinct instruments on the same raw bar grid and in the same quote currency. Each leg provides `instrument`, `bars`, and optional `splitsCsv` and `dividendsCsv`. Rows contain both total-return results and `activePercent`, the exact difference rounded to bigint millionths of a percentage point. If either leg has no return, `activePercent` is `null`. [Benchmark replay and fixtures](../../docs/historical-replay.md#benchmark-relative-session-total-returns).
 
+Use `compareSessionNetTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark)` for net cash and returns on both legs. The same paired result shape includes each leg's `missing-withholding` status and preserves a zero active return as `0n`. [Net comparison replay and fixtures](../../docs/historical-replay.md#net-benchmark-comparison)
+
 Use `sessionWeekdayReturns(calendar, intervalSeconds, bars, knownAt)` for completed session returns and seven weekday distributions. Supply calendar CSV text, original bars on its interval grid and a whole UTC cutoff second. The result includes prior and current close evidence and `bigint` returns in millionths of a percentage point. [Session returns by weekday](../../docs/historical-replay.md#session-returns-by-weekday)
 
 Call `sessionRelativeVolume(calendar, intervalSeconds, bars, lookbackSessions, knownAt)` for causal session-relative volume with integer UTC observation cutoffs, exact offset and duration, and the count of comparable earlier sessions. [Session relative volume](../../docs/historical-replay.md#session-relative-volume)

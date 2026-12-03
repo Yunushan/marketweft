@@ -339,13 +339,54 @@ pub fn compare_session_total_returns(
     series: SessionTotalReturnSeries<'_>,
     benchmark: SessionTotalReturnSeries<'_>,
 ) -> Result<Vec<SessionTotalReturnComparison>, String> {
-    Ok(compare_observed_session_total_returns(
+    compare_session_total_returns_at_basis(
+        sessions,
+        interval_seconds,
+        known_through,
+        currency,
+        series,
+        benchmark,
+        ReturnCashBasis::Gross,
+    )
+}
+
+/// Compare two raw histories after the reported withholding for each leg.
+pub fn compare_session_net_total_returns(
+    sessions: &[Session],
+    interval_seconds: u32,
+    known_through: i64,
+    currency: &str,
+    series: SessionTotalReturnSeries<'_>,
+    benchmark: SessionTotalReturnSeries<'_>,
+) -> Result<Vec<SessionTotalReturnComparison>, String> {
+    compare_session_total_returns_at_basis(
+        sessions,
+        interval_seconds,
+        known_through,
+        currency,
+        series,
+        benchmark,
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+pub(crate) fn compare_session_total_returns_at_basis(
+    sessions: &[Session],
+    interval_seconds: u32,
+    known_through: i64,
+    currency: &str,
+    series: SessionTotalReturnSeries<'_>,
+    benchmark: SessionTotalReturnSeries<'_>,
+    basis: ReturnCashBasis,
+) -> Result<Vec<SessionTotalReturnComparison>, String> {
+    Ok(compare_observed_session_total_returns_at_basis(
         sessions,
         interval_seconds,
         known_through,
         currency,
         series.into(),
         benchmark.into(),
+        basis,
     )?
     .into_iter()
     .map(|row| SessionTotalReturnComparison {
@@ -365,6 +406,26 @@ pub fn compare_observed_session_total_returns(
     series: ObservedSessionTotalReturnSeries<'_>,
     benchmark: ObservedSessionTotalReturnSeries<'_>,
 ) -> Result<Vec<ObservedSessionTotalReturnComparison>, String> {
+    compare_observed_session_total_returns_at_basis(
+        sessions,
+        interval_seconds,
+        known_through,
+        currency,
+        series,
+        benchmark,
+        ReturnCashBasis::Gross,
+    )
+}
+
+pub(crate) fn compare_observed_session_total_returns_at_basis(
+    sessions: &[Session],
+    interval_seconds: u32,
+    known_through: i64,
+    currency: &str,
+    series: ObservedSessionTotalReturnSeries<'_>,
+    benchmark: ObservedSessionTotalReturnSeries<'_>,
+    basis: ReturnCashBasis,
+) -> Result<Vec<ObservedSessionTotalReturnComparison>, String> {
     if series.instrument == benchmark.instrument {
         return Err("Choose two different instruments for the total-return comparison.".into());
     }
@@ -380,7 +441,7 @@ pub fn compare_observed_session_total_returns(
                 splits_csv: input.splits_csv,
                 dividends_csv: input.dividends_csv,
             },
-            ReturnCashBasis::Gross,
+            basis,
         )
     };
     let series = observe(series)?;

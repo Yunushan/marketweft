@@ -109,6 +109,8 @@ assert report.sessions[1].active_percent == -250_000
 
 Each session holds the full `series` and `benchmark` evidence and its signed `active_percent` in millionths of a percentage point. A missing return on either leg produces `None` for the difference. [Native process format](../../docs/historical-replay.md#headless-benchmark-comparison) · [Read-only MCP tool](../../docs/local-mcp-research.md#benchmark-relative-session-total-returns).
 
+Use `engine.compare_session_net_total_returns` with the same inputs to subtract reported withholding separately for each leg. A missing amount produces `missing-withholding` for the affected leg and `None` for the active return. Equal returns preserve exact zero. [Net benchmark replay and fixtures](../../docs/historical-replay.md#net-benchmark-comparison) · [Read-only MCP](../../docs/local-mcp-research.md#net-benchmark-comparison)
+
 ## Total returns with price observations
 
 Pass an `ObservedSessionTotalReturnLeg` to `engine.observed_session_total_returns`. Each leg takes `price_kind="provider"` for the provider observation format or `price_kind="raw"` for raw OHLCV. Pass an optional benchmark leg to calculate active return at the shared cutoff.

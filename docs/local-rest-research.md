@@ -258,6 +258,12 @@ Connect to `/v1/session-total-returns/compare/stream` and send the same JSON req
 
 The report echoes both instruments, the currency, interval and cutoff on every page. Each completed session includes a `series` and `benchmark` evidence row in the same format as the single-instrument report. Each linked index starts from its own first positive close and preserves its state across pages. A row's `active_percent` is the exact difference between the two total returns rounded once to millionths of a percentage point and encoded as a signed decimal string. It is null when either return is unavailable. The synthetic fixture yields `"250000"`, `"750000"`, and `"-250000"` at the original cutoff and the two independent dividend revisions. [Replay and fixtures](historical-replay.md#benchmark-relative-session-total-returns) · [Read-only MCP](local-mcp-research.md#benchmark-relative-session-total-returns)
 
+## Net benchmark comparison
+
+Send `POST /v1/session-net-total-returns/compare` with a screen-scoped bearer credential and the same fields and size limits as the [gross benchmark comparison](#benchmark-relative-session-total-returns). Supply separate withholding histories in the two dividend CSVs. Use `/v1/session-net-total-returns/compare/stream` for resumable WebSocket pages and `marketweft.research.v1.Research/CompareSessionNetTotalReturns` for the typed `SessionTotalReturnComparisonQuery`.
+
+Both legs carry their net cash and own index. A missing withholding amount on a positive dividend yields `missing-withholding` for that leg. If a leg's return is unavailable, `active_percent` is null. An observed zero active return appears as the decimal string `"0"`. Reuse the same inputs and cutoff with `next_offset` to resume. [Replay cutoffs](historical-replay.md#net-benchmark-comparison) · [Read-only MCP](local-mcp-research.md#net-benchmark-comparison)
+
 ## Observed price histories for session total returns
 
 Send `POST /v1/session-total-returns/observed` with a screen-scoped bearer credential. Supply authorized `calendar_csv`, quote `currency`, `interval_seconds`, exact UTC `known_at`, and a `series` leg. Each leg requires a canonical `instrument`, a `price_kind` of `raw` or `provider`, and its `prices_csv`. Optional `splits_csv` and `dividends_csv` apply only to that leg. Supply a distinct `benchmark` leg for active returns or omit it for one history.

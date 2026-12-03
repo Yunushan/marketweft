@@ -97,6 +97,7 @@ _SESSION_RELATIVE_VOLUME_PROTOCOL = "marketweft-session-relative-volume"
 _SESSION_TOTAL_RETURN_PROTOCOL = "marketweft-session-total-returns"
 _SESSION_NET_TOTAL_RETURN_PROTOCOL = "marketweft-session-net-total-returns"
 _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL = "marketweft-session-total-return-comparison"
+_SESSION_NET_TOTAL_RETURN_COMPARISON_PROTOCOL = "marketweft-session-net-total-return-comparison"
 _OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL = "marketweft-observed-session-total-returns"
 _TOTAL_RETURN_STATUSES = (
     "baseline", "complete", "missing-close", "missing-prior",
@@ -1750,15 +1751,17 @@ def _session_total_return_points(
 
 def _session_total_return_comparison(
     output: bytes, series: str, benchmark: str, currency: str, cutoff: int, interval: int,
+    *, reported_net: bool = False,
 ) -> SessionTotalReturnComparisonSnapshot:
-    count, lines = _response(output, _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL)
+    protocol = _SESSION_NET_TOTAL_RETURN_COMPARISON_PROTOCOL if reported_net else _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL
+    count, lines = _response(output, protocol)
     count = _whole(count)
     if not 0 <= count <= _MAX_WEEKDAY_SESSIONS or len(lines) != count * 3 + 1:
         raise ResearchError("Invalid total-return comparison row count.")
     if lines[0].split("\t") != ["S", series, benchmark, currency, str(interval), str(cutoff)]:
         raise ResearchError("Total-return comparison settings differ from the request.")
-    a = _session_total_return_points(lines[1::3], cutoff)
-    b = _session_total_return_points(lines[2::3], cutoff)
+    a = _session_total_return_points(lines[1::3], cutoff, reported_net=reported_net)
+    b = _session_total_return_points(lines[2::3], cutoff, reported_net=reported_net)
     sessions = []
     for primary, reference, line in zip(a, b, lines[3::3]):
         sessions.append(SessionTotalReturnComparisonPoint(primary, reference, _active_total_return(primary, reference, line)))
@@ -3661,6 +3664,21 @@ class ResearchEngine:
         currency: str, interval_seconds: int, known_at: str,
     ) -> SessionTotalReturnComparisonSnapshot:
         """Compare two raw histories on one session grid and one observation cutoff."""
+        return self._compare_session_returns(calendar_csv, series, benchmark, currency, interval_seconds,
+                                             known_at, reported_net=False)
+
+    def compare_session_net_total_returns(
+        self, calendar_csv: str, *, series: SessionTotalReturnLeg, benchmark: SessionTotalReturnLeg,
+        currency: str, interval_seconds: int, known_at: str,
+    ) -> SessionTotalReturnComparisonSnapshot:
+        """Compare net session returns using independent withholding reports for the two raw histories."""
+        return self._compare_session_returns(calendar_csv, series, benchmark, currency, interval_seconds,
+                                             known_at, reported_net=True)
+
+    def _compare_session_returns(
+        self, calendar_csv: str, series: SessionTotalReturnLeg, benchmark: SessionTotalReturnLeg,
+        currency: str, interval_seconds: int, known_at: str, *, reported_net: bool,
+    ) -> SessionTotalReturnComparisonSnapshot:
         if not isinstance(calendar_csv, str):
             raise TypeError("Supply the session calendar CSV contents as text.")
         cutoff = _total_return_cutoff(currency, interval_seconds, known_at)
@@ -3670,15 +3688,16 @@ class ResearchEngine:
         source, reference = _total_return_leg_bytes(series), _total_return_leg_bytes(benchmark)
         if series.instrument == benchmark.instrument:
             raise ValueError("Choose two different instruments for the total-return comparison.")
+        protocol = _SESSION_NET_TOTAL_RETURN_COMPARISON_PROTOCOL if reported_net else _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL
+        command = "session-net-total-return-comparison" if reported_net else "session-total-return-comparison"
         header = "\t".join((
-            _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL, "1", str(len(calendar)), str(interval_seconds),
+            protocol, "1", str(len(calendar)), str(interval_seconds),
             known_at, currency, series.instrument, *map(str, map(len, source)),
             benchmark.instrument, *map(str, map(len, reference)),
         ))
-        output = self._invoke(b"".join((header.encode("ascii"), b"\n", calendar, *source, *reference)),
-                              "session-total-return-comparison")
+        output = self._invoke(b"".join((header.encode("ascii"), b"\n", calendar, *source, *reference)), command)
         return _session_total_return_comparison(output, series.instrument, benchmark.instrument,
-                                                currency, cutoff, interval_seconds)
+                                                currency, cutoff, interval_seconds, reported_net=reported_net)
 
     def observed_session_total_returns(
         self, calendar_csv: str, *, series: ObservedSessionTotalReturnLeg,

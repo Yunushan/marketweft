@@ -625,6 +625,27 @@ test('net session returns distinguish missing and reported withholding at the hi
   assert.deepEqual(report(cutoff), original);
 });
 
+test('the net benchmark SDK preserves exact active returns as withholding changes on either leg', async () => {
+  const engine = await createResearchEngine(wasm);
+  const ref = name => readFile(new URL(`../../../crates/core/tests/fixtures/synthetic-${name}.csv`, import.meta.url), 'utf8');
+  const [calendar, history, benchmark, splitsCsv, primaryCash, benchmarkCash] = await Promise.all([
+    'total-return-sessions', 'total-return-bars', 'total-return-benchmark-bars', 'total-return-splits',
+    'session-net-total-return-dividends', 'session-net-total-return-benchmark-dividends',
+  ].map(ref));
+  const source = { instrument: 'DEMO:TOTAL', bars: engine.parseBars(history), splitsCsv, dividendsCsv: primaryCash };
+  const reference = { instrument: 'DEMO:BENCHMARK', bars: engine.parseBars(benchmark), dividendsCsv: benchmarkCash };
+  const compare = cutoff => engine.compareSessionNetTotalReturns(calendar, 60, Date.parse(cutoff) / 1000, 'USD', source, reference);
+  const first = compare('2025-06-03T14:01:30Z');
+  assert.deepEqual([first[1].series.status, first[1].benchmark.cashTicks, first[1].activePercent],
+    ['missing-withholding', 200000n, null]);
+  assert.equal(compare('2025-06-04T14:00:15Z')[1].activePercent, 400000n);
+  const gap = compare('2025-06-04T14:01:00Z')[1];
+  assert.deepEqual([gap.series.indexTicks, gap.benchmark.status, gap.activePercent], [101500000n, 'missing-withholding', null]);
+  assert.equal(compare('2025-06-04T14:02:00Z')[1].activePercent, 0n);
+  assert.equal(compare('2025-06-05T14:00:15Z')[1].activePercent, -3500000n);
+  assert.deepEqual(compare('2025-06-03T14:01:30Z'), first);
+});
+
 test('the benchmark SDK reports an active return rounded from exact underlying returns', async () => {
   const fixture = kind => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-total-return-' + kind + '.csv', import.meta.url), 'utf8');
   const calendar = await fixture('sessions');

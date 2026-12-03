@@ -17,6 +17,7 @@ use tokio_tungstenite::{
 use tonic::{transport::Endpoint, Code};
 
 const ROUTE: &str = "/v1/session-total-returns/compare";
+const NET_ROUTE: &str = "/v1/session-net-total-returns/compare";
 const OBSERVED: &str = "/v1/session-total-returns/observed";
 const ORIGINAL: &str = "2025-06-03T14:01:30Z";
 const PRIMARY_REVISION: &str = "2025-06-04T14:00:15Z";
@@ -67,6 +68,18 @@ fn observed_query(known_at: &str) -> Value {
         settings[leg]["price_kind"] = json!("provider");
         settings[leg]["prices_csv"] = json!(csv);
     }
+    settings
+}
+
+fn net_query(known_at: &str) -> Value {
+    let mut settings = query(known_at);
+    settings["series"]["dividends_csv"] = json!(include_str!(
+        "../../../crates/core/tests/fixtures/synthetic-session-net-total-return-dividends.csv"
+    ));
+    settings["benchmark"]["dividends_csv"] = json!(include_str!(
+        "../../../crates/core/tests/fixtures/synthetic-session-net-total-return-benchmark-dividends.csv"
+    ));
+    settings["limit"] = json!(2);
     settings
 }
 
@@ -493,4 +506,81 @@ async fn websocket_and_grpc_resume_the_same_pages_as_rest() {
         .unwrap()
         .unwrap();
     assert!(matches!(end, Message::Close(_)));
+}
+
+#[tokio::test]
+async fn net_benchmark_replays_both_withholding_histories_and_matches_resumed_pages() {
+    let server = ResearchProcess::start(Settings::default());
+    let first_query = net_query(ORIGINAL);
+    assert_eq!(
+        rest(&server, NET_ROUTE, Some(FORMULA_TOKEN), &first_query)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert!(matches!(
+        connect_async(stream_request(&server, NET_ROUTE, FORMULA_TOKEN)).await,
+        Err(Error::Http(response)) if response.status() == StatusCode::FORBIDDEN
+    ));
+    let (first, bytes) = authorized_rest(&server, NET_ROUTE, &first_query).await;
+    assert_eq!(first["rows"][1]["series"]["status"], "missing-withholding");
+    assert_eq!(first["rows"][1]["benchmark"]["cash_ticks"], "200000");
+    assert!(first["rows"][1]["active_percent"].is_null());
+    let (primary, _) = authorized_rest(&server, NET_ROUTE, &net_query(PRIMARY_REVISION)).await;
+    assert_eq!(primary["rows"][1]["active_percent"], "400000");
+    let (gap, _) = authorized_rest(&server, NET_ROUTE, &net_query(BENCHMARK_REVISION)).await;
+    assert_eq!(gap["rows"][1]["series"]["index_ticks"], "101500000");
+    assert_eq!(gap["rows"][1]["benchmark"]["status"], "missing-withholding");
+    assert!(gap["rows"][1]["active_percent"].is_null());
+    let (recovered, _) =
+        authorized_rest(&server, NET_ROUTE, &net_query("2025-06-04T14:02:00Z")).await;
+    assert_eq!(recovered["rows"][1]["active_percent"], "0");
+    assert_eq!(
+        authorized_rest(&server, NET_ROUTE, &first_query).await.1,
+        bytes
+    );
+
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut client = ResearchClient::new(channel);
+    let mut complete = net_query(COMPLETE);
+    let (head, _) = authorized_rest(&server, NET_ROUTE, &complete).await;
+    assert_eq!(head["rows"][1]["active_percent"], "-1000000");
+    complete["offset"] = head["next_offset"].clone();
+    let (next, _) = authorized_rest(&server, NET_ROUTE, &complete).await;
+    assert_eq!(next["rows"][1]["series"]["status"], "missing-close");
+    assert!(next["rows"][1]["active_percent"].is_null());
+    assert_eq!(
+        client
+            .compare_session_net_total_returns(grpc(&complete, Some(FORMULA_TOKEN)))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::PermissionDenied
+    );
+    let typed = client
+        .compare_session_net_total_returns(grpc(&complete, Some(SCREEN_TOKEN)))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(serde_json::to_value(typed).unwrap(), next);
+    let (mut stream, _) = connect_async(stream_request(&server, NET_ROUTE, SCREEN_TOKEN))
+        .await
+        .unwrap();
+    stream
+        .send(Message::Text(complete.to_string().into()))
+        .await
+        .unwrap();
+    let frame = timeout(IO_DEADLINE, stream.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let page: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+    assert_eq!(page, json!({"type": "page", "page": next}));
 }

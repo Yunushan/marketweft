@@ -434,6 +434,12 @@ export type SessionTotalReturnComparison = {
   activePercent: bigint | null;
 };
 
+export type NetSessionTotalReturnComparison = {
+  series: NetSessionTotalReturn;
+  benchmark: NetSessionTotalReturn;
+  activePercent: bigint | null;
+};
+
 export type SessionTotalReturnPriceSource =
   | { kind: 'raw'; bars: readonly Bar[] }
   | { kind: 'provider'; csv: string };
@@ -1915,6 +1921,8 @@ export interface MarketCore {
     sources: SessionTotalReturnSources): NetSessionTotalReturn[];
   compareSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
     series: SessionTotalReturnLeg, benchmark: SessionTotalReturnLeg): SessionTotalReturnComparison[];
+  compareSessionNetTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
+    series: SessionTotalReturnLeg, benchmark: SessionTotalReturnLeg): NetSessionTotalReturnComparison[];
   observedSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
     series: ObservedSessionTotalReturnLeg): ObservedSessionTotalReturn[];
   compareObservedSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
@@ -2193,6 +2201,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_session_net_total_returns(calendarBytes: number, intervalSeconds: number, instrumentBytes: number,
     splitsBytes: number, dividendsBytes: number): number;
   mw_compare_session_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number): number;
+  mw_compare_session_net_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number): number;
   mw_observed_session_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number,
     providerLegs: number): number;
   mw_session_weekday_returns(calendarBytes: number, intervalSeconds: number): number;
@@ -3114,6 +3123,29 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       throw new Error('Use up to 1 MiB each for split and dividend reports.');
     }
     return [named, splits, dividends] as const;
+  }
+
+  function readRawReturnComparison<T extends NetSessionTotalReturn>(
+    calendar: string, intervalSeconds: number, knownAt: number, currency: string,
+    legs: readonly SessionTotalReturnLeg[], evaluate: MarketExports['mw_compare_session_total_returns'],
+    read: (bytes: DataView, offset: number) => T,
+  ) {
+    const { calendarBytes, seriesBytes } = putTotalReturnLegs(calendar, intervalSeconds, knownAt, currency,
+      legs.map(leg => ({ ...leg, prices: { kind: 'raw', bars: leg.bars } })));
+    const out = output(evaluate(calendarBytes, intervalSeconds, seriesBytes));
+    const rowSize = 2 * TOTAL_RETURN_ROW_BYTES + 16;
+    if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
+      throw new Error('Invalid session total-return comparison response size.');
+    }
+    return Array.from({ length: out.byteLength / rowSize }, (_, index) => {
+      const offset = rowSize * index;
+      const active = signed128(out, offset + 2 * TOTAL_RETURN_ROW_BYTES);
+      return {
+        series: read(out, offset),
+        benchmark: read(out, offset + TOTAL_RETURN_ROW_BYTES),
+        activePercent: active === -(1n << 127n) ? null : active,
+      };
+    });
   }
 
   function readObservedTotalReturn(out: DataView, offset: number): ObservedSessionTotalReturn {
@@ -4639,22 +4671,12 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         readSessionTotalReturn(out, TOTAL_RETURN_ROW_BYTES * index, true));
     },
     compareSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark) {
-      const { calendarBytes, seriesBytes } = putTotalReturnLegs(calendar, intervalSeconds, knownAt, currency,
-        [series, benchmark].map(leg => ({ ...leg, prices: { kind: 'raw', bars: leg.bars } })));
-      const out = output(api.mw_compare_session_total_returns(calendarBytes, intervalSeconds, seriesBytes));
-      const rowSize = 2 * TOTAL_RETURN_ROW_BYTES + 16;
-      if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
-        throw new Error('Invalid session total-return comparison response size.');
-      }
-      return Array.from({ length: out.byteLength / rowSize }, (_, index) => {
-        const offset = rowSize * index;
-        const active = signed128(out, offset + 2 * TOTAL_RETURN_ROW_BYTES);
-        return {
-          series: readSessionTotalReturn(out, offset),
-          benchmark: readSessionTotalReturn(out, offset + TOTAL_RETURN_ROW_BYTES),
-          activePercent: active === -(1n << 127n) ? null : active,
-        };
-      });
+      return readRawReturnComparison(calendar, intervalSeconds, knownAt, currency, [series, benchmark],
+        api.mw_compare_session_total_returns, (out, offset) => readSessionTotalReturn(out, offset));
+    },
+    compareSessionNetTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark) {
+      return readRawReturnComparison(calendar, intervalSeconds, knownAt, currency, [series, benchmark],
+        api.mw_compare_session_net_total_returns, (out, offset) => readSessionTotalReturn(out, offset, true));
     },
     observedSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series) {
       const { calendarBytes, seriesBytes, providerLegs } =

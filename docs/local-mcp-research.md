@@ -139,6 +139,10 @@ Call the read-only `compare_session_total_returns` tool with authorized `calenda
 
 Rows carry the two independent evidence objects and `active_percent` as signed decimal string millionths of a percentage point or null. A missing return on either leg leaves the comparison unavailable for that row. Use `offset` and `limit` to page the report while holding both source histories and the cutoff fixed. [Paired session replay and native wire format](historical-replay.md#headless-benchmark-comparison).
 
+## Net benchmark comparison
+
+Call the read-only `compare_session_net_total_returns` tool with the same argument fields and limits as the [gross comparison](#benchmark-relative-session-total-returns). Include the latest reported `withholding_per_share` in each leg's dividend history. The page retains both raw close and net cash records, including each leg's `missing-withholding` status. `active_percent` is an exact signed integer string in millionths of a percentage point or null when a leg has no return. Reuse the cutoff and input files when paging with `next_offset`. [Replay example](historical-replay.md#net-benchmark-comparison) · [Scoped APIs](local-rest-research.md#net-benchmark-comparison)
+
 ## Price observations for total returns
 
 Call the read-only `observed_session_total_returns` tool with `calendar_csv`, `currency`, `interval_seconds`, exact UTC `known_at` and `series`. Supply `benchmark` to compare both histories. Each leg requires a canonical `instrument`, `price_kind` of `raw` or `provider`, and authorized `prices_csv` contents. Split and dividend CSVs are optional and independent for each leg.

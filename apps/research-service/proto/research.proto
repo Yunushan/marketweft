@@ -28,6 +28,7 @@ service Research {
   rpc GetSessionTotalReturns(SessionTotalReturnsQuery) returns (SessionTotalReturnsPage);
   rpc GetSessionNetTotalReturns(SessionTotalReturnsQuery) returns (SessionTotalReturnsPage);
   rpc CompareSessionTotalReturns(SessionTotalReturnComparisonQuery) returns (SessionTotalReturnComparisonPage);
+  rpc CompareSessionNetTotalReturns(SessionTotalReturnComparisonQuery) returns (SessionTotalReturnComparisonPage);
   rpc GetObservedSessionTotalReturns(ObservedSessionTotalReturnsQuery) returns (ObservedSessionTotalReturnsPage);
   rpc GetSessionWeekdayReturns(SessionWeekdayReturnsQuery) returns (SessionWeekdayReturnsPage);
   rpc GetListingDownsideRisk(ListingDownsideRiskQuery) returns (ListingDownsideRiskPage);

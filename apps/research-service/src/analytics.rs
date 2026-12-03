@@ -1566,9 +1566,33 @@ pub(crate) fn compare_session_total_returns(
     })
 }
 
+pub(crate) fn compare_session_net_total_returns(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_session_net_total_return_comparison(request(bytes)?, &mut |page| {
+        emit(ResearchPage::SessionTotalReturnComparison(page))
+    })
+}
+
 pub(crate) fn evaluate_session_total_return_comparison(
     query: SessionTotalReturnComparisonQuery,
     emit: &mut dyn FnMut(SessionTotalReturnComparisonPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_session_return_comparison(query, emit, false)
+}
+
+pub(crate) fn evaluate_session_net_total_return_comparison(
+    query: SessionTotalReturnComparisonQuery,
+    emit: &mut dyn FnMut(SessionTotalReturnComparisonPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_session_return_comparison(query, emit, true)
+}
+
+fn evaluate_session_return_comparison(
+    query: SessionTotalReturnComparisonQuery,
+    emit: &mut dyn FnMut(SessionTotalReturnComparisonPage) -> bool,
+    reported_net: bool,
 ) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, MAX_REPLAY_SESSIONS)?;
     let known = total_return_cutoff(&query.known_at)?;
@@ -1583,7 +1607,12 @@ pub(crate) fn evaluate_session_total_return_comparison(
     let sessions = parse_sessions(&query.calendar_csv).map_err(analytical_error)?;
     let series_bars = parse_csv(&series.bars_csv).map_err(analytical_error)?;
     let benchmark_bars = parse_csv(&benchmark.bars_csv).map_err(analytical_error)?;
-    let report = marketweft_core::compare_session_total_returns(
+    let compare = if reported_net {
+        marketweft_core::compare_session_net_total_returns
+    } else {
+        marketweft_core::compare_session_total_returns
+    };
+    let report = compare(
         &sessions,
         query.interval_seconds,
         known,

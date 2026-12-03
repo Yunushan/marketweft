@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.40.0"
+SERVER_VERSION = "0.41.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -57,6 +57,7 @@ SESSION_RELATIVE_VOLUME_TOOL_NAME = "session_relative_volume"
 SESSION_TOTAL_RETURN_TOOL_NAME = "session_total_returns"
 SESSION_NET_TOTAL_RETURN_TOOL_NAME = "session_net_total_returns"
 TOTAL_RETURN_COMPARISON_TOOL_NAME = "compare_session_total_returns"
+NET_TOTAL_RETURN_COMPARISON_TOOL_NAME = "compare_session_net_total_returns"
 OBSERVED_TOTAL_RETURN_TOOL_NAME = "observed_session_total_returns"
 SESSION_WEEKDAY_RETURNS_TOOL_NAME = "session_weekday_returns"
 PORTFOLIO_FX_TOOL_NAME = "portfolio_fx_as_of"
@@ -1358,16 +1359,17 @@ TOTAL_RETURN_COMPARISON_INPUT = _object_schema({
 }, optional=("offset", "limit"))
 _TOTAL_RETURN_ROWS = SESSION_TOTAL_RETURN_OUTPUT["properties"]["rows"]
 _TOTAL_RETURN_ROW_OUTPUT = _TOTAL_RETURN_ROWS["items"]
+_NET_TOTAL_RETURN_ROW_OUTPUT = _object_schema({
+    **_TOTAL_RETURN_ROW_OUTPUT["properties"],
+    "status": {"type": "string", "enum": [*_TOTAL_RETURN_STATUSES, "missing-withholding"]},
+})
 SESSION_NET_TOTAL_RETURN_TOOL = {
     **SESSION_TOTAL_RETURN_TOOL,
     "name": SESSION_NET_TOTAL_RETURN_TOOL_NAME,
     "description": "Read net session total returns at an observation cutoff using reported dividend withholding. Cases with missing withholding keep their close evidence.",
     "outputSchema": _object_schema({
         **SESSION_TOTAL_RETURN_OUTPUT["properties"],
-        "rows": {**_TOTAL_RETURN_ROWS, "items": _object_schema({
-            **_TOTAL_RETURN_ROW_OUTPUT["properties"],
-            "status": {"type": "string", "enum": [*_TOTAL_RETURN_STATUSES, "missing-withholding"]},
-        })},
+        "rows": {**_TOTAL_RETURN_ROWS, "items": _NET_TOTAL_RETURN_ROW_OUTPUT},
     }),
 }
 TOTAL_RETURN_COMPARISON_OUTPUT = _object_schema({
@@ -1385,6 +1387,19 @@ TOTAL_RETURN_COMPARISON_TOOL = {
     "annotations": TOOL["annotations"],
     "inputSchema": TOTAL_RETURN_COMPARISON_INPUT,
     "outputSchema": TOTAL_RETURN_COMPARISON_OUTPUT,
+}
+NET_TOTAL_RETURN_COMPARISON_TOOL = {
+    **TOTAL_RETURN_COMPARISON_TOOL,
+    "name": NET_TOTAL_RETURN_COMPARISON_TOOL_NAME,
+    "description": "Compare net session returns using the reported withholding for each authorized raw history.",
+    "outputSchema": _object_schema({
+        **TOTAL_RETURN_COMPARISON_OUTPUT["properties"],
+        "rows": {**_TOTAL_RETURN_ROWS, "items": _object_schema({
+            "series": _NET_TOTAL_RETURN_ROW_OUTPUT,
+            "benchmark": _NET_TOTAL_RETURN_ROW_OUTPUT,
+            "active_percent": _OPTIONAL_TICKS_SCHEMA,
+        })},
+    }),
 }
 
 _OBSERVED_TOTAL_RETURN_LEG = _object_schema({
@@ -1647,7 +1662,7 @@ class ResearchServer:
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
                               SESSION_WEEKDAY_RETURNS_TOOL, SESSION_TOTAL_RETURN_TOOL, SESSION_NET_TOTAL_RETURN_TOOL,
-                              TOTAL_RETURN_COMPARISON_TOOL,
+                              TOTAL_RETURN_COMPARISON_TOOL, NET_TOTAL_RETURN_COMPARISON_TOOL,
                               OBSERVED_TOTAL_RETURN_TOOL,
                               BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL,
                               CANDLE_PATTERN_TOOL, SECTOR_HEATMAP_TOOL]}
@@ -1698,8 +1713,10 @@ class ResearchServer:
                 return self._session_relative_volume(arguments)
             if name in (SESSION_TOTAL_RETURN_TOOL_NAME, SESSION_NET_TOTAL_RETURN_TOOL_NAME):
                 return self._session_total_returns(arguments, reported_net=name == SESSION_NET_TOTAL_RETURN_TOOL_NAME)
-            if name == TOTAL_RETURN_COMPARISON_TOOL_NAME:
-                return self._compare_session_total_returns(arguments)
+            if name in (TOTAL_RETURN_COMPARISON_TOOL_NAME, NET_TOTAL_RETURN_COMPARISON_TOOL_NAME):
+                return self._compare_session_total_returns(
+                    arguments, reported_net=name == NET_TOTAL_RETURN_COMPARISON_TOOL_NAME,
+                )
             if name == OBSERVED_TOTAL_RETURN_TOOL_NAME:
                 return self._observed_session_total_returns(arguments)
             if name == SESSION_WEEKDAY_RETURNS_TOOL_NAME:
@@ -2066,7 +2083,7 @@ class ResearchServer:
             "next_offset": end if end < len(report.sessions) else None, "rows": rows,
         })
 
-    def _compare_session_total_returns(self, arguments) -> dict:
+    def _compare_session_total_returns(self, arguments, *, reported_net: bool) -> dict:
         schema = TOTAL_RETURN_COMPARISON_INPUT
         if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
                 or set(schema["required"]) - arguments.keys()):
@@ -2085,8 +2102,10 @@ class ResearchServer:
         interval = _integer(arguments, "interval_seconds", 0, 1, 86_400)
         offset = _integer(arguments, "offset", 0, 0, 10_000)
         limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        compare = (self._engine.compare_session_net_total_returns if reported_net
+                   else self._engine.compare_session_total_returns)
         try:
-            report = self._engine.compare_session_total_returns(
+            report = compare(
                 **fields, series=legs[0], benchmark=legs[1], interval_seconds=interval,
             )
         except (ResearchError, ValueError) as error:

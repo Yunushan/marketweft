@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.391.0 · Net benchmark comparison
+
+- Native and WebAssembly paired rows match across 17 requests. The fixture preserves independent withholding gaps, exact zero active return, signed changes, and missing closes without rewriting earlier cutoff evidence.
+- The offline terminal restores the same benchmark CSV byte for byte on rewind. The Python SDK, read-only MCP, scoped REST, resumed WebSocket and typed gRPC verify the same cutoff and page evidence.
+
 ## 0.390.0 · Point-in-time net session total returns
 
 - Native and WebAssembly rows match across 15 requests. The fixtures cover the shortened close, missing, zero, full and revised withholding, foreign-currency cash, and a missing close that interrupts the linked index.

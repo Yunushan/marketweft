@@ -635,6 +635,14 @@ fn route_authority(
             get(websocket::compare_session_total_returns),
         )
         .route(
+            "/v1/session-net-total-returns/compare",
+            post(compare_session_net_total_returns),
+        )
+        .route(
+            "/v1/session-net-total-returns/compare/stream",
+            get(websocket::compare_session_net_total_returns),
+        )
+        .route(
             "/v1/session-total-returns/observed",
             post(observed_session_total_returns),
         )
@@ -1028,6 +1036,19 @@ async fn compare_session_total_returns(
         request,
         Scope::Screen,
         analytics::compare_session_total_returns,
+    )
+    .await
+}
+
+async fn compare_session_net_total_returns(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Screen,
+        analytics::compare_session_net_total_returns,
     )
     .await
 }

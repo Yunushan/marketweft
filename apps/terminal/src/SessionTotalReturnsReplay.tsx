@@ -32,6 +32,8 @@ const available = (value: bigint | null | undefined, suffix = '') =>
 const returnColumns = ['prior_close_at_utc', 'prior_close', 'current_close_at_utc', 'current_close',
   'split_numerator', 'split_denominator', 'split_count', 'split_report_at_utc',
   'dividend_count', 'dividend_report_at_utc', 'gross_cash_per_prior_share', 'total_return_percent', 'index_level', 'status']
+const netReturnColumns = returnColumns.map(column => column === 'gross_cash_per_prior_share'
+  ? 'net_cash_per_prior_share' : column)
 
 function returnEvidence(row: NetSessionTotalReturn) {
   return [time(row.prior?.at), numeric(row.prior?.ticks), time(row.current?.at), numeric(row.current?.ticks),
@@ -134,8 +136,7 @@ export function SessionTotalReturnsReplay({
         <button type="button" className="outline" disabled={Boolean(exportRestriction)} onClick={() => {
           if (!sourcePermissionRestriction(sourceRights, 'automatedUse') &&
             !sourcePermissionRestriction(sourceRights, 'redistribution')) {
-            const columns = net ? returnColumns.map(column => column === 'gross_cash_per_prior_share'
-              ? 'net_cash_per_prior_share' : column) : returnColumns
+            const columns = net ? netReturnColumns : returnColumns
             downloadReport(net ? 'session-net-total-returns.csv' : 'session-total-returns.csv',
               ['series', 'currency', 'interval_seconds', 'known_through_utc', 'trading_date', 'session_closed_at_utc', ...columns],
               rows.map(row => [quoteText(series), currency, interval, utc(cutoff), tradingDate(row.tradingDate),
@@ -144,7 +145,7 @@ export function SessionTotalReturnsReplay({
         }}>{net ? 'Download net session total returns CSV' : 'Download session total returns CSV'}</button>
         {exportRestriction && <p role="status">CSV export requires a current redistribution grant.</p>}
       </>}
-      {!net && !restriction && currency && <SessionTotalReturnBenchmarkReplay
+      {!restriction && currency && <SessionTotalReturnBenchmarkReplay net={net}
         core={core} calendar={calendar} interval={interval} cutoff={cutoff} currency={currency}
         primary={{ instrument: series, bars, splitsCsv, dividendsCsv }} primaryRights={sourceRights}
         histories={histories} demoBenchmark={demoBenchmark} />}
@@ -347,7 +348,7 @@ async function benchmarkReport(input: FormDataEntryValue | null) {
 }
 
 function SessionTotalReturnBenchmarkReplay({
-  core, calendar, interval, cutoff, currency, primary, primaryRights, histories, demoBenchmark,
+  core, calendar, interval, cutoff, currency, primary, primaryRights, histories, demoBenchmark, net,
 }: {
   core: MarketCore
   calendar: string
@@ -358,6 +359,7 @@ function SessionTotalReturnBenchmarkReplay({
   primaryRights?: SourceRights
   histories: readonly History[]
   demoBenchmark?: SessionTotalReturnLeg
+  net: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [selection, setSelection] = useState<{ leg: SessionTotalReturnLeg; currency: string; historyCsv?: string }>()
@@ -376,16 +378,17 @@ function SessionTotalReturnBenchmarkReplay({
   const result = useMemo(() => {
     if (!open || !selection || restriction || cutoff === undefined) return null
     try {
-      return { rows: core.compareSessionTotalReturns(calendar, interval, cutoff, currency, primary, selection.leg) }
+      const compare = net ? core.compareSessionNetTotalReturns : core.compareSessionTotalReturns
+      return { rows: compare(calendar, interval, cutoff, currency, primary, selection.leg) }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not compare session total returns.' }
     }
-  }, [open, selection, restriction, cutoff, core, calendar, interval, currency, primary])
+  }, [open, selection, restriction, cutoff, core, calendar, interval, currency, primary, net])
 
   return <details className="replay-panel" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Compare with a benchmark</summary>
     {open && <>
-      <p>Compare gross returns on the same session calendar and in {currency}. Active return is the difference in percentage points.</p>
+      <p>Compare {net ? 'net' : 'gross'} returns on the same session calendar and in {currency}. Active return is the difference in percentage points.</p>
       {demoBenchmark && currency === 'USD' && <button type="button" className="outline" disabled={busy} onClick={() => {
         setFormError('')
         setSelection({ leg: demoBenchmark, currency })
@@ -428,7 +431,8 @@ function SessionTotalReturnBenchmarkReplay({
         <p role="status">{primary.instrument} and {selection.leg.instrument} through {utc(cutoff)}.</p>
         {result.rows.length > 25 && <p>Showing the latest 25 completed sessions.</p>}
         {result.rows.length > 0 && <div className="replay-table-scroll">
-          <table className="universe-table" aria-label="Session total returns against benchmark">
+          <table className="universe-table" aria-label={net
+            ? 'Net session total returns against benchmark' : 'Session total returns against benchmark'}>
             <thead><tr>
               <th scope="col">Trading date</th><th scope="col">Series return</th><th scope="col">Benchmark return</th>
               <th scope="col">Active return</th><th scope="col">Series index</th><th scope="col">Benchmark index</th>
@@ -446,16 +450,17 @@ function SessionTotalReturnBenchmarkReplay({
         <button type="button" className="outline" disabled={exportRestricted} onClick={() => {
           if ([primaryRights, benchmarkRights].some(rights => sourcePermissionRestriction(rights, 'automatedUse') ||
             sourcePermissionRestriction(rights, 'redistribution'))) return
-          downloadReport('session-total-return-comparison.csv',
+          const columns = net ? netReturnColumns : returnColumns
+          downloadReport(net ? 'session-net-total-return-comparison.csv' : 'session-total-return-comparison.csv',
             ['series', 'benchmark', 'currency', 'interval_seconds', 'known_through_utc', 'trading_date', 'session_closed_at_utc',
-              'active_return_percentage_points', ...returnColumns.map(column => 'series_' + column),
-              ...returnColumns.map(column => 'benchmark_' + column)],
+              'active_return_percentage_points', ...columns.map(column => 'series_' + column),
+              ...columns.map(column => 'benchmark_' + column)],
             result.rows.map(({ series, benchmark, activePercent }) => [
               quoteText(primary.instrument), quoteText(selection.leg.instrument), currency, interval, utc(cutoff),
               tradingDate(series.tradingDate), utc(series.closedAt), numeric(activePercent),
               ...returnEvidence(series), ...returnEvidence(benchmark),
             ]))
-        }}>Download benchmark comparison CSV</button>
+        }}>{net ? 'Download net benchmark comparison CSV' : 'Download benchmark comparison CSV'}</button>
         {exportRestricted && <p role="status">CSV export requires a current redistribution grant for each source.</p>}
       </>}
     </>}

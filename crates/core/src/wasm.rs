@@ -6094,17 +6094,46 @@ pub extern "C" fn mw_compare_session_total_returns(
     interval: u32,
     series_bytes: usize,
 ) -> u32 {
+    compare_session_returns(
+        calendar_bytes,
+        interval,
+        series_bytes,
+        ReturnCashBasis::Gross,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_compare_session_net_total_returns(
+    calendar_bytes: usize,
+    interval: u32,
+    series_bytes: usize,
+) -> u32 {
+    compare_session_returns(
+        calendar_bytes,
+        interval,
+        series_bytes,
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn compare_session_returns(
+    calendar_bytes: usize,
+    interval: u32,
+    series_bytes: usize,
+    basis: ReturnCashBasis,
+) -> u32 {
     process(|input| {
         let frame = decode_total_return_frame(input, calendar_bytes, series_bytes)?;
         let series = decode_total_return_series(frame.series, false)?;
         let benchmark = decode_total_return_series(frame.benchmark, false)?;
-        let rows = crate::compare_observed_session_total_returns(
+        let rows = crate::session_total_return::compare_observed_session_total_returns_at_basis(
             &frame.sessions,
             interval,
             frame.known,
             frame.currency,
             series.as_series(),
             benchmark.as_series(),
+            basis,
         )?;
         let mut bytes = Vec::with_capacity(rows.len() * 314);
         for row in rows {

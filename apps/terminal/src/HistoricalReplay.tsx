@@ -40,6 +40,7 @@ import totalReturnDividends from '../../../crates/core/tests/fixtures/synthetic-
 import netReturnDividends from '../../../crates/core/tests/fixtures/synthetic-session-net-total-return-dividends.csv?raw'
 import totalReturnBenchmarkBars from '../../../crates/core/tests/fixtures/synthetic-total-return-benchmark-bars.csv?raw'
 import totalReturnBenchmarkDividends from '../../../crates/core/tests/fixtures/synthetic-total-return-benchmark-dividends.csv?raw'
+import netReturnBenchmarkDividends from '../../../crates/core/tests/fixtures/synthetic-session-net-total-return-benchmark-dividends.csv?raw'
 import demoDividendPositions from '../../../crates/core/tests/fixtures/synthetic-dividend-positions.csv?raw'
 
 const eventNames = {
@@ -243,7 +244,7 @@ export function HistoricalReplay({
         splits: totalReturnSplits, dividends: { csv: net ? netReturnDividends : totalReturnDividends, shares: 100 },
         quoteCurrency: 'USD', netReturn: net,
         demoBenchmark: { instrument: 'DEMO:BENCHMARK', bars: core.parseCsv(totalReturnBenchmarkBars),
-          dividendsCsv: totalReturnBenchmarkDividends },
+          dividendsCsv: net ? netReturnBenchmarkDividends : totalReturnBenchmarkDividends },
       })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not start the total-return demo.')

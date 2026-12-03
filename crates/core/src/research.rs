@@ -427,7 +427,27 @@ fn write_session_total_return_row(result: &mut String, row: crate::SessionTotalR
 
 /// Compare two bounded raw histories under the same calendar and observation cutoff.
 pub fn session_total_return_comparison_request(bytes: &[u8]) -> Result<String, String> {
-    const TAG: &str = "marketweft-session-total-return-comparison";
+    compare_session_return_request(
+        bytes,
+        "marketweft-session-total-return-comparison",
+        ReturnCashBasis::Gross,
+    )
+}
+
+/// Compare net returns from two bounded raw histories and independent action reports.
+pub fn session_net_total_return_comparison_request(bytes: &[u8]) -> Result<String, String> {
+    compare_session_return_request(
+        bytes,
+        "marketweft-session-net-total-return-comparison",
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn compare_session_return_request(
+    bytes: &[u8],
+    protocol: &str,
+    basis: ReturnCashBasis,
+) -> Result<String, String> {
     if bytes.len() > MAX_SESSION_TOTAL_RETURN_COMPARISON_BYTES {
         return Err("Total-return comparison exceeds its byte limit.".into());
     }
@@ -437,11 +457,14 @@ pub fn session_total_return_comparison_request(bytes: &[u8]) -> Result<String, S
         .split_once('\n')
         .ok_or("Missing total-return comparison request header.")?;
     let fields: Vec<_> = header.splitn(15, '\t').collect();
-    let [TAG, "1", calendar_bytes, interval, known, currency, series, series_splits, series_dividends, series_bars, benchmark, benchmark_splits, benchmark_dividends, benchmark_bars] =
+    let [tag, "1", calendar_bytes, interval, known, currency, series, series_splits, series_dividends, series_bars, benchmark, benchmark_splits, benchmark_dividends, benchmark_bars] =
         fields.as_slice()
     else {
         return Err("Invalid total-return comparison protocol or version.".into());
     };
+    if *tag != protocol {
+        return Err("Invalid total-return comparison protocol or version.".into());
+    }
     let interval = interval
         .parse::<u32>()
         .map_err(|_| "Use a positive whole-second bar interval.")?;
@@ -473,7 +496,7 @@ pub fn session_total_return_comparison_request(bytes: &[u8]) -> Result<String, S
     if !payload.is_empty() {
         return Err("The comparison request has trailing data.".into());
     }
-    let rows = crate::compare_session_total_returns(
+    let rows = crate::session_total_return::compare_session_total_returns_at_basis(
         &crate::parse_sessions(calendar)?,
         interval,
         known,
@@ -490,9 +513,10 @@ pub fn session_total_return_comparison_request(bytes: &[u8]) -> Result<String, S
             splits_csv: (!benchmark_splits.is_empty()).then_some(benchmark_splits),
             dividends_csv: (!benchmark_dividends.is_empty()).then_some(benchmark_dividends),
         },
+        basis,
     )?;
     let mut result = format!(
-        "{TAG}\t{PROTOCOL_VERSION}\t{}\nS\t{series_id}\t{benchmark_id}\t{currency}\t{interval}\t{known}\n",
+        "{protocol}\t{PROTOCOL_VERSION}\t{}\nS\t{series_id}\t{benchmark_id}\t{currency}\t{interval}\t{known}\n",
         rows.len()
     );
     for row in rows {

@@ -17,7 +17,8 @@ export type {
   NetHeatmapListing, NetSectorHeatmap, NetSectorHeatmapComparison, SectorReturnComparisonQuery,
   GrossSectorComparisonQuery, GrossSectorHeatmapComparison, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
-  SessionTotalReturn, NetSessionTotalReturn, SessionTotalReturnComparison, SessionTotalReturnLeg, SessionTotalReturnSources,
+  SessionTotalReturn, NetSessionTotalReturn, SessionTotalReturnComparison, NetSessionTotalReturnComparison,
+  SessionTotalReturnLeg, SessionTotalReturnSources,
   ObservedSessionTotalReturn, ObservedSessionTotalReturnComparison, ObservedSessionTotalReturnLeg,
   SessionCloseObservation, SessionTotalReturnPriceSource,
   RegressionPredictionErrorBand,
@@ -139,6 +140,7 @@ export interface MarketResearch {
   sessionTotalReturns: MarketCore['sessionTotalReturns']
   sessionNetTotalReturns: MarketCore['sessionNetTotalReturns']
   compareSessionTotalReturns: MarketCore['compareSessionTotalReturns']
+  compareSessionNetTotalReturns: MarketCore['compareSessionNetTotalReturns']
   observedSessionTotalReturns: MarketCore['observedSessionTotalReturns']
   compareObservedSessionTotalReturns: MarketCore['compareObservedSessionTotalReturns']
   sessionWeekdayReturns: MarketCore['sessionWeekdayReturns']
@@ -258,6 +260,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     sessionTotalReturns: core.sessionTotalReturns,
     sessionNetTotalReturns: core.sessionNetTotalReturns,
     compareSessionTotalReturns: core.compareSessionTotalReturns,
+    compareSessionNetTotalReturns: core.compareSessionNetTotalReturns,
     observedSessionTotalReturns: core.observedSessionTotalReturns,
     compareObservedSessionTotalReturns: core.compareObservedSessionTotalReturns,
     sessionWeekdayReturns: core.sessionWeekdayReturns,

@@ -151,9 +151,9 @@ test('total-return evidence requires redistribution permission to export', async
   await expect(panel.getByRole('button', { name: 'Download session total returns CSV', exact: true })).toBeDisabled()
 })
 
-async function openBenchmarkDemo(page) {
+async function openBenchmarkDemo(page, net = false) {
   await page.getByRole('button', { name: 'Historical replay', exact: true }).click()
-  await page.getByRole('button', { name: 'Start total-return demo', exact: true }).click()
+  await page.getByRole('button', { name: net ? 'Start net total-return demo' : 'Start total-return demo', exact: true }).click()
   await openTotalReturns(page)
   const summary = page.locator('summary').filter({ hasText: /^Compare with a benchmark$/ })
   await summary.click()
@@ -205,6 +205,51 @@ test('benchmark comparison uses both known vintages and preserves missing eviden
   expect(field(1, 'benchmark_dividend_report_at_utc')).toBe('2025-06-04T14:01:00Z')
   expect(field(5, 'active_return_percentage_points')).toBe('')
   await through('2025-06-03T14:01:30Z', 'Bar observed', 'Previous')
+  expect(await download()).toBe(original)
+})
+
+test('net benchmark comparison rewinds independently reported withholding and preserves exact zero', async ({ page, context }) => {
+  await startOffline(page, context)
+  const panel = await openBenchmarkDemo(page, true)
+  await panel.getByRole('button', { name: 'Load benchmark demo', exact: true }).click()
+  const table = panel.getByRole('table', { name: 'Net session total returns against benchmark', exact: true })
+  const row = table.getByRole('row', { name: /^2025-06-03/ }).getByRole('cell')
+  const stepTo = async (timestamp, label = 'Bar observed', direction = 'Next') => {
+    const clock = page.locator('.replay-state time').last()
+    const kind = page.locator('.replay-state strong')
+    const step = page.getByRole('button', { name: direction + ' event', exact: true })
+    for (let count = 0; count < 48; count++) {
+      if (await clock.count() && await clock.getAttribute('datetime') === timestamp &&
+          await kind.textContent() === label) return
+      if (!(await step.isEnabled())) break
+      await step.click()
+    }
+    throw new Error('Could not reach ' + timestamp)
+  }
+  const download = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      panel.getByRole('button', { name: 'Download net benchmark comparison CSV', exact: true }).click(),
+    ])
+    expect(file.suggestedFilename()).toBe('session-net-total-return-comparison.csv')
+    return readFile(await file.path(), 'utf8')
+  }
+  const first = '2025-06-03T14:01:30Z'
+  await stepTo(first)
+  await expect(row).toHaveText(['Unavailable', '0.6%', 'Unavailable', 'Unavailable', '100.6',
+    'Missing reported withholding', 'Observed'])
+  const original = await download()
+  await stepTo('2025-06-04T14:00:15Z', 'Dividend report observed')
+  await expect(row.nth(2)).toHaveText('0.4 pp')
+  await stepTo('2025-06-04T14:01:00Z')
+  await expect(row).toHaveText(['1.5%', 'Unavailable', 'Unavailable', '101.5', 'Unavailable',
+    'Observed', 'Missing reported withholding'])
+  await stepTo('2025-06-04T14:02:00Z')
+  await expect(row.nth(2)).toHaveText('0 pp')
+  const [header, , evidence] = (await download()).trimEnd().split('\r\n').map(line => line.split(','))
+  expect(evidence[header.indexOf('active_return_percentage_points')]).toBe('0')
+  expect(evidence[header.indexOf('benchmark_net_cash_per_prior_share')]).toBe('2')
+  await stepTo(first, 'Bar observed', 'Previous')
   expect(await download()).toBe(original)
 })
 

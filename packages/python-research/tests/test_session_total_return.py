@@ -24,6 +24,7 @@ BENCHMARK_BARS, BENCHMARK_DIVIDENDS = (
     for kind in ("bars", "dividends")
 )
 NET_DIVIDENDS = (FIXTURES / "synthetic-session-net-total-return-dividends.csv").read_text(encoding="utf-8")
+NET_BENCHMARK = (FIXTURES / "synthetic-session-net-total-return-benchmark-dividends.csv").read_text(encoding="utf-8")
 PRICE_SERIES, PRICE_BENCHMARK = (
     (FIXTURES / f"synthetic-total-return-provider-{kind}.csv").read_text(encoding="utf-8")
     for kind in ("series", "benchmark")
@@ -110,6 +111,53 @@ class SessionTotalReturnTests(unittest.TestCase):
         self.assertEqual((rows[-1].series.percent, rows[-1].benchmark.status, rows[-1].active_percent),
                          (5_000_000, "missing-prior", None))
         self.assertEqual(self.comparison(cutoff), original)
+
+    def test_net_benchmark_sdk_and_mcp_keep_two_independent_withholding_histories(self):
+        inputs = dict(calendar_csv=CALENDAR, currency="USD", interval_seconds=60)
+        series = dict(instrument="DEMO:TOTAL", bars_csv=BARS, splits_csv=SPLITS, dividends_csv=NET_DIVIDENDS)
+        benchmark = dict(instrument="DEMO:BENCHMARK", bars_csv=BENCHMARK_BARS, dividends_csv=NET_BENCHMARK)
+        first = "2025-06-03T14:01:30Z"
+        gap = "2025-06-04T14:01:00Z"
+        recovered = "2025-06-04T14:02:00Z"
+        latest = "2025-06-09T14:02:00Z"
+
+        def compare(cutoff):
+            return self.engine.compare_session_net_total_returns(
+                **inputs, known_at=cutoff, series=SessionTotalReturnLeg(**series),
+                benchmark=SessionTotalReturnLeg(**benchmark),
+            )
+
+        original = compare(first)
+        row = original.sessions[1]
+        self.assertEqual((row.series.status, row.benchmark.percent, row.active_percent),
+                         ("missing-withholding", 600_000, None))
+        self.assertEqual(compare(gap).sessions[1].benchmark.status, "missing-withholding")
+        self.assertEqual(compare(recovered).sessions[1].active_percent, 0)
+        self.assertEqual(compare(latest).sessions[1].active_percent, -1_000_000)
+        self.assertEqual(compare(first), original)
+
+        def call(request_id, cutoff, offset=0):
+            return rpc("tools/call", request_id, {"name": "compare_session_net_total_returns", "arguments":
+                       dict(inputs, series=series, benchmark=benchmark, known_at=cutoff, offset=offset, limit=2)})
+
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", 0, INITIALIZE), rpc("notifications/initialized"), rpc("tools/list", 1),
+                       call(2, first), call(3, gap), call(4, recovered), call(5, latest), call(6, latest, 2), call(7, first)),
+            timeout=15, capture_output=True, check=True,
+        )
+        self.assertEqual(process.stderr, b"")
+        replies = [json.loads(line)["result"] for line in process.stdout.splitlines()]
+        tool = next(tool for tool in replies[1]["tools"] if tool["name"] == "compare_session_net_total_returns")
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        pages = [reply["structuredContent"] for reply in replies[2:]]
+        self.assertEqual(pages[0]["rows"][1]["series"]["status"], "missing-withholding")
+        self.assertEqual(pages[1]["rows"][1]["benchmark"]["status"], "missing-withholding")
+        self.assertEqual(pages[2]["rows"][1]["active_percent"], "0")
+        self.assertEqual(pages[3]["next_offset"], 2)
+        self.assertEqual(pages[4]["rows"][1]["series"]["status"], "missing-close")
+        self.assertIsNone(pages[4]["rows"][1]["active_percent"])
+        self.assertEqual(pages[5], pages[0])
 
     def test_benchmark_sdk_rejects_inconsistent_native_active_return_and_invalid_sources(self):
         cutoff = "2025-06-03T14:01:30Z"
