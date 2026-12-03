@@ -1691,4 +1691,26 @@ test('valuation paper replay reconciles later fills without revising historical 
   const corporate = run(utc(5), utc(5), { accountCurrency: 'USD', dividends, delistings: '' })
   assert.deepEqual(corporate.decisions.slice(0, 4), late.decisions)
   assert.equal(corporate.dividendPostings.length, 0)
+  const walk = (known, marketCaps = caps) => engine.crossSectionValuationWalk(
+    membership, prices, liquidity, utc(1), utc(4), known, {
+      paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+      decisionSeconds: '60', targetShares: '4', limitBuffer: '1000', participation: '10000',
+    }, { issuerLinks, filings, caps: marketCaps }, {
+      trainingDecisions: '2', testDecisions: '2',
+      candidates: 'price-sales:annual:1,price-earnings:trailing:1,price-earnings:annual:1',
+    },
+  )
+  assert.deepEqual(walk(utc(3, '59')), [])
+  const [fold] = walk(utc(4))
+  assert.equal(fold.trainingScores[0].metric, 'price-earnings')
+  assert.equal(fold.trainingScores[0].equity, 999_100_000n)
+  assert.equal(fold.trainingScores.at(-1).ranked, 0)
+  assert.equal(fold.testScore.metric, 'price-earnings')
+  assert.equal(fold.testScore.equity, 995_100_000n)
+  assert.deepEqual(walk(utc(7)), [fold])
+  const [changed] = walk(utc(7), caps.split('\n').filter(row => !row.includes('B-CAP3')).join('\n'))
+  assert.deepEqual(changed.trainingScores, fold.trainingScores)
+  assert.equal(changed.testScore.metric, fold.testScore.metric)
+  assert.notEqual(changed.testScore.equity, fold.testScore.equity)
+
 })

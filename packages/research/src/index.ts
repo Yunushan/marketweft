@@ -5,7 +5,7 @@ export type {
   AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, BacktestConfig, Bar, CandlePatternHit, CandlePatternSet, CandleRange, CloseForecastErrors, CloseOrderStatistics, CloseRegressionDiagnostics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
   DigitalCloseFilters, DividendEvent, DividendMovement, GapAndBody,
   CrossSectionActions, CrossSectionConfig, CrossSectionDividendPosting, CrossSectionReport,
-  CrossSectionValuationReport, CrossSectionValuationSelection, CrossSectionValuationSources,
+  CrossSectionValuationReport, CrossSectionValuationSelection, CrossSectionValuationSources, CrossSectionValuationScore, CrossSectionWalkConfig, CrossSectionFold, CrossSectionScore,
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,
   SectorValuationGroup, SectorValuationListing, SectorValuationReport,
   UniverseValuationBasis, UniverseValuationMetric, UniverseValuationQuery, UniverseValuationReport, UniverseValuationRow,
@@ -99,6 +99,7 @@ export interface MarketResearch {
   portfolioFxAsOf: MarketCore['portfolioFxAsOf']
   portfolioAsOf: MarketCore['portfolioAsOf']
   crossSectionReplay: MarketCore['crossSectionReplay']
+  crossSectionValuationWalk: MarketCore['crossSectionValuationWalk']
   crossSectionValuationReplay: MarketCore['crossSectionValuationReplay']
   equityConcentrationAsOf(membership: string, holdings: string, closes: string,
     effectiveAt: string, knownAt: string): EquityConcentrationSnapshot
@@ -222,6 +223,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     portfolioAsOf: core.portfolioAsOf,
     crossSectionReplay: core.crossSectionReplay,
     crossSectionValuationReplay: core.crossSectionValuationReplay,
+    crossSectionValuationWalk: core.crossSectionValuationWalk,
     equityConcentrationAsOf(membership, holdings, closes, effectiveAt, knownAt) {
       const report = core.portfolioAsOf(membership, holdings, closes, '', effectiveAt, knownAt)
       return { effectiveAt: report.effectiveAt, knownAt: report.knownAt, groups: report.equityConcentration }

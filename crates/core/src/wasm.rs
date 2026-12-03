@@ -1954,13 +1954,41 @@ pub extern "C" fn mw_cross_section_valuation_replay(
                 Some(delisting_bytes),
                 Some(successor_bytes),
             )),
-            CrossSectionOutput::Valuation([links_bytes, filings_bytes, caps_bytes]),
+            CrossSectionOutput::Valuation([links_bytes, filings_bytes, caps_bytes], false),
+        )
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_cross_section_valuation_walk(
+    membership_bytes: usize,
+    price_bytes: usize,
+    liquidity_bytes: usize,
+    dividend_bytes: usize,
+    delisting_bytes: usize,
+    successor_bytes: usize,
+    links_bytes: usize,
+    filings_bytes: usize,
+    caps_bytes: usize,
+) -> u32 {
+    process(|input| {
+        cross_section_input(
+            input,
+            membership_bytes,
+            price_bytes,
+            Some((
+                liquidity_bytes,
+                dividend_bytes,
+                Some(delisting_bytes),
+                Some(successor_bytes),
+            )),
+            CrossSectionOutput::Valuation([links_bytes, filings_bytes, caps_bytes], true),
         )
     })
 }
 
 enum CrossSectionOutput {
-    Valuation([usize; 3]),
+    Valuation([usize; 3], bool),
     Replay,
     Walk,
     SuccessorJournal,
@@ -1994,7 +2022,7 @@ fn cross_section_input(
     } else {
         (None, csvs)
     };
-    let (valuation_settings, csvs) = if matches!(mode, CrossSectionOutput::Valuation(_)) {
+    let (valuation_settings, csvs) = if matches!(mode, CrossSectionOutput::Valuation(..)) {
         let (settings, csvs) = csvs
             .split_once('\n')
             .ok_or("Supply valuation ranking settings.")?;
@@ -2029,10 +2057,8 @@ fn cross_section_input(
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
     let (valuation, rest) =
-        if let CrossSectionOutput::Valuation([links_bytes, filings_bytes, caps_bytes]) = mode {
-            let (metric, basis) = valuation_settings
-                .split_once(',')
-                .ok_or("Supply valuation metric and basis.")?;
+        if let CrossSectionOutput::Valuation([links_bytes, filings_bytes, caps_bytes], walk) = mode
+        {
             let (links, rest) = rest
                 .split_at_checked(links_bytes)
                 .ok_or("Invalid issuer link data.")?;
@@ -2042,12 +2068,7 @@ fn cross_section_input(
             let (caps, rest) = rest
                 .split_at_checked(caps_bytes)
                 .ok_or("Invalid market cap data.")?;
-            let sources = (
-                links,
-                FinancialBook::parse(filings, caps)?,
-                crate::ValuationScreenMetric::parse(metric)?,
-                crate::ValuationScreenBasis::parse(basis)?,
-            );
+            let sources = (links, FinancialBook::parse(filings, caps)?, walk);
             (Some(sources), rest)
         } else {
             (None, rest)
@@ -2073,7 +2094,7 @@ fn cross_section_input(
             delistings,
             account_currency: currency,
         };
-        if let Some((issuer_links, financials, metric, basis)) = &valuation {
+        if let Some((issuer_links, financials, walk)) = &valuation {
             if currency.is_empty()
                 && [dividends, delistings, successors, capital_returns]
                     .iter()
@@ -2081,20 +2102,67 @@ fn cross_section_input(
             {
                 return Err("Supply the paper account currency for corporate reports.".into());
             }
+            let distributions =
+                (!currency.is_empty()).then_some(crate::CrossSectionDistributionSources {
+                    actions: corporate,
+                    successor_shares: successors,
+                    capital_returns,
+                });
+            if *walk {
+                let [training, test, candidates] = valuation_settings
+                    .splitn(3, ',')
+                    .collect::<Vec<_>>()
+                    .try_into()
+                    .map_err(|_| "Supply valuation training and test sizes and candidates.")?;
+                let mut parsed = Vec::new();
+                for value in candidates.split(',') {
+                    if parsed.len() == 16 {
+                        return Err("Supply at most 16 ranking candidates.".into());
+                    }
+                    let [metric, basis, top] = value
+                        .split(':')
+                        .collect::<Vec<_>>()
+                        .try_into()
+                        .map_err(|_| "Use metric:basis:top-listings candidates.")?;
+                    parsed.push(crate::CrossSectionValuationCandidate {
+                        metric: crate::ValuationScreenMetric::parse(metric)?,
+                        basis: crate::ValuationScreenBasis::parse(basis)?,
+                        top_listings: top.parse().map_err(error)?,
+                    });
+                }
+                let folds = book.cross_section_valuation_walk_forward(
+                    &tape,
+                    crate::CrossSectionValuationWalkConfig {
+                        replay: query,
+                        financials,
+                        issuer_links,
+                        distributions,
+                        candidates: &parsed,
+                        training_decisions: training.parse().map_err(error)?,
+                        test_decisions: test.parse().map_err(error)?,
+                    },
+                )?;
+                return Ok(encode_cross_section_walk(&folds, |candidate| {
+                    (
+                        format!("{}:{}", candidate.metric.as_str(), candidate.basis.as_str()),
+                        candidate.top_listings,
+                    )
+                })
+                .into_bytes());
+            }
+            let (metric, basis) = valuation_settings
+                .split_once(',')
+                .ok_or("Supply valuation metric and basis.")?;
             let result = book.cross_section_valuation_replay(
                 &tape,
                 query,
                 crate::CrossSectionValuationSources {
                     issuer_links,
                     financials,
-                    metric: *metric,
-                    basis: *basis,
+                    metric: crate::ValuationScreenMetric::parse(metric)?,
+                    basis: crate::ValuationScreenBasis::parse(basis)?,
                 },
-                (!currency.is_empty()).then_some(crate::CrossSectionDistributionSources {
-                    actions: corporate,
-                    successor_shares: successors,
-                    capital_returns,
-                }),
+                distributions,
             )?;
             let mut text = encode_cross_section(result.replay);
             write_cross_section_valuation(&mut text, result.selections);
@@ -2139,7 +2207,10 @@ fn cross_section_input(
                 successors,
                 capital_returns,
             )?;
-            return Ok(encode_cross_section_walk(&folds).into_bytes());
+            return Ok(encode_cross_section_walk(&folds, |candidate| {
+                (candidate.lookback_seconds, candidate.top_listings)
+            })
+            .into_bytes());
         }
         if matches!(mode, CrossSectionOutput::SuccessorJournal) {
             use std::fmt::Write;
@@ -2200,7 +2271,10 @@ fn write_cross_section_valuation(
     }
 }
 
-fn encode_cross_section_walk(folds: &[crate::CrossSectionFold]) -> String {
+fn encode_cross_section_walk<C: Copy, D: std::fmt::Display>(
+    folds: &[crate::CrossSectionFold<C>],
+    candidate: impl Fn(C) -> (D, usize),
+) -> String {
     use std::fmt::Write;
     let mut text = String::new();
     for fold in folds {
@@ -2216,11 +2290,10 @@ fn encode_cross_section_walk(folds: &[crate::CrossSectionFold]) -> String {
             .map(|score| ("T", score))
             .chain(fold.test_score.iter().map(|score| ("O", score)))
         {
+            let (strategy, top) = candidate(score.candidate);
             writeln!(
                 &mut text,
-                "{tag}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                score.candidate.lookback_seconds,
-                score.candidate.top_listings,
+                "{tag}\t{strategy}\t{top}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 optional_number(score.equity),
                 score.cash,
                 score.turnover,

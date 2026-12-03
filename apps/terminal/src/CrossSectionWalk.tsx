@@ -1,28 +1,32 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { CrossSectionFold, CrossSectionScore, CrossSectionWalkConfig } from './market-core'
+import type { CrossSectionFold, CrossSectionScore, CrossSectionValuationScore, CrossSectionWalkConfig } from './market-core'
 import { quoteText } from './chart-export'
 import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 
+type Score = CrossSectionScore | CrossSectionValuationScore
+type Fold = CrossSectionFold<Score>
 type WalkProps = {
-  calculate: (settings: CrossSectionWalkConfig) => CrossSectionFold[]
+  valuation?: boolean
+  calculate: (settings: CrossSectionWalkConfig) => Fold[]
   metadata: readonly (readonly [string, string])[]
 }
 
 const initial = { trainingDecisions: '2', testDecisions: '2', candidates: '60:1,60:2' }
 const money = (value: bigint | null) => value === null ? '' : fixed(value, 6)
-const candidate = (score: CrossSectionScore) => `${score.lookbackSeconds}:${score.topListings}`
+const strategy = (score: Score) => 'metric' in score ? score.metric + ':' + score.basis : score.lookbackSeconds
+const candidate = (score: Score) => strategy(score) + ':' + score.topListings
 
-function exportFolds(folds: CrossSectionFold[], settings: CrossSectionWalkConfig, metadata: WalkProps['metadata']) {
+function exportFolds(folds: Fold[], settings: CrossSectionWalkConfig, metadata: WalkProps['metadata'], valuation: boolean) {
   const header = [...metadata.map(([name]) => name), 'training_decisions', 'test_decisions',
     'training_from_utc', 'training_through_utc', 'test_from_utc', 'test_through_utc', 'phase',
-    'rank', 'lookback_seconds', 'top_listings', 'equity', 'cash', 'turnover', 'fees',
+    'rank', ...(valuation ? ['metric', 'basis'] : ['lookback_seconds']), 'top_listings', 'equity', 'cash', 'turnover', 'fees',
     'accepted_fills', 'decisions', 'ranked_observations', 'missing_observations']
   const source = [...metadata.map(([, value]) => quoteText(value)), settings.trainingDecisions.trim(),
     settings.testDecisions.trim()]
-  const values = (score: CrossSectionScore) => [score.lookbackSeconds, score.topListings,
+  const values = (score: Score) => [...('metric' in score ? [score.metric, score.basis] : [score.lookbackSeconds]), score.topListings,
     money(score.equity), money(score.cash), money(score.turnover), money(score.fees),
     score.acceptedFills, score.decisions, score.ranked, score.missing]
   const rows = folds.flatMap(fold => {
@@ -30,17 +34,17 @@ function exportFolds(folds: CrossSectionFold[], settings: CrossSectionWalkConfig
     return [
       ...fold.trainingScores.map((score, i) => [...prefix, 'training', i + 1, ...values(score)]),
       fold.testScore ? [...prefix, 'test', '', ...values(fold.testScore)]
-        : [...prefix, 'no-test', ...Array<string>(11).fill('')],
+        : [...prefix, 'no-test', ...Array<string>(valuation ? 12 : 11).fill('')],
     ]
   })
-  downloadFile('cross-sectional-walk-forward.csv', new Blob([
+  downloadFile(valuation ? 'valuation-walk-forward.csv' : 'cross-sectional-walk-forward.csv', new Blob([
     [header, ...rows].map(row => row.join(',')).join('\r\n') + '\r\n',
   ], { type: 'text/csv;charset=utf-8' }))
 }
 
-function Scores({ fold }: { fold: CrossSectionFold }) {
+function Scores({ fold, valuation }: { fold: Fold; valuation: boolean }) {
   const test = fold.testScore
-  const equity = (score: CrossSectionScore) => money(score.equity) || 'Incomplete marks'
+  const equity = (score: Score) => money(score.equity) || 'Incomplete marks'
   return <>
     <dl className="replay-times">
       <div><dt>Training window</dt><dd>{utc(fold.trainingFrom)} to {utc(fold.trainingThrough)}</dd></div>
@@ -51,13 +55,13 @@ function Scores({ fold }: { fold: CrossSectionFold }) {
     </dl>
     <div className="replay-table-scroll" tabIndex={0} role="region" aria-label="Scrollable walk-forward scores">
       <table className="universe-table" aria-label="Cross-sectional walk-forward scores">
-        <thead><tr><th scope="col">Phase</th><th scope="col">Lookback seconds</th>
+        <thead><tr><th scope="col">Phase</th><th scope="col">{valuation ? 'Metric and basis' : 'Lookback seconds'}</th>
           <th scope="col">Top listings</th><th scope="col">Equity</th><th scope="col">Cash</th>
           <th scope="col">Turnover</th><th scope="col">Fees</th><th scope="col">Fills</th>
           <th scope="col">Ranked</th><th scope="col">Missing</th></tr></thead>
         <tbody>{[...fold.trainingScores, ...(test ? [test] : [])].map((score, i) => (
           <tr key={i}><th scope="row">{i < fold.trainingScores.length ? 'Training ' + (i + 1) : 'Test'}</th>
-            <td>{score.lookbackSeconds}</td><td>{score.topListings}</td><td>{equity(score)}</td>
+            <td>{strategy(score)}</td><td>{score.topListings}</td><td>{equity(score)}</td>
             <td>{money(score.cash)}</td><td>{money(score.turnover)}</td><td>{money(score.fees)}</td>
             <td>{score.acceptedFills}</td><td>{score.ranked}</td><td>{score.missing}</td></tr>
         ))}</tbody>
@@ -66,10 +70,10 @@ function Scores({ fold }: { fold: CrossSectionFold }) {
   </>
 }
 
-export function CrossSectionWalk({ calculate, metadata }: WalkProps) {
-  const [draft, setDraft] = useState(initial)
+export function CrossSectionWalk({ calculate, metadata, valuation = false }: WalkProps) {
+  const [draft, setDraft] = useState(() => valuation ? { ...initial, candidates: 'price-earnings:annual:1,price-sales:annual:1,price-earnings:trailing:1' } : initial)
   const [accepted, setAccepted] = useState<{ calculate: WalkProps['calculate'];
-    settings: CrossSectionWalkConfig; folds: CrossSectionFold[] } | null>(null)
+    settings: CrossSectionWalkConfig; folds: Fold[] } | null>(null)
   const [selected, setSelected] = useState(0)
   const [error, setError] = useState('')
   const result = useMemo(() => {
@@ -107,7 +111,7 @@ export function CrossSectionWalk({ calculate, metadata }: WalkProps) {
           <input type="number" min="2" max="512" required value={draft.testDecisions}
             onChange={event => setDraft({ ...draft, testDecisions: event.target.value })} />
         </label>
-        <label>Candidates (lookback seconds:top listings)
+        <label>{valuation ? 'Candidates (metric:basis:top listings)' : 'Candidates (lookback seconds:top listings)'}
           <input required value={draft.candidates}
             onChange={event => setDraft({ ...draft, candidates: event.target.value })} />
         </label>
@@ -121,8 +125,8 @@ export function CrossSectionWalk({ calculate, metadata }: WalkProps) {
             {folds.map((row, i) => <option key={row.testFrom} value={i}>{i + 1} · Test begins {utc(row.testFrom)}</option>)}
           </select>
         </label>
-        <Scores fold={fold} />
-        <button type="button" className="outline" onClick={() => exportFolds(folds, accepted.settings, metadata)}>
+        <Scores fold={fold} valuation={valuation} />
+        <button type="button" className="outline" onClick={() => exportFolds(folds, accepted.settings, metadata, valuation)}>
           Download cross-sectional walk-forward
         </button>
       </>}

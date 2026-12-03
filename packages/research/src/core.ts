@@ -1162,13 +1162,18 @@ export interface CrossSectionScore {
   missing: number;
 }
 
-export interface CrossSectionFold {
+export interface CrossSectionValuationScore extends Omit<CrossSectionScore, 'lookbackSeconds'> {
+  metric: UniverseValuationMetric;
+  basis: UniverseValuationBasis;
+}
+
+export interface CrossSectionFold<S = CrossSectionScore> {
   trainingFrom: number;
   trainingThrough: number;
   testFrom: number;
   testThrough: number;
-  trainingScores: CrossSectionScore[];
-  testScore: CrossSectionScore | null;
+  trainingScores: S[];
+  testScore: S | null;
 }
 
 export interface CrossSectionDividendPosting {
@@ -2118,6 +2123,10 @@ export interface MarketCore {
     valuation: CrossSectionValuationSources, actions?: CrossSectionActions): CrossSectionValuationReport;
   crossSectionSuccessorDeliveryJournal(membership: string, prices: string, liquidity: string, from: string,
     through: string, known: string, config: CrossSectionConfig, actions: CrossSectionActions): PaperSuccessorDeliveryPosting[];
+  crossSectionValuationWalk(membership: string, prices: string, liquidity: string, from: string,
+    through: string, known: string, config: Omit<CrossSectionConfig, 'lookbackSeconds' | 'topListings'>,
+    sources: Pick<CrossSectionValuationSources, 'issuerLinks' | 'filings' | 'caps'>, walk: CrossSectionWalkConfig,
+    actions?: CrossSectionActions): CrossSectionFold<CrossSectionValuationScore>[];
   crossSectionWalk(membership: string, prices: string, liquidity: string, from: string,
     through: string, known: string, config: CrossSectionConfig, walk: CrossSectionWalkConfig,
     actions?: CrossSectionActions): CrossSectionFold[];
@@ -2416,6 +2425,9 @@ interface MarketExports extends WebAssembly.Exports {
   mw_cross_section_valuation_replay(membershipBytes: number, priceBytes: number, liquidityBytes: number,
     dividendBytes: number, delistingBytes: number, successorBytes: number, linksBytes: number,
     filingsBytes: number, capsBytes: number): number;
+  mw_cross_section_valuation_walk(membershipBytes: number, priceBytes: number, liquidityBytes: number,
+    dividendBytes: number, delistingBytes: number, successorBytes: number, linksBytes: number,
+    filingsBytes: number, capsBytes: number): number;
   mw_cross_section_actions(membershipBytes: number, priceBytes: number, liquidityBytes: number, dividendBytes: number): number;
   mw_cross_section_walk(membershipBytes: number, priceBytes: number, liquidityBytes: number, dividendBytes: number): number;
   mw_cross_section_with_successors(membershipBytes: number, priceBytes: number, liquidityBytes: number,
@@ -2617,6 +2629,29 @@ function decodeSuccessorDelivery(fields: string[]): PortfolioSuccessorDeliveryPo
     delta: { numerator: BigInt(delta), denominator: Number(denom) },
     balance: { numerator: BigInt(balance), denominator: Number(balanceDenom) },
   };
+}
+
+function decodeCrossSectionWalk<S>(
+  result: string, parseStrategy: (strategy: string) => S,
+): CrossSectionFold<S & Omit<CrossSectionScore, 'lookbackSeconds'>>[] {
+  const folds: CrossSectionFold<S & Omit<CrossSectionScore, 'lookbackSeconds'>>[] = [];
+  for (const row of result.trimEnd().split('\n').filter(Boolean)) {
+    const [tag, ...fields] = row.split('\t');
+    if (tag === 'F') {
+      const [trainingFrom, trainingThrough, testFrom, testThrough] = fields.map(Number);
+      folds.push({ trainingFrom, trainingThrough, testFrom, testThrough, trainingScores: [], testScore: null });
+      continue;
+    }
+    const fold = folds.at(-1);
+    if (!fold || (tag !== 'T' && tag !== 'O')) throw new Error('Invalid cross-sectional walk-forward row.');
+    const [strategy, top, equity, cash, turnover, fees, fills, decisions, ranked, missing] = fields;
+    const score = { ...parseStrategy(strategy), topListings: Number(top), equity: equity ? BigInt(equity) : null,
+      cash: BigInt(cash), turnover: BigInt(turnover), fees: BigInt(fees), acceptedFills: Number(fills),
+      decisions: Number(decisions), ranked: Number(ranked), missing: Number(missing) };
+    if (tag === 'T') fold.trainingScores.push(score);
+    else fold.testScore = score;
+  }
+  return folds;
 }
 
 function decodeCrossSectionReplay(text: string, selections?: CrossSectionValuationSelection[]): CrossSectionReport {
@@ -5804,6 +5839,31 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         return { ...decodeSuccessorDelivery(fields), positionReceiptId: fields[15] };
       });
     },
+    crossSectionValuationWalk(membership, prices, liquidity, from, through, known, config, sources, walk, actions) {
+      const training = walk.trainingDecisions.trim();
+      const test = walk.testDecisions.trim();
+      const candidates = walk.candidates.split(',').map(value => value.trim());
+      const candidatePattern = /^price-(earnings|sales|book):(annual|trailing):\d+$/;
+      if (!/^\d+$/.test(training) || !/^\d+$/.test(test) ||
+          candidates.length < 2 || candidates.length > 16 || candidates.some(value => !candidatePattern.test(value))) {
+        throw new Error('Use whole decision counts and 2–16 metric:basis:top-listings candidates.');
+      }
+      const { issuerLinks, filings, caps } = sources;
+      const { accountCurrency = '', dividends = '', delistings = '', successorShares = '', capitalReturns = '' } = actions ?? {};
+      if (actions && !/^[A-Z]{3}$/.test(accountCurrency)) throw new Error('Use a three-letter uppercase paper account currency.');
+      screenInput([from, through, known], crossSectionSettings({ ...config, topListings: '1', lookbackSeconds: '0' }),
+        accountCurrency, '\n', [training, test, ...candidates].join(','), '\n', membership, prices, issuerLinks, filings, caps,
+        liquidity, dividends, delistings, successorShares, capitalReturns);
+      const result = decoder.decode(output(api.mw_cross_section_valuation_walk(
+        encoder.encode(membership).length, encoder.encode(prices).length, encoder.encode(liquidity).length,
+        encoder.encode(dividends).length, encoder.encode(delistings).length, encoder.encode(successorShares).length,
+        encoder.encode(issuerLinks).length, encoder.encode(filings).length, encoder.encode(caps).length,
+      )));
+      return decodeCrossSectionWalk(result, strategy => {
+        const [metric, basis] = strategy.split(':');
+        return { metric: metric as UniverseValuationMetric, basis: basis as UniverseValuationBasis };
+      });
+    },
     crossSectionWalk(membership, prices, liquidity, from, through, known, config, walk, actions) {
       const training = walk.trainingDecisions.trim();
       const test = walk.testDecisions.trim();
@@ -5832,24 +5892,7 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         ? api.mw_cross_section_with_successors(membershipBytes, priceBytes, liquidityBytes,
           dividendBytes, encoder.encode(delistings).length, 1)
         : api.mw_cross_section_walk(membershipBytes, priceBytes, liquidityBytes, dividendBytes)));
-      const folds: CrossSectionFold[] = [];
-      for (const row of result.trimEnd().split('\n').filter(Boolean)) {
-        const [tag, ...fields] = row.split('\t');
-        if (tag === 'F') {
-          const [trainingFrom, trainingThrough, testFrom, testThrough] = fields.map(Number);
-          folds.push({ trainingFrom, trainingThrough, testFrom, testThrough, trainingScores: [], testScore: null });
-          continue;
-        }
-        const fold = folds.at(-1);
-        if (!fold || (tag !== 'T' && tag !== 'O')) throw new Error('Invalid cross-sectional walk-forward row.');
-        const [lookback, top, equity, cash, turnover, fees, fills, decisions, ranked, missing] = fields;
-        const score = { lookbackSeconds: Number(lookback), topListings: Number(top), equity: equity ? BigInt(equity) : null,
-          cash: BigInt(cash), turnover: BigInt(turnover), fees: BigInt(fees), acceptedFills: Number(fills),
-          decisions: Number(decisions), ranked: Number(ranked), missing: Number(missing) };
-        if (tag === 'T') fold.trainingScores.push(score);
-        else fold.testScore = score;
-      }
-      return folds;
+      return decodeCrossSectionWalk(result, strategy => ({ lookbackSeconds: Number(strategy) }));
     },
     portfolioScenarios(membership, prices, allocations, query) {
       const { from, through, known, intervalSeconds, startingValue, feeBasisPoints, seed, paths, horizon, blockSize = 1 } = query;

@@ -802,3 +802,98 @@ fn valuation_replay_freezes_decision_evidence_and_gates_orders_on_visible_closes
     assert_eq!(filled.replay.equity, None);
     assert_eq!(late.replay.equity, Some(993_300_000));
 }
+
+#[test]
+fn valuation_walk_excludes_missing_signals_and_freezes_the_training_winner() {
+    use marketweft_core::{
+        CrossSectionValuationCandidate, CrossSectionValuationWalkConfig, FinancialBook,
+        ValuationScreenBasis::{Annual, Trailing},
+        ValuationScreenMetric::{PriceEarnings, PriceSales},
+    };
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let book = PriceBook::parse(&universe, PRICES).unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-valuation-liquidity.csv"),
+    )
+    .unwrap();
+    let filings = include_str!("fixtures/synthetic-cross-section-valuation-filings.csv");
+    let caps = include_str!("fixtures/synthetic-cross-section-valuation-market-caps.csv");
+    let links = include_str!("fixtures/synthetic-cross-section-valuation-links.csv");
+    let start = universe.checkpoints()[0];
+    let candidates = [
+        CrossSectionValuationCandidate {
+            metric: PriceSales,
+            basis: Annual,
+            top_listings: 1,
+        },
+        CrossSectionValuationCandidate {
+            metric: PriceEarnings,
+            basis: Trailing,
+            top_listings: 1,
+        },
+        CrossSectionValuationCandidate {
+            metric: PriceEarnings,
+            basis: Annual,
+            top_listings: 1,
+        },
+    ];
+    let run = |known, caps| {
+        let financials = FinancialBook::parse(filings, caps).unwrap();
+        book.cross_section_valuation_walk_forward(
+            &liquidity,
+            CrossSectionValuationWalkConfig {
+                replay: CrossSectionConfig {
+                    through_at: start + 240,
+                    known_at: start + known,
+                    lookback_seconds: 0,
+                    ..settings(start, 4)
+                },
+                training_decisions: 2,
+                test_decisions: 2,
+                candidates: &candidates,
+                financials: &financials,
+                issuer_links: links,
+                distributions: None,
+            },
+        )
+        .unwrap()
+    };
+    assert!(run(239, caps).is_empty());
+    let folds = run(240, caps);
+    let fold = &folds[0];
+    assert_eq!(fold.training_through, start + 120);
+    assert_eq!(fold.test_from, start + 180);
+    assert_eq!(fold.training_scores[0].candidate, candidates[2]);
+    assert_eq!(fold.training_scores[0].accepted_fills, 1);
+    assert_eq!(fold.training_scores[0].equity, Some(999_100_000));
+    assert_eq!(fold.training_scores[2].candidate, candidates[1]);
+    assert_eq!(fold.training_scores[2].ranked_observations, 0);
+    let test = fold.test_score.as_ref().unwrap();
+    assert_eq!(test.candidate, candidates[2]);
+    assert_eq!(test.accepted_fills, 1);
+    assert_eq!(test.equity, Some(995_100_000));
+    let late = run(420, caps);
+    assert_eq!(folds, late);
+    let without_test_cap = caps
+        .lines()
+        .filter(|line| !line.contains("B-CAP3"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let changed = run(420, &without_test_cap);
+    assert_eq!(changed[0].training_scores, fold.training_scores);
+    let changed_test = changed[0].test_score.as_ref().unwrap();
+    assert_eq!(changed_test.candidate, test.candidate);
+    assert_ne!(changed_test.equity, test.equity);
+    let late_only = caps
+        .lines()
+        .filter(|line| !line.contains("14:01") && !line.contains("14:02"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let no_winner = run(420, &late_only);
+    assert!(no_winner[0]
+        .training_scores
+        .iter()
+        .all(|score| score.ranked_observations == 0));
+    assert!(no_winner[0].test_score.is_none());
+}

@@ -323,6 +323,11 @@ export function CrossSectionReplay(props: ReplayProps) {
   const [error, setError] = useState('')
   const calculateWalk = useCallback((settings: CrossSectionWalkConfig) => {
     if (!run) return []
+    if (run.valuation) {
+      const { links, filings, caps } = run.valuation
+      return core.crossSectionValuationWalk(membership, prices, run.liquidity.csv, run.from, effective, known,
+        run.config, { issuerLinks: links.csv, filings: filings.csv, caps: caps.csv }, settings, calculationInputs(run.corporate))
+    }
     return core.crossSectionWalk(membership, prices, run.liquidity.csv, run.from, effective, known,
       run.config, settings, calculationInputs(run.corporate))
   }, [core, membership, prices, run, effective, known])
@@ -569,12 +574,16 @@ export function CrossSectionReplay(props: ReplayProps) {
           ]} />}
         <button type="button" className="outline" onClick={() => downloadReplay(report, run, props)}>Download paper replay</button>
       </>}
-      {run && !run.valuation && <CrossSectionWalk calculate={calculateWalk} metadata={[
+      {run && <CrossSectionWalk key={run.valuation ? 'valuation' : 'return'} valuation={!!run.valuation} calculate={calculateWalk} metadata={[
         ['membership_source', props.membershipSource], ['price_source', props.priceSource],
         ['liquidity_source', run.liquidity.name], ['dividend_source', run.corporate?.dividends?.name ?? ''],
         ['delisting_source', run.corporate?.delistings?.name ?? ''], ['account_currency', run.corporate?.accountCurrency ?? ''],
         ...(run.corporate?.successorShares ? [['successor_share_source', run.corporate.successorShares.name] as [string, string]] : []),
         ...(run.corporate?.capitalReturns ? [['capital_return_source', run.corporate.capitalReturns.name] as [string, string]] : []),
+        ...(run.valuation ? [
+          ['issuer_link_source', run.valuation.links.name], ['filing_source', run.valuation.filings.name],
+          ['market_cap_source', run.valuation.caps.name],
+        ] as const : []),
         ['from_utc', run.from], ['effective_through_utc', effective], ['known_through_utc', known],
         ['decision_seconds', run.config.decisionSeconds], ['target_shares', run.config.targetShares],
         ['limit_buffer_bps', run.config.limitBuffer], ['participation_bps', run.config.participation],

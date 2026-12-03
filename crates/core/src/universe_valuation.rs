@@ -11,7 +11,7 @@ use std::{cmp::Ordering, collections::BTreeMap, fmt::Write};
 
 const LINKS_HEADER: &str = "listing_id,issuer_id,effective_at,observed_at";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ValuationScreenMetric {
     PriceEarnings,
     PriceSales,
@@ -45,7 +45,7 @@ impl ValuationScreenMetric {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ValuationScreenBasis {
     Annual,
     Trailing,

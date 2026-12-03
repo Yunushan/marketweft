@@ -1,7 +1,11 @@
-use super::{CorporateReports, CrossSectionActionSources};
+use super::{
+    CorporateReports, CrossSectionActionSources, CrossSectionDistributionSources,
+    ValuationIssuerLinks,
+};
 use crate::{
     CrossSectionConfig, CrossSectionReport, LiquidityTape, PaperAccount, PaperAction, PriceBook,
 };
+use crate::{FinancialBook, ValuationScreenBasis, ValuationScreenMetric};
 use std::collections::BTreeSet;
 
 const MAX_CANDIDATES: usize = 16;
@@ -34,8 +38,8 @@ pub struct CrossSectionWalkConfig<'a> {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CrossSectionScore {
-    pub candidate: CrossSectionCandidate,
+pub struct CrossSectionScore<C = CrossSectionCandidate> {
+    pub candidate: C,
     pub equity: Option<i128>,
     pub cash: i128,
     pub turnover: i128,
@@ -46,8 +50,8 @@ pub struct CrossSectionScore {
     pub missing_observations: usize,
 }
 
-impl CrossSectionScore {
-    fn from_report(candidate: CrossSectionCandidate, report: CrossSectionReport) -> Self {
+impl<C> CrossSectionScore<C> {
+    fn from_report(candidate: C, report: CrossSectionReport) -> Self {
         Self {
             candidate,
             equity: report.equity,
@@ -70,13 +74,47 @@ impl CrossSectionScore {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CrossSectionFold {
+pub struct CrossSectionFold<C = CrossSectionCandidate> {
     pub training_from: i64,
     pub training_through: i64,
     pub test_from: i64,
     pub test_through: i64,
-    pub training_scores: Vec<CrossSectionScore>,
-    pub test_score: Option<CrossSectionScore>,
+    pub training_scores: Vec<CrossSectionScore<C>>,
+    pub test_score: Option<CrossSectionScore<C>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct CrossSectionValuationCandidate {
+    pub metric: ValuationScreenMetric,
+    pub basis: ValuationScreenBasis,
+    pub top_listings: usize,
+}
+
+#[derive(Clone, Copy)]
+pub struct CrossSectionValuationWalkConfig<'a> {
+    pub replay: CrossSectionConfig,
+    pub training_decisions: usize,
+    pub test_decisions: usize,
+    pub candidates: &'a [CrossSectionValuationCandidate],
+    pub financials: &'a FinancialBook,
+    pub issuer_links: &'a str,
+    pub distributions: Option<CrossSectionDistributionSources<'a>>,
+}
+
+trait WalkCandidate: Copy + Ord {
+    fn training_equity(score: &CrossSectionScore<Self>) -> Option<i128>;
+}
+
+impl WalkCandidate for CrossSectionCandidate {
+    fn training_equity(score: &CrossSectionScore<Self>) -> Option<i128> {
+        score.equity
+    }
+}
+
+impl WalkCandidate for CrossSectionValuationCandidate {
+    fn training_equity(score: &CrossSectionScore<Self>) -> Option<i128> {
+        score.equity.filter(|_| score.ranked_observations > 0)
+    }
 }
 
 impl PriceBook<'_> {
@@ -114,20 +152,8 @@ impl PriceBook<'_> {
             corporate,
         } = config;
         replay.decisions()?;
-        PaperAccount::new(replay.paper).map_err(|_| "Invalid paper account settings.")?;
-        if liquidity.universe_name() != self.universe.name() {
-            return Err("Liquidity and price inputs must use the same universe.".into());
-        }
-        if !(2..=MAX_CANDIDATES).contains(&candidates.len())
-            || candidates.iter().copied().collect::<BTreeSet<_>>().len() != candidates.len()
-        {
-            return Err("Supply 2–16 distinct ranking candidates.".into());
-        }
         for &candidate in candidates {
             candidate.configure(replay).decisions()?;
-        }
-        if !(2..=512).contains(&training_decisions) || !(2..=512).contains(&test_decisions) {
-            return Err("Use 2–512 decisions in each training and test window.".into());
         }
         if corporate.is_none() && !successor_terms.is_empty() {
             return Err("Supply the paper account currency for successor share reports.".into());
@@ -138,6 +164,94 @@ impl PriceBook<'_> {
         let corporate = corporate
             .map(|sources| CorporateReports::parse(self, sources, successor_terms, capital_returns))
             .transpose()?;
+        self.walk_ranked(
+            liquidity,
+            replay,
+            (training_decisions, test_decisions),
+            candidates,
+            corporate.as_ref(),
+            |candidate, window| {
+                self.run_cross_section(liquidity, candidate.configure(window), corporate.as_ref())
+                    .map(|outcome| outcome.report)
+            },
+        )
+    }
+
+    pub fn cross_section_valuation_walk_forward(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionValuationWalkConfig<'_>,
+    ) -> Result<Vec<CrossSectionFold<CrossSectionValuationCandidate>>, String> {
+        let CrossSectionValuationWalkConfig {
+            replay,
+            training_decisions,
+            test_decisions,
+            candidates,
+            financials,
+            issuer_links,
+            distributions,
+        } = config;
+        replay.decision_slots()?;
+        if candidates
+            .iter()
+            .any(|candidate| !(1..=64).contains(&candidate.top_listings))
+        {
+            return Err("Use 1–64 top listings for each valuation candidate.".into());
+        }
+        let links = ValuationIssuerLinks::parse(self.universe, issuer_links)?;
+        let corporate = distributions
+            .map(|sources| {
+                CorporateReports::parse(
+                    self,
+                    sources.actions,
+                    sources.successor_shares,
+                    sources.capital_returns,
+                )
+            })
+            .transpose()?;
+        self.walk_ranked(
+            liquidity,
+            replay,
+            (training_decisions, test_decisions),
+            candidates,
+            corporate.as_ref(),
+            |candidate, window| {
+                let window = CrossSectionConfig {
+                    top_listings: candidate.top_listings,
+                    ..window
+                };
+                self.run_valuation_ranked(
+                    liquidity,
+                    window,
+                    corporate.as_ref(),
+                    (financials, &links, candidate.metric, candidate.basis),
+                    |_, _| {},
+                )
+            },
+        )
+    }
+
+    fn walk_ranked<C: WalkCandidate>(
+        &self,
+        liquidity: &LiquidityTape,
+        replay: CrossSectionConfig,
+        (training_decisions, test_decisions): (usize, usize),
+        candidates: &[C],
+        corporate: Option<&CorporateReports<'_>>,
+        run: impl Fn(C, CrossSectionConfig) -> Result<CrossSectionReport, String>,
+    ) -> Result<Vec<CrossSectionFold<C>>, String> {
+        PaperAccount::new(replay.paper).map_err(|_| "Invalid paper account settings.")?;
+        if liquidity.universe_name() != self.universe.name() {
+            return Err("Liquidity and price inputs must use the same universe.".into());
+        }
+        if !(2..=MAX_CANDIDATES).contains(&candidates.len())
+            || candidates.iter().copied().collect::<BTreeSet<_>>().len() != candidates.len()
+        {
+            return Err("Supply 2–16 distinct ranking candidates.".into());
+        }
+        if !(2..=512).contains(&training_decisions) || !(2..=512).contains(&test_decisions) {
+            return Err("Use 2–512 decisions in each training and test window.".into());
+        }
         let first = replay.from_at;
         let last = replay.through_at.min(replay.known_at);
         let step = i64::from(replay.decision_seconds);
@@ -189,9 +303,9 @@ impl PriceBook<'_> {
             if evaluation_count > MAX_EVALUATIONS {
                 return Err("Cross-sectional optimization exceeds eight million membership evaluations. Use fewer windows, candidates or observations.".into());
             }
-            let score = |candidate: CrossSectionCandidate, window| {
-                self.run_cross_section(liquidity, candidate.configure(window), corporate.as_ref())
-                    .map(|run| CrossSectionScore::from_report(candidate, run.report))
+            let score = |candidate, window| {
+                run(candidate, window)
+                    .map(|report| CrossSectionScore::from_report(candidate, report))
             };
             let mut scores = candidates
                 .iter()
@@ -199,14 +313,13 @@ impl PriceBook<'_> {
                 .map(|candidate| score(candidate, train))
                 .collect::<Result<Vec<_>, String>>()?;
             scores.sort_unstable_by(|left, right| {
-                right
-                    .equity
-                    .cmp(&left.equity)
+                C::training_equity(right)
+                    .cmp(&C::training_equity(left))
                     .then_with(|| left.candidate.cmp(&right.candidate))
             });
             let test_score = scores
                 .first()
-                .filter(|score| score.equity.is_some())
+                .filter(|score| C::training_equity(score).is_some())
                 .map(|winner| score(winner.candidate, test))
                 .transpose()?;
             folds.push(CrossSectionFold {

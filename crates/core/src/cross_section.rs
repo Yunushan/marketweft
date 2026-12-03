@@ -31,7 +31,8 @@ use dividend::DividendReplay;
 #[path = "cross_section_walk.rs"]
 mod walk;
 pub use walk::{
-    CrossSectionCandidate, CrossSectionFold, CrossSectionScore, CrossSectionWalkConfig,
+    CrossSectionCandidate, CrossSectionFold, CrossSectionScore, CrossSectionValuationCandidate,
+    CrossSectionValuationWalkConfig, CrossSectionWalkConfig,
 };
 
 const BPS: i128 = 10_000;
@@ -537,8 +538,6 @@ impl PriceBook<'_> {
         valuation: CrossSectionValuationSources<'_>,
         distributions: Option<CrossSectionDistributionSources<'_>>,
     ) -> Result<CrossSectionValuationReport, String> {
-        let slots = config.decision_slots()?;
-        let links = ValuationIssuerLinks::parse(self.universe, valuation.issuer_links)?;
         let corporate = distributions
             .map(|sources| {
                 CorporateReports::parse(
@@ -549,54 +548,85 @@ impl PriceBook<'_> {
                 )
             })
             .transpose()?;
+        let links = ValuationIssuerLinks::parse(self.universe, valuation.issuer_links)?;
         let mut selections = Vec::new();
-        let outcome =
-            self.run_ranked_cross_section(liquidity, config, corporate.as_ref(), slots, |at| {
-                let rows = screen_with_issuer_links(
-                    self.universe,
-                    valuation.financials,
-                    &links,
-                    ValuationScreenQuery {
-                        effective_at: at,
-                        known_at: at,
-                        metric: valuation.metric,
-                        basis: valuation.basis,
-                    },
-                )?;
-                let ranked = rows.iter().take_while(|row| row.rank.is_some()).count();
-                let mut selected = Vec::new();
-                for row in rows.iter().take(ranked.min(config.top_listings)) {
-                    let listing_id = &row.membership.listing_id;
-                    let link = row.issuer_link.expect("ranked listing has an issuer link");
-                    selections.push(CrossSectionValuationSelection {
-                        at,
-                        listing_id: listing_id.clone(),
-                        issuer_id: link.issuer_id.expect("ranked listing has an issuer").into(),
-                        link_effective_at: link.effective_at,
-                        link_observed_at: link.observed_at,
-                        market_cap: row
-                            .market_cap
-                            .expect("ranked listing has a market cap")
-                            .clone(),
-                        filings: row.filings.iter().map(|filing| (*filing).clone()).collect(),
-                        denominator_ticks: row
-                            .denominator_ticks
-                            .expect("ranked listing has a denominator"),
-                        multiple_ticks: row.multiple_ticks.expect("ranked listing has a multiple"),
-                    });
-                    selected.push(listing_id.clone());
-                }
-                Ok(RankingDecision {
+        let replay = self.run_valuation_ranked(
+            liquidity,
+            config,
+            corporate.as_ref(),
+            (
+                valuation.financials,
+                &links,
+                valuation.metric,
+                valuation.basis,
+            ),
+            |at, row| {
+                let link = row.issuer_link.expect("ranked listing has an issuer link");
+                selections.push(CrossSectionValuationSelection {
                     at,
-                    eligible_count: ranked,
-                    missing_count: rows.len() - ranked,
-                    selected,
+                    listing_id: row.membership.listing_id.clone(),
+                    issuer_id: link.issuer_id.expect("ranked listing has an issuer").into(),
+                    link_effective_at: link.effective_at,
+                    link_observed_at: link.observed_at,
+                    market_cap: row
+                        .market_cap
+                        .expect("ranked listing has a market cap")
+                        .clone(),
+                    filings: row.filings.iter().map(|filing| (*filing).clone()).collect(),
+                    denominator_ticks: row
+                        .denominator_ticks
+                        .expect("ranked listing has a denominator"),
+                    multiple_ticks: row.multiple_ticks.expect("ranked listing has a multiple"),
+                });
+            },
+        )?;
+        Ok(CrossSectionValuationReport { replay, selections })
+    }
+
+    fn run_valuation_ranked(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        corporate: Option<&CorporateReports<'_>>,
+        valuation: (
+            &FinancialBook,
+            &ValuationIssuerLinks<'_>,
+            ValuationScreenMetric,
+            ValuationScreenBasis,
+        ),
+        mut record: impl FnMut(i64, &crate::UniverseValuationRow<'_>),
+    ) -> Result<CrossSectionReport, String> {
+        let (financials, links, metric, basis) = valuation;
+        let slots = config.decision_slots()?;
+        self.run_ranked_cross_section(liquidity, config, corporate, slots, |at| {
+            let rows = screen_with_issuer_links(
+                self.universe,
+                financials,
+                links,
+                ValuationScreenQuery {
+                    effective_at: at,
+                    known_at: at,
+                    metric,
+                    basis,
+                },
+            )?;
+            let ranked = rows.iter().take_while(|row| row.rank.is_some()).count();
+            let selected = rows
+                .iter()
+                .take(ranked.min(config.top_listings))
+                .map(|row| {
+                    record(at, row);
+                    row.membership.listing_id.clone()
                 })
-            })?;
-        Ok(CrossSectionValuationReport {
-            replay: outcome.report,
-            selections,
+                .collect();
+            Ok(RankingDecision {
+                at,
+                eligible_count: ranked,
+                missing_count: rows.len() - ranked,
+                selected,
+            })
         })
+        .map(|outcome| outcome.report)
     }
 
     pub fn cross_section_replay(

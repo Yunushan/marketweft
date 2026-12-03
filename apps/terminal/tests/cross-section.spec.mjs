@@ -119,4 +119,32 @@ test('valuation ranking keeps historical picks when delayed data arrives', async
 
   await setKnown(utc(1))
   expect(await download()).toBe(early)
+  await setKnown('2025-06-02T14:03:59Z')
+  await replay.getByText('Cross-sectional walk-forward', { exact: true }).click()
+  const walk = replay.getByRole('region', { name: 'Cross-sectional walk-forward' })
+  await walk.getByRole('button', { name: 'Run cross-sectional walk-forward' }).click()
+  await expect(walk.getByRole('status')).toHaveText('0 completed folds')
+  await setKnown(utc(4))
+  await expect(walk.getByRole('status')).toHaveText('1 completed fold')
+  const scores = walk.getByRole('table', { name: 'Cross-sectional walk-forward scores' }).locator('tbody tr')
+  await expect(scores.first()).toContainText('price-earnings:annual')
+  await expect(scores.last()).toContainText('995.1')
+  await expect(scores.nth(2)).toContainText('price-earnings:trailing')
+  const saveFold = async () => {
+    const pending = page.waitForEvent('download')
+    await walk.getByRole('button', { name: 'Download cross-sectional walk-forward' }).click()
+    const saved = await pending
+    expect(saved.suggestedFilename()).toBe('valuation-walk-forward.csv')
+    return (await readFile(await saved.path(), 'utf8')).trimEnd().split('\r\n')
+  }
+  const [foldHeader, ...foldBody] = (await saveFold()).map(line => line.split(','))
+  expect(foldBody.every(row => row.length === foldHeader.length)).toBe(true)
+  expect(foldBody.at(-1)[foldHeader.indexOf('equity')]).toBe('995.1')
+  await setKnown(utc(7))
+  await expect(walk.getByRole('status')).toHaveText('1 completed fold')
+  expect((await saveFold()).slice(1).map(line => line.split(',').slice(foldHeader.indexOf('phase'))))
+    .toEqual(foldBody.map(row => row.slice(foldHeader.indexOf('phase'))))
+  await setKnown(utc(4))
+  expect(await saveFold()).toEqual([foldHeader, ...foldBody].map(row => row.join(',')))
+
 })

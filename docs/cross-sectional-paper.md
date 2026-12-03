@@ -10,7 +10,7 @@ Select **Price to earnings**, **Price to sales** or **Price to book** in **Paper
 
 Each decision sets **both** the effective and knowledge cutoffs to that decision's UTC second. A member needs a visible issuer link, the required positive denominator and an exact market capitalization observed by that second. The replay takes the lowest complete multiples first and uses stable listing IDs to order ties. The decision table counts members without a complete valuation separately. A selected member still needs a visible exact close to submit an order. The existing paper limits, fees, liquidity matching and optional corporate cash reports apply.
 
-Open **Selected valuation evidence** to see the issuer, multiple, filing and capitalization sources. **Download paper replay** includes the ranking settings and source names, each selected capitalization and filing observation, and the decision and receipt rows. The walk-forward and successor delivery journal views remain available for the price-return signal. Corporate cash, delisting and successor claims still appear in valuation replay when supplied.
+Open **Selected valuation evidence** to see the issuer, multiple, filing and capitalization sources. **Download paper replay** includes the ranking settings and source names, each selected capitalization and filing observation, and the decision and receipt rows. [Valuation walk-forward](cross-sectional-walk-forward.md#valuation-walk-forward) compares candidate metrics, reporting bases and listing counts. The successor delivery journal view is available for the price-return signal. Corporate cash, delisting and successor claims still appear in valuation replay when supplied.
 
 ### Verify valuation decisions and fills offline
 

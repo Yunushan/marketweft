@@ -24,3 +24,11 @@ Open **Start listing risk demo**, choose **Use walk-forward sample liquidity**, 
 | 14:07 | 2 | A late close leaves the frozen scores intact. |
 
 Rewind to 14:04 UTC to reproduce the first export. The synthetic reports are included in the browser ZIP and work offline once the cache is ready.
+
+## Valuation walk-forward
+
+Run [valuation-ranked paper replay](cross-sectional-paper.md#valuation-ranked-paper-replay), then open **Cross-sectional walk-forward**. Enter 2–16 distinct candidates as **metric:basis:top listings**, separated by commas. Choose from **price-earnings**, **price-sales** and **price-book**, with **annual** or **trailing** statements and 1–64 top listings. Every candidate uses the accepted reports, liquidity and paper account settings.
+
+Each fold scores candidates in a fresh account through the final training decision, with that UTC second as its final knowledge cutoff. Candidates need marked ending equity and at least one ranked training observation to qualify. A training window with missing valuations throughout cannot select a strategy. Ties use metric order (earnings, sales, book), then annual before trailing, then the smaller listing count. The winner runs on another fresh account in the next complete test window. The report retains all training scores and the winner's test score. Download it with the valuation source filenames and exact account totals.
+
+For the listing risk demo, use the sample valuation reports and a two-decision training window followed by a two-decision test window, starting at 14:01 UTC on 2025-06-02. Set the effective time to 14:04 UTC. At a knowledge cutoff of 14:03:59 there are zero complete folds. At 14:04 the annual earnings and sales candidates both finish training at 999.1. The annual earnings candidate wins the tie, and the trailing candidate has zero ranked observations. The fresh test account finishes at 995.1 after one fill. Extending knowledge to 14:07 preserves the fold and its scores.

@@ -244,3 +244,7 @@ Use `sectorValuationScreen` with sector classifications and the valuation inputs
 ## Valuation-ranked paper replay
 
 Call `engine.crossSectionValuationReplay(membership, prices, liquidity, from, through, known, config, valuation, actions?)` with the recorded execution liquidity and paper account settings. The `valuation` object supplies `issuerLinks`, `filings`, `caps`, `metric` and `basis`. The replay uses each decision as both cutoffs and returns the existing paper ledger fields with `valuationSelections`. Each selection preserves the exact capitalization, denominator and multiple as `bigint` and includes source IDs and observation times. [File formats and offline walkthrough](../../docs/cross-sectional-paper.md#valuation-ranked-paper-replay).
+
+## Valuation walk-forward
+
+Call `crossSectionValuationWalk` with the membership, prices, liquidity, UTC cutoffs, paper settings, valuation CSVs and walk-forward settings. Candidates use the same **metric:basis:top listings** notation as the terminal. The folds report exact training and test scores, including windows with no eligible training winner. [Valuation walk-forward](../../docs/cross-sectional-walk-forward.md#valuation-walk-forward).
