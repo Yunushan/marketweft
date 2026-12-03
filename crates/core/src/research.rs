@@ -59,6 +59,8 @@ pub const MAX_SECTOR_REQUEST_BYTES: usize =
 pub const MAX_FINANCIAL_REQUEST_BYTES: usize = 2 * MAX_FINANCIAL_CSV_BYTES + 128;
 pub const MAX_UNIVERSE_VALUATION_REQUEST_BYTES: usize =
     MAX_MEMBERSHIP_BYTES + 3 * MAX_FINANCIAL_CSV_BYTES + 256;
+pub const MAX_SECTOR_VALUATION_REQUEST_BYTES: usize =
+    MAX_UNIVERSE_VALUATION_REQUEST_BYTES + MAX_SECTOR_CSV_BYTES + 16;
 pub const MAX_OPTION_REQUEST_BYTES: usize = 2 * MAX_OPTION_CSV_BYTES + 128;
 pub const MAX_AMERICAN_OPTION_REQUEST_BYTES: usize =
     2 * MAX_OPTION_CSV_BYTES + MAX_CASH_DIVIDEND_CSV_BYTES + 256;
@@ -1472,8 +1474,28 @@ pub fn financial_snapshot_request(bytes: &[u8]) -> Result<String, String> {
 
 /// Rank active listings against valuation evidence visible at independent cutoffs.
 pub fn universe_valuation_request(bytes: &[u8]) -> Result<String, String> {
+    valuation_request(bytes, false)
+}
+
+/// Group exact valuation ranks by the sectors visible at the valuation cutoff.
+pub fn sector_valuation_request(bytes: &[u8]) -> Result<String, String> {
+    valuation_request(bytes, true)
+}
+
+fn valuation_request(bytes: &[u8], grouped: bool) -> Result<String, String> {
     use crate::{ValuationScreenBasis, ValuationScreenMetric, ValuationScreenQuery};
-    if bytes.len() > MAX_UNIVERSE_VALUATION_REQUEST_BYTES {
+    let (protocol, limit) = if grouped {
+        (
+            "marketweft-sector-valuation",
+            MAX_SECTOR_VALUATION_REQUEST_BYTES,
+        )
+    } else {
+        (
+            "marketweft-universe-valuation",
+            MAX_UNIVERSE_VALUATION_REQUEST_BYTES,
+        )
+    };
+    if bytes.len() > limit {
         return Err("Universe valuation request exceeds its byte limit.".into());
     }
     let request =
@@ -1481,22 +1503,41 @@ pub fn universe_valuation_request(bytes: &[u8]) -> Result<String, String> {
     let (header, payload) = request
         .split_once('\n')
         .ok_or("Missing universe valuation request header.")?;
-    let fields: Vec<_> = header.splitn(11, '\t').collect();
-    let ["marketweft-universe-valuation", "1", membership, links, filings, caps, effective, known, metric, basis] =
-        fields.as_slice()
-    else {
+    let fields: Vec<_> = header.splitn(12, '\t').collect();
+    let [name, "1", rest @ ..] = fields.as_slice() else {
         return Err("Invalid universe valuation request or protocol version.".into());
     };
-    let lengths = [membership, links, filings, caps].map(|field| {
-        field.parse::<usize>().ok().filter(|size| {
-            *size <= MAX_FINANCIAL_CSV_BYTES && field.bytes().all(|b| b.is_ascii_digit())
-        })
-    });
-    let [Some(membership_bytes), Some(link_bytes), Some(filing_bytes), Some(cap_bytes)] = lengths
-    else {
-        return Err("Invalid universe valuation CSV byte length.".into());
+    if *name != protocol {
+        return Err("Invalid universe valuation request or protocol version.".into());
+    }
+    let size = |field: &str, limit| {
+        field
+            .parse::<usize>()
+            .ok()
+            .filter(|length| *length <= limit && field.bytes().all(|b| b.is_ascii_digit()))
+            .ok_or("Invalid universe valuation CSV byte length.")
     };
-    if membership_bytes + link_bytes + filing_bytes + cap_bytes != payload.len() {
+    let (sectors, fields, payload) = if grouped {
+        let [sector_bytes, rest @ ..] = rest else {
+            return Err("Supply the sector CSV length.".into());
+        };
+        let length = size(sector_bytes, MAX_SECTOR_CSV_BYTES)?;
+        let (sectors, payload) = payload
+            .split_at_checked(length)
+            .ok_or("Invalid sector CSV boundary.")?;
+        (Some(sectors), rest, payload)
+    } else {
+        (None, rest, payload)
+    };
+    let [membership, links, filings, caps, effective, known, metric, basis] = fields else {
+        return Err("Invalid universe valuation request fields.".into());
+    };
+    let sizes = [
+        size(membership, MAX_MEMBERSHIP_BYTES)?,
+        size(links, MAX_FINANCIAL_CSV_BYTES)?,
+        size(filings, MAX_FINANCIAL_CSV_BYTES)?,
+    ];
+    if sizes.iter().sum::<usize>() + size(caps, MAX_FINANCIAL_CSV_BYTES)? != payload.len() {
         return Err("Universe valuation CSV lengths do not match the payload.".into());
     }
     let [Some(effective_at), Some(known_at)] = [effective, known].map(|at| exact_utc(at)) else {
@@ -1508,12 +1549,13 @@ pub fn universe_valuation_request(bytes: &[u8]) -> Result<String, String> {
         metric: ValuationScreenMetric::parse(metric)?,
         basis: ValuationScreenBasis::parse(basis)?,
     };
-    let (universe, rows) = crate::universe_valuation::valuation_screen_wire(
-        payload,
-        [membership_bytes, link_bytes, filing_bytes],
-        query,
-    )?;
-    Ok(format!("marketweft-universe-valuation\t{PROTOCOL_VERSION}\t{universe}\nH\t{effective_at}\t{known_at}\t{metric}\t{basis}\n{rows}"))
+    let (universe, rows) = match sectors {
+        Some(sectors) => {
+            crate::sector_valuation::sector_valuation_wire(payload, sizes, sectors, query)?
+        }
+        None => crate::universe_valuation::valuation_screen_wire(payload, sizes, query)?,
+    };
+    Ok(format!("{protocol}\t{PROTOCOL_VERSION}\t{universe}\nH\t{effective_at}\t{known_at}\t{metric}\t{basis}\n{rows}"))
 }
 
 /// Replay the visible option chain using independent effective and knowledge cutoffs.

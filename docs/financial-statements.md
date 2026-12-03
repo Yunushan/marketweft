@@ -82,3 +82,23 @@ BETA-001,,2025-06-02T14:22:00Z,2025-06-02T14:24:00Z
 Each link names a stable listing ID from the membership history and the corresponding issuer ID. Use a blank issuer ID to withdraw the link. At a cutoff, effective time selects the latest eligible link, and observation time selects the latest known revision of that effective link. The screen preserves a known withdrawal time. It requires redistribution permission for the CSV, which carries both cutoffs, the membership and issuer evidence, the exact denominator and capitalization, the filing IDs and observation times, and all source names. The export reproduces the same bytes when rewound to the same inputs and cutoffs.
 
 [Native and SDK contract](research-universe-screen.md#valuation-screen) · [Research service](local-rest-research.md#universe-valuation-ranks) · [Read-only MCP](local-mcp-research.md#universe-valuation-ranks).
+
+## Sector valuation ranks
+
+Expand **Valuation ranking** in **Universe screen** and choose **Load sector valuation demo**. For your own sources, add **Valuation sector classifications CSV** when applying the issuer links, filings and capitalization files. The sector CSV uses the same observed classifications as the sector heatmaps. The applied metric, basis, effective time and known time drive both the universe and sector ranks. [Sector classification format](sector-heatmap.md#reports).
+
+Each named sector reports valued listings over active members. A listing keeps its universe rank and has a separate competition rank within its sector when its valuation is available. Lower exact multiples rank first. An unclassified listing retains its universe valuation and coverage without receiving a sector rank. An unavailable valuation stays visible in the sector denominator. The sector median is unweighted and excludes unavailable multiples. For even coverage, average the two middle exact ratios and round once to six decimal places.
+
+| Effective UTC | Known UTC | Annual P/E fixture result |
+| --- | --- | --- |
+| 14:05 | 14:05 | Technology has one member, ALFA-001, with a 10× median. |
+| 14:10 | 14:11:59 | Financials has one member and zero valued listings. BETA-001 is missing exact capitalization. |
+| 14:10 | 14:12 | Financials has a 9× median. Technology has a 10× median. |
+| 14:10 | 14:16 | The known reclassification moves BETA-001 to Technology. BETA ranks first, ALFA second, and the median is 9.5×. |
+| 14:10 | 14:18 | ALFA's restatement changes the Technology median to 12×. |
+| 14:20 | 14:23 | Both Technology listings share first rank at 15×. |
+| 14:20 | 14:25 | The known removal leaves only BETA-001 in Technology. |
+
+The times are on June 2, 2025. At effective 14:10 and known 14:16, trailing P/S has one valued Technology listing out of two and a 2× median. **Download sector valuation CSV** retains both ranks, full sector counts and median, known classification time, underlying valuation evidence and source names. The download requires the redistribution grant for the valuation inputs, membership and sectors. Rewind to restore the same evidence byte for byte.
+
+[Native and SDK contract](research-universe-screen.md#sector-valuation-ranks) · [Research service](local-rest-research.md#sector-valuation-ranks) · [Read-only MCP](local-mcp-research.md#sector-valuation-ranks).

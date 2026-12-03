@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.47.0"
+SERVER_VERSION = "0.48.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -42,6 +42,7 @@ LINKED_RANK_COMPARISON_TOOL_NAME = "compare_universe_total_return_ranks_as_of"
 NET_LINKED_RANK_COMPARISON_TOOL_NAME = "compare_universe_net_total_return_ranks_as_of"
 FINANCIAL_TOOL_NAME = "financial_snapshot_as_of"
 UNIVERSE_VALUATION_TOOL_NAME = "screen_universe_valuation_as_of"
+SECTOR_VALUATION_TOOL_NAME = "screen_sector_valuation_as_of"
 OPTION_SNAPSHOT_TOOL_NAME = "option_snapshot_as_of"
 AMERICAN_OPTION_TOOL_NAME = "american_option_valuation_as_of"
 MONTHLY_RETURNS_TOOL_NAME = "monthly_returns_as_of"
@@ -683,6 +684,32 @@ UNIVERSE_VALUATION_TOOL = {
         **_SCREEN_PAGE_PROPERTIES,
         **{key: _VALUATION_INPUT["properties"][key] for key in ("effective_at", "known_at", "metric", "basis")},
         "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _VALUATION_ROW},
+    }),
+}
+
+
+_SECTOR_VALUATION_INPUT = _object_schema({
+    **_VALUATION_INPUT["properties"], "sectors_csv": _FINANCIAL_CSV_SCHEMA,
+}, optional=("offset", "limit"))
+_SECTOR_VALUATION_LISTING = _object_schema({
+    "ranking": _VALUATION_ROW, "sector_rank": {"type": ["integer", "null"]},
+    **{key: {"type": ["integer", "null"]} for key in ("classification_effective_at", "classification_observed_at")},
+})
+_SECTOR_VALUATION_GROUP = _object_schema({
+    "sector": {"type": ["string", "null"]}, "member_count": _TIME_SCHEMA, "covered_count": _TIME_SCHEMA,
+    "median_ticks": _OPTIONAL_TICKS_SCHEMA,
+    "listings": {"type": "array", "maxItems": MAX_ROWS, "items": _SECTOR_VALUATION_LISTING},
+})
+SECTOR_VALUATION_TOOL = {
+    "name": SECTOR_VALUATION_TOOL_NAME,
+    "description": "Group point-in-time valuation by known sectors and return sector ranks, valuation coverage and exact medians with resumable listing pages.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": _SECTOR_VALUATION_INPUT,
+    "outputSchema": _object_schema({
+        **_SCREEN_PAGE_PROPERTIES,
+        **{key: _VALUATION_INPUT["properties"][key] for key in ("effective_at", "known_at", "metric", "basis")},
+        "covered_count": _TIME_SCHEMA,
+        "groups": {"type": "array", "maxItems": MAX_ROWS, "items": _SECTOR_VALUATION_GROUP},
     }),
 }
 
@@ -1670,6 +1697,13 @@ def _markout_quote_payload(quote: RecordedMarkoutQuote | None) -> dict | None:
     return evidence
 
 
+def _valuation_rank_payload(row) -> dict:
+    result = _fixed_fields(row, "multiple_ticks", "denominator_ticks")
+    result["market_cap"] = _fixed_fields(row.market_cap, "ticks")
+    result["filings"] = [_fixed_fields(filing, *_FILING_FIELDS) for filing in row.filings]
+    return result
+
+
 def _financial_multiples(value: FinancialMultiples) -> dict:
     return {
         "price_earnings": _fixed_fields(value.price_earnings, "units"),
@@ -1765,7 +1799,7 @@ class ResearchServer:
             return {"tools": [TOOL, SCREEN_TOOL, UNIVERSE_TOTAL_RETURN_TOOL, UNIVERSE_NET_TOTAL_RETURN_TOOL,
                               GROSS_SECTOR_HEATMAP_TOOL, NET_SECTOR_HEATMAP_TOOL, GROSS_SECTOR_COMPARISON_TOOL, NET_SECTOR_COMPARISON_TOOL,
                               RANK_COMPARISON_TOOL, LINKED_RANK_COMPARISON_TOOL, NET_LINKED_RANK_COMPARISON_TOOL,
-                              FINANCIAL_TOOL, UNIVERSE_VALUATION_TOOL, OPTION_SNAPSHOT_TOOL,
+                              FINANCIAL_TOOL, UNIVERSE_VALUATION_TOOL, SECTOR_VALUATION_TOOL, OPTION_SNAPSHOT_TOOL,
                               AMERICAN_OPTION_TOOL, MONTHLY_RETURNS_TOOL, MACRO_CALENDAR_TOOL, PORTFOLIO_SCENARIOS_TOOL,
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
@@ -1796,8 +1830,8 @@ class ResearchServer:
                 return self._linked_rank_comparison(arguments, net=name == NET_LINKED_RANK_COMPARISON_TOOL_NAME)
             if name == RANK_COMPARISON_TOOL_NAME:
                 return self._rank_comparison(arguments)
-            if name == UNIVERSE_VALUATION_TOOL_NAME:
-                return self._universe_valuation(arguments)
+            if name in (UNIVERSE_VALUATION_TOOL_NAME, SECTOR_VALUATION_TOOL_NAME):
+                return self._universe_valuation(arguments, grouped=name == SECTOR_VALUATION_TOOL_NAME)
             if name == FINANCIAL_TOOL_NAME:
                 return self._financial(arguments)
             if name == OPTION_SNAPSHOT_TOOL_NAME:
@@ -2705,30 +2739,51 @@ class ResearchServer:
             ],
         })
 
-    def _universe_valuation(self, arguments) -> dict:
-        if not isinstance(arguments, dict) or set(arguments) - _VALUATION_INPUT["properties"].keys():
-            raise RequestError(-32602, "Supply only the documented universe valuation arguments.")
-        inputs = {key: arguments.get(key) for key in _VALUATION_INPUT["required"]}
+    def _universe_valuation(self, arguments, *, grouped: bool) -> dict:
+        schema = _SECTOR_VALUATION_INPUT if grouped else _VALUATION_INPUT
+        if not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys():
+            raise RequestError(-32602, "Supply only the documented valuation arguments.")
+        inputs = {key: arguments.get(key) for key in schema["required"]}
         if not all(isinstance(value, str) and value for value in inputs.values()):
             raise RequestError(-32602, "Supply the CSV sources, UTC cutoffs, metric and basis.")
         offset = _integer(arguments, "offset", 0, 0, 5000)
         limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
         try:
+            if grouped:
+                report = self._engine.screen_sector_valuation(**inputs)
+                groups = []
+                position = 0
+                for group in report.groups:
+                    after = position + group.member_count
+                    listings = group.listings[max(offset - position, 0):max(offset + limit - position, 0)]
+                    if listings:
+                        groups.append({
+                            "sector": group.sector, "member_count": group.member_count, "covered_count": group.covered_count,
+                            "median_ticks": None if group.median_ticks is None else str(group.median_ticks),
+                            "listings": [{
+                                "ranking": _valuation_rank_payload(item.ranking),
+                                "sector_rank": item.sector_rank,
+                                "classification_effective_at": item.classification_effective_at,
+                                "classification_observed_at": item.classification_observed_at,
+                            } for item in listings],
+                        })
+                    position = after
+                end = offset + limit
+                return _structured({
+                    **{key: inputs[key] for key in ("effective_at", "known_at", "metric", "basis")},
+                    "universe": report.universe, "total_rows": report.member_count, "covered_count": report.covered_count,
+                    "offset": offset, "next_offset": end if end < report.member_count else None, "groups": groups,
+                })
             report = self._engine.screen_universe_valuation(**inputs)
         except (ResearchError, ValueError) as error:
             return {"content": _text(str(error)), "isError": True}
         page = report.rows[offset:offset + limit]
         end = offset + len(page)
-        rows = []
-        for row in page:
-            evidence = _fixed_fields(row, "multiple_ticks", "denominator_ticks")
-            evidence["market_cap"] = _fixed_fields(row.market_cap, "ticks")
-            evidence["filings"] = [_fixed_fields(filing, *_FILING_FIELDS) for filing in row.filings]
-            rows.append(evidence)
         return _structured({
             **{key: inputs[key] for key in ("effective_at", "known_at", "metric", "basis")},
             "universe": report.universe, "total_rows": len(report.rows),
-            "offset": offset, "next_offset": end if end < len(report.rows) else None, "rows": rows,
+            "offset": offset, "next_offset": end if end < len(report.rows) else None,
+            "rows": [_valuation_rank_payload(row) for row in page],
         })
 
     def _financial(self, arguments) -> dict:

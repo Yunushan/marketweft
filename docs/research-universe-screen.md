@@ -242,3 +242,11 @@ Run `marketweft-research universe-valuation`. Send a UTF-8 tab-delimited header 
 5. The count of following `F` lines. Each gives the filing ID, fiscal start and end, publication and observation seconds, currency, revenue, common net income, common equity and operating cash flow.
 
 Empty fields indicate unavailable evidence. Amounts use millionths of the reported currency. The multiple uses millionths of one turn. The same issuer and capitalization evidence is available through REST, resumed WebSocket, typed gRPC and read-only MCP. [Valuation fixture and export](financial-statements.md#valuation-screen).
+
+## Sector valuation ranks
+
+Use `screen_sector_valuation` in Rust or `sectorValuationScreen(membershipCsv, issuerLinksCsv, filingsCsv, capitalizationCsv, sectorsCsv, query)` in TypeScript. Python exposes `screen_sector_valuation` with the same source arguments and snake-case query keywords. Each report gives membership and valuation coverage totals, sector summaries and the original universe valuation rows with sector rank and classification times.
+
+The `marketweft-research sector-valuation` command uses protocol `marketweft-sector-valuation` and version 1. Start with the sector CSV byte length, then the four valuation CSV byte lengths, effective, known, metric and basis. Concatenate sectors, membership, issuer links, filings and capitalization after the newline. The response begins with the protocol, version, universe and valuation cutoff line. Each group has a `G` row with sector, active count, valued count and median ticks. Named groups sort by sector, followed by the optional unclassified group with an empty sector field and no median.
+
+The existing valuation listing and filing lines follow in universe rank order. An `S` line before each listing carries the sector, sector rank and classification effective and observed seconds. An explicit classification with no sector can carry its times. Empty fields represent unavailable evidence. [Valuation rank wire fields](#valuation-screen) · [Cutoff fixture and median methodology](financial-statements.md#sector-valuation-ranks).

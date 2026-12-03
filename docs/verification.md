@@ -1,5 +1,11 @@
 # MarketWeft verification
 
+## 0.398.0 · Point-in-time sector valuation ranks
+
+- Native and WebAssembly match across 96 annual and trailing sector valuation requests. The fixtures cover late capitalization, reclassification, membership removal, ticker reuse and exact ties. A separate fixture verifies one-round medians where averaging displayed multiples would give a different value.
+- Offline terminal and portable archive checks reproduce sector rank exports byte for byte on rewind. The browser keeps valuation evidence visible when source rights disable downloads.
+- Scoped REST, resumed WebSocket and typed gRPC preserve the same listings and full sector aggregates at each offset. REST and read-only MCP match across 132 sector valuation pages.
+
 ## 0.397.0 · Point-in-time universe valuation screen
 
 - Native and WebAssembly responses match across 96 requests spanning annual and trailing P/E, P/S and P/B. The fixtures verify late issuer links and capitalization, restatements, membership changes, missing denominators and stable listing identity. A separate fixture verifies distinct exact ranks for two ratios that display the same rounded multiple.

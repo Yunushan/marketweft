@@ -184,6 +184,21 @@ pub(crate) async fn market_breadth_series(
     .await
 }
 
+pub(crate) async fn sector_valuation(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::sector_valuation,
+    )
+    .await
+}
+
 pub(crate) async fn universe_valuation(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,

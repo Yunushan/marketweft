@@ -236,3 +236,7 @@ Use `compareSectorNetTotalReturnHeatmaps(membershipCsv, pricesCsv, sectorsCsv, q
 ## Valuation screen
 
 `universeValuationScreen` ranks the active listings. Call with membership, issuer links, financial filings and capitalization CSVs plus exact effective and known cutoffs, selected metric and annual or trailing basis. Multiple ticks and amounts are returned as bigints. [Valuation SDK and fixture](../../docs/research-universe-screen.md#valuation-screen).
+
+## Sector valuation ranks
+
+Use `sectorValuationScreen` with sector classifications and the valuation inputs to compare point-in-time peers. Each group retains the entire sector count and exact median alongside the member rank and classification evidence. [Sector valuation SDK and wire format](../../docs/research-universe-screen.md#sector-valuation-ranks).

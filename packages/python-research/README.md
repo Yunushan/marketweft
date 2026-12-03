@@ -418,3 +418,7 @@ Call `compare_sector_net_total_return_heatmaps` with the same inputs and separat
 ## Valuation screen
 
 `screen_universe_valuation` ranks the active listings. Call with membership, issuer links, financial filings and capitalization CSVs plus exact effective and known cutoffs, selected metric and annual or trailing basis. Exact amounts are returned as integers. [Valuation SDK and fixture](../../docs/research-universe-screen.md#valuation-screen).
+
+## Sector valuation ranks
+
+Use `screen_sector_valuation` with sector classifications and the valuation inputs to compare point-in-time peers. Each group retains the entire sector count and exact median alongside the member rank and classification evidence. [Sector valuation SDK and wire format](../../docs/research-universe-screen.md#sector-valuation-ranks).

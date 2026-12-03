@@ -90,6 +90,7 @@ mod scenarios;
 mod screen;
 mod sector;
 mod sector_total_return;
+mod sector_valuation;
 mod sector_wire;
 mod session_relative_volume;
 mod session_total_return;
@@ -317,6 +318,9 @@ pub use sector_total_return::{
     GrossHeatmapListing, GrossSectorGroup, GrossSectorHeatmap, GrossSectorHeatmapComparison,
     SectorTotalReturnGroup, SectorTotalReturnHeatmap, SectorTotalReturnHeatmapComparison,
     SectorTotalReturnListing,
+};
+pub use sector_valuation::{
+    screen_sector_valuation, SectorValuationGroup, SectorValuationListing, SectorValuationReport,
 };
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};
 pub use session_total_return::{

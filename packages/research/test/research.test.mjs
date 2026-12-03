@@ -1627,3 +1627,30 @@ test('universe valuation SDK preserves exact caps, restated filings, and late is
   assert.equal(screen('14:45:00', '14:46:00').rows[0].status, 'nonpositive-denominator')
   assert.deepEqual(screen('14:10:00', '14:11:59'), unavailable)
 })
+
+test('sector valuation SDK preserves reclassifications, coverage and exact peer ranks', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, links, filings, caps, sectors] = await Promise.all(
+    ['universe', 'universe-valuation-links', 'universe-valuation-filings', 'universe-valuation-market-caps', 'universe-sectors'].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const utc = time => '2025-06-02T' + time + 'Z'
+  const screen = (effective, known, metric = 'price-earnings', basis = 'annual') => engine.sectorValuationScreen(
+    membership, links, filings, caps, sectors, { effectiveAt: utc(effective), knownAt: utc(known), metric, basis })
+  const missing = screen('14:10:00', '14:11:59')
+  assert.deepEqual(missing.groups.map(row => [row.sector, row.coveredCount, row.medianTicks]), [
+    ['Financials', 0, null], ['Technology', 1, 10000000n],
+  ])
+  const moved = screen('14:10:00', '14:16:00')
+  assert.equal(moved.groups[0].medianTicks, 9500000n)
+  assert.deepEqual(moved.groups[0].listings.map(row => [row.ranking.listingId, row.sectorRank, row.ranking.rank]), [
+    ['BETA-001', 1, 1], ['ALFA-001', 2, 2],
+  ])
+  assert.equal(moved.groups[0].listings[0].classificationObservedAt, Date.parse(utc('14:16:00')) / 1000)
+  assert.equal(screen('14:20:00', '14:23:00').groups[0].medianTicks, 15000000n)
+  assert.equal(screen('14:20:00', '14:25:00').memberCount, 1)
+  assert.deepEqual(screen('14:30:00', '14:35:00').groups, [])
+  assert.deepEqual(screen('14:10:00', '14:11:59'), missing)
+  const ttm = screen('14:10:00', '14:16:00', 'price-sales', 'trailing')
+  assert.equal(ttm.groups[0].medianTicks, 2000000n)
+  assert.equal(ttm.groups[0].listings[1].ranking.status, 'insufficient-quarters')
+})

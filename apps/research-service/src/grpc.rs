@@ -16,12 +16,13 @@ use crate::{
         RecordedTradePrintsPage, RecordedTradePrintsQuery, ReturnDistributionPage,
         ReturnDistributionQuery, ScreenPage, ScreenQuery, SectorHeatmapPage, SectorHeatmapQuery,
         SectorTotalReturnComparisonPage, SectorTotalReturnComparisonQuery,
-        SectorTotalReturnHeatmapPage, SectorTotalReturnHeatmapQuery, SessionRelativeVolumePage,
-        SessionRelativeVolumeQuery, SessionTotalReturnComparisonPage,
-        SessionTotalReturnComparisonQuery, SessionTotalReturnsPage, SessionTotalReturnsQuery,
-        SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, UniverseReturnComparisonPage,
-        UniverseReturnComparisonQuery, UniverseTotalReturnPage, UniverseTotalReturnScreenQuery,
-        UniverseValuationPage, UniverseValuationQuery,
+        SectorTotalReturnHeatmapPage, SectorTotalReturnHeatmapQuery, SectorValuationPage,
+        SectorValuationQuery, SessionRelativeVolumePage, SessionRelativeVolumeQuery,
+        SessionTotalReturnComparisonPage, SessionTotalReturnComparisonQuery,
+        SessionTotalReturnsPage, SessionTotalReturnsQuery, SessionWeekdayReturnsPage,
+        SessionWeekdayReturnsQuery, UniverseReturnComparisonPage, UniverseReturnComparisonQuery,
+        UniverseTotalReturnPage, UniverseTotalReturnScreenQuery, UniverseValuationPage,
+        UniverseValuationQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -97,6 +98,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                 )
                 .route_service(
                     "/marketweft.research.v1.Research/GetMarketBreadthSeries",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/ScreenSectorValuation",
                     service.clone(),
                 )
                 .route_service(
@@ -386,6 +391,13 @@ impl Research for LocalResearch {
         request: GrpcRequest<MarketBreadthSeriesQuery>,
     ) -> Result<GrpcResponse<MarketBreadthSeriesPage>, Status> {
         unary(request, analytics::evaluate_market_breadth_series).await
+    }
+
+    async fn screen_sector_valuation(
+        &self,
+        request: GrpcRequest<SectorValuationQuery>,
+    ) -> Result<GrpcResponse<SectorValuationPage>, Status> {
+        unary(request, analytics::evaluate_sector_valuation).await
     }
 
     async fn screen_universe_valuation(

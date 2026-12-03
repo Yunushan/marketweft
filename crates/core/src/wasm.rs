@@ -2549,6 +2549,11 @@ pub extern "C" fn mw_financial_snapshot(filing_bytes: usize) -> u32 {
     financial_as_of(filing_bytes, true)
 }
 
+#[no_mangle]
+pub extern "C" fn mw_sector_valuation() -> u32 {
+    process(|input| crate::research::sector_valuation_request(input).map(String::into_bytes))
+}
+
 fn financial_as_of(filing_bytes: usize, include_quarters: bool) -> u32 {
     process(|input| {
         let mut parts = utf8(input)?.splitn(4, '\n');

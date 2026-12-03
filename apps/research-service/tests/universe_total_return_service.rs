@@ -6,8 +6,8 @@ use http_body_util::BodyExt;
 use hyper::{client::conn::http1, Request};
 use hyper_util::rt::TokioIo;
 use marketweft_research_service::proto::{
-    research_client::ResearchClient, UniverseReturnComparisonQuery, UniverseTotalReturnScreenQuery,
-    UniverseValuationQuery,
+    research_client::ResearchClient, SectorValuationQuery, UniverseReturnComparisonQuery,
+    UniverseTotalReturnScreenQuery, UniverseValuationQuery,
 };
 use serde_json::{json, Value};
 use support::{ResearchProcess, Settings, FORMULA_TOKEN, IO_DEADLINE, OPTIONS_TOKEN, SCREEN_TOKEN};
@@ -821,4 +821,65 @@ async fn valuation_preserves_missing_caps_and_exact_ranks_across_resumed_transpo
     let after = page(&server, route, &settings).await.0;
     assert_eq!(after["total_rows"], 1);
     assert_eq!(after["rows"][0]["listing_id"], "BETA-001");
+}
+
+#[tokio::test]
+async fn sector_valuation_retains_peer_ranks_and_full_median_on_resumed_pages() {
+    let server = ResearchProcess::start(Settings::default());
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut grpc = ResearchClient::new(channel);
+    let route = "/v1/universe/sector-valuation";
+    let mut settings = json!({
+        "membership_csv": MEMBERSHIP,
+        "issuer_links_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-universe-valuation-links.csv"),
+        "filings_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-universe-valuation-filings.csv"),
+        "capitalization_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-universe-valuation-market-caps.csv"),
+        "sectors_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-universe-sectors.csv"),
+        "effective_at": utc("14:10:00"), "known_at": utc("14:16:00"),
+        "metric": "price-earnings", "basis": "annual", "limit": 1,
+    });
+    assert_eq!(
+        rest(&server, route, Some(FORMULA_TOKEN), &settings).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let expected = frames(&server, route, &settings).await;
+    assert_eq!(expected.len(), 2);
+    for offset in [0, 1] {
+        settings["offset"] = json!(offset);
+        let rest_page = page(&server, route, &settings).await.0;
+        assert_eq!(expected[offset]["page"], rest_page);
+        let mut request = tonic::Request::new(
+            serde_json::from_value::<SectorValuationQuery>(settings.clone()).unwrap(),
+        );
+        request.metadata_mut().insert(
+            "authorization",
+            format!("Bearer {SCREEN_TOKEN}").parse().unwrap(),
+        );
+        let typed = grpc
+            .screen_sector_valuation(request)
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(serde_json::to_value(typed).unwrap(), rest_page);
+        let group = &rest_page["groups"][0];
+        assert_eq!(group["member_count"], 2);
+        assert_eq!(group["covered_count"], 2);
+        assert_eq!(group["median_ticks"], "9500000");
+        assert_eq!(group["listings"][0]["sector_rank"], offset + 1);
+    }
+    assert_eq!(frames(&server, route, &settings).await, expected[1..]);
+    settings["offset"] = json!(0);
+    settings["known_at"] = json!(utc("14:11:59"));
+    let no_cap = page(&server, route, &settings).await.0;
+    let group = &no_cap["groups"][0];
+    assert_eq!(group["sector"], "Financials");
+    assert_eq!(group["covered_count"], 0);
+    assert!(group["median_ticks"].is_null());
+    assert_eq!(group["listings"][0]["ranking"]["status"], "missing-cap");
 }

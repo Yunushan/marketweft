@@ -11,6 +11,7 @@ service Research {
   rpc GetMacroCalendar(MacroCalendarQuery) returns (MacroCalendarPage);
   rpc ScreenUniverse(ScreenQuery) returns (ScreenPage);
   rpc ScreenUniverseValuation(UniverseValuationQuery) returns (UniverseValuationPage);
+  rpc ScreenSectorValuation(SectorValuationQuery) returns (SectorValuationPage);
   rpc GetSectorHeatmap(SectorHeatmapQuery) returns (SectorHeatmapPage);
   rpc GetSectorTotalReturnHeatmap(SectorTotalReturnHeatmapQuery) returns (SectorTotalReturnHeatmapPage);
   rpc GetSectorNetTotalReturnHeatmap(SectorTotalReturnHeatmapQuery) returns (SectorTotalReturnHeatmapPage);
@@ -1079,6 +1080,48 @@ message UniverseValuationPage {
   uint32 offset = 7;
   optional uint32 next_offset = 8;
   repeated UniverseValuationRankRow rows = 9;
+}
+
+message SectorValuationQuery {
+  string membership_csv = 1;
+  string issuer_links_csv = 2;
+  string filings_csv = 3;
+  string capitalization_csv = 4;
+  string sectors_csv = 5;
+  string effective_at = 6;
+  string known_at = 7;
+  string metric = 8;
+  string basis = 9;
+  optional uint64 offset = 10;
+  optional uint64 limit = 11;
+}
+
+message SectorValuationListing {
+  UniverseValuationRankRow ranking = 1;
+  optional uint32 sector_rank = 2;
+  optional int64 classification_effective_at = 3;
+  optional int64 classification_observed_at = 4;
+}
+
+message SectorValuationGroup {
+  optional string sector = 1;
+  uint32 member_count = 2;
+  uint32 covered_count = 3;
+  optional string median_ticks = 4;
+  repeated SectorValuationListing listings = 5;
+}
+
+message SectorValuationPage {
+  string universe = 1;
+  string effective_at = 2;
+  string known_at = 3;
+  string metric = 4;
+  string basis = 5;
+  uint32 total_rows = 6;
+  uint32 covered_count = 7;
+  uint32 offset = 8;
+  optional uint32 next_offset = 9;
+  repeated SectorValuationGroup groups = 10;
 }
 
 message UniverseTotalReturnScreenQuery {

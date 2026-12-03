@@ -56,3 +56,34 @@ class UniverseValuationTest(unittest.TestCase):
                              (2, n, 1 if n == 0 else None))
             self.assertEqual(page["rows"][0]["listing_id"], tied.rows[n].listing_id)
             self.assertEqual(page["rows"][0]["multiple_ticks"], "15000000")
+
+    def test_sector_valuation_replays_classification_and_retains_full_median_on_resumed_mcp_page(self):
+        arguments = {**SETTINGS, "sectors_csv": fixture("universe-sectors"),
+                     "effective_at": utc("14:10:00"), "known_at": utc("14:16:00")}
+        report = self.engine.screen_sector_valuation(**arguments)
+        technology, = report.groups
+        self.assertEqual((technology.sector, technology.member_count, technology.covered_count, technology.median_ticks),
+                         ("Technology", 2, 2, 9_500_000))
+        self.assertEqual([(row.ranking.listing_id, row.sector_rank) for row in technology.listings],
+                         [("BETA-001", 1), ("ALFA-001", 2)])
+        self.assertEqual(technology.listings[0].classification_observed_at, seconds("14:16:00"))
+        early = self.engine.screen_sector_valuation(**{**arguments, "known_at": utc("14:11:59")})
+        self.assertEqual((early.groups[0].sector, early.groups[0].covered_count, early.groups[0].median_ticks),
+                         ("Financials", 0, None))
+        self.assertEqual(self.engine.screen_sector_valuation(**arguments), report)
+
+        replies = self.mcp_replies([
+            mcp_request("tools/call", 3 + offset, {"name": mcp.SECTOR_VALUATION_TOOL_NAME,
+                        "arguments": {**arguments, "limit": 1, "offset": offset}})
+            for offset in range(2)
+        ])
+        for offset in range(2):
+            payload = replies[3 + offset]["result"]
+            result = payload["structuredContent"]
+            self.assertEqual(json.loads(payload["content"][0]["text"]), result)
+            self.assertEqual((result["total_rows"], result["covered_count"], result["next_offset"]),
+                             (2, 2, 1 if offset == 0 else None))
+            group, = result["groups"]
+            self.assertEqual((group["member_count"], group["covered_count"], group["median_ticks"]),
+                             (2, 2, "9500000"))
+            self.assertEqual(group["listings"][0]["sector_rank"], offset + 1)

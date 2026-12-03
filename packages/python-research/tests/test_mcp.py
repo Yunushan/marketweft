@@ -72,6 +72,7 @@ class McpTest(unittest.TestCase):
                           mcp.NET_SECTOR_COMPARISON_TOOL_NAME,
                           mcp.RANK_COMPARISON_TOOL_NAME, mcp.LINKED_RANK_COMPARISON_TOOL_NAME,
                           mcp.NET_LINKED_RANK_COMPARISON_TOOL_NAME, mcp.FINANCIAL_TOOL_NAME, mcp.UNIVERSE_VALUATION_TOOL_NAME,
+                          mcp.SECTOR_VALUATION_TOOL_NAME,
                           mcp.OPTION_SNAPSHOT_TOOL_NAME, mcp.AMERICAN_OPTION_TOOL_NAME, mcp.MONTHLY_RETURNS_TOOL_NAME,
                           mcp.MACRO_CALENDAR_TOOL_NAME, mcp.PORTFOLIO_SCENARIOS_TOOL_NAME, mcp.PORTFOLIO_FX_TOOL_NAME,
                           mcp.EQUITY_CONCENTRATION_TOOL_NAME, mcp.EQUITY_TARGET_TOOL_NAME,

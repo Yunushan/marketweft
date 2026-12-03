@@ -265,6 +265,10 @@ and ranks first at 9x at known 14:12. At effective 14:20 and known 14:23
 both members share rank 1 at 15x. Known 14:25 removes ALFA from that result.
 The archive includes the separate universe-valuation links, filings and
 market-cap files. Rewind to reproduce the valuation CSV.
+Load the sector valuation demo in Valuation ranking to add sector ranks.
+At effective 14:10 and known 14:12, BETA ranks in Financials with a 9x median.
+At known 14:16 it moves to Technology and the combined median is 9.5x.
+Use universe-sectors.csv with the valuation files to supply the same classifications.
 Expand Compare total-return ranks at two cutoffs to compare linked rankings.
 With the close withdrawal demo, compare the 14:20 UTC effective close at
 known 14:22:59 and 14:23. BETA-001 becomes unranked on the after side.

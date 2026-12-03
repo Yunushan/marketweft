@@ -153,7 +153,7 @@ pub fn screen_universe_valuation<'a>(
         })
         .collect::<Vec<_>>();
     rows.sort_unstable_by(|left, right| {
-        match (ratio(left), ratio(right)) {
+        match (valuation_ratio(left), valuation_ratio(right)) {
             (Some(left), Some(right)) => compare_ratio(left, right),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
@@ -164,7 +164,9 @@ pub fn screen_universe_valuation<'a>(
     let mut prior = None;
     let mut rank = 0;
     for (index, row) in rows.iter_mut().enumerate() {
-        let Some(value) = ratio(row) else { break };
+        let Some(value) = valuation_ratio(row) else {
+            break;
+        };
         if prior.is_none_or(|previous| compare_ratio(previous, value) != Ordering::Equal) {
             rank = index + 1;
         }
@@ -309,7 +311,7 @@ fn valuation_row<'a>(
     row
 }
 
-fn ratio(row: &UniverseValuationRow<'_>) -> Option<(u128, u128)> {
+pub(crate) fn valuation_ratio(row: &UniverseValuationRow<'_>) -> Option<(u128, u128)> {
     row.multiple_ticks?;
     Some((
         row.market_cap?.ticks as u128,
@@ -321,11 +323,10 @@ fn compare_ratio((a, b): (u128, u128), (c, d): (u128, u128)) -> Ordering {
     WideUnsigned::product(a, d).cmp(&WideUnsigned::product(c, b))
 }
 
-pub(crate) fn valuation_screen_wire(
+pub(crate) fn valuation_sources(
     payload: &str,
     [membership_bytes, link_bytes, filing_bytes]: [usize; 3],
-    query: ValuationScreenQuery,
-) -> Result<(String, String), String> {
+) -> Result<(&str, &str, &str, &str), String> {
     let (membership, payload) = payload
         .split_at_checked(membership_bytes)
         .ok_or("Invalid membership CSV boundary.")?;
@@ -335,59 +336,72 @@ pub(crate) fn valuation_screen_wire(
     let (filings, caps) = payload
         .split_at_checked(filing_bytes)
         .ok_or("Invalid filing CSV boundary.")?;
+    Ok((membership, links, filings, caps))
+}
+
+pub(crate) fn valuation_screen_wire(
+    payload: &str,
+    sizes: [usize; 3],
+    query: ValuationScreenQuery,
+) -> Result<(String, String), String> {
+    let (membership, links, filings, caps) = valuation_sources(payload, sizes)?;
     let universe = crate::parse_universe(membership)?;
     let book = FinancialBook::parse(filings, caps)?;
     let rows = screen_universe_valuation(&universe, &book, links, query)?;
     let mut text = String::new();
     for row in rows {
-        let member = row.membership;
-        write!(
-            text,
-            "R\t{}\t{}\t{}\t{}\t{}",
-            member.listing_id,
-            member.instrument,
-            member.change_id,
-            member.effective_at,
-            member.observed_at
-        )
-        .unwrap();
-        if let Some(link) = row.issuer_link {
-            write!(
-                text,
-                "\t{}\t{}\t{}",
-                link.issuer_id.unwrap_or_default(),
-                link.effective_at,
-                link.observed_at
-            )
-            .unwrap();
-        } else {
-            text.push_str("\t\t\t");
-        }
-        write!(
-            text,
-            "\t{}\t{}\t{}\t{}",
-            optional(row.rank),
-            row.status.as_str(),
-            optional(row.multiple_ticks),
-            optional(row.denominator_ticks)
-        )
-        .unwrap();
-        if let Some(cap) = row.market_cap {
-            write!(
-                text,
-                "\t{}\t{}\t{}\t{}\t{}",
-                cap.source_id, cap.at, cap.observed_at, cap.currency, cap.ticks
-            )
-            .unwrap();
-        } else {
-            text.push_str("\t\t\t\t\t");
-        }
-        writeln!(text, "\t{}", row.filings.len()).unwrap();
-        for filing in row.filings {
-            write_financial_filing(&mut text, 'F', filing);
-        }
+        append_valuation_row(&mut text, &row);
     }
     Ok((universe.name().to_owned(), text))
+}
+
+pub(crate) fn append_valuation_row(text: &mut String, row: &UniverseValuationRow<'_>) {
+    let member = row.membership;
+    write!(
+        text,
+        "R\t{}\t{}\t{}\t{}\t{}",
+        member.listing_id,
+        member.instrument,
+        member.change_id,
+        member.effective_at,
+        member.observed_at
+    )
+    .unwrap();
+    if let Some(link) = row.issuer_link {
+        write!(
+            text,
+            "\t{}\t{}\t{}",
+            link.issuer_id.unwrap_or_default(),
+            link.effective_at,
+            link.observed_at
+        )
+        .unwrap();
+    } else {
+        text.push_str("\t\t\t");
+    }
+    write!(
+        text,
+        "\t{}\t{}\t{}\t{}",
+        optional(row.rank),
+        row.status.as_str(),
+        optional(row.multiple_ticks),
+        optional(row.denominator_ticks)
+    )
+    .unwrap();
+    if let Some(cap) = row.market_cap {
+        write!(
+            text,
+            "\t{}\t{}\t{}\t{}\t{}",
+            cap.source_id, cap.at, cap.observed_at, cap.currency, cap.ticks
+        )
+        .unwrap();
+    } else {
+        text.push_str("\t\t\t\t\t");
+    }
+    writeln!(text, "\t{}", row.filings.len()).unwrap();
+    for filing in &row.filings {
+        write_financial_filing(text, 'F', filing);
+    }
 }
 
 fn optional(value: Option<impl ToString>) -> String {

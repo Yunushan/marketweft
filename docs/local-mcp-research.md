@@ -213,6 +213,10 @@ Pass `cash_dividends_csv` to apply dividends known by the cutoff with an ex-date
 
 For the example April American 90-strike call, the USD 16.234568 midpoint yields 31.18% at the 14:04 UTC report and 32.53% after the 14:06 UTC revision. The revised result carries USD 1 and USD 9 cash reports. At 14:07 UTC only the USD 9 report remains. [Cash-dividend option fixtures and replay](option-chain.md#discrete-cash-dividends).
 
+## Sector valuation ranks
+
+Call `screen_sector_valuation_as_of` with the universe valuation inputs and `sectors_csv`. The read-only result includes sector ranks, exact median strings, universe and sector coverage, and each returned listing's underlying valuation and classification evidence. Reuse the same inputs and `next_offset` to resume through the listings. Sector and universe totals refer to the full query at every offset. [Cutoff fixture](financial-statements.md#sector-valuation-ranks).
+
 ## Universe valuation ranks
 
 Call `screen_universe_valuation_as_of` with the membership, issuer links, filings and capitalization CSVs, exact UTC effective and known times, metric and basis. Each read-only page reports stable listing IDs, ranks and full source evidence. Its signed amounts and multiple ticks are decimal strings. Resume with the same cutoffs, inputs and returned `next_offset`. [Valuation fixture](financial-statements.md#valuation-screen).

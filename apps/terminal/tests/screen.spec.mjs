@@ -913,8 +913,76 @@ test('offline valuation screens rank exact reports through membership changes an
     const buffer = await readFile(new URL('../../../crates/core/tests/fixtures/' + name, import.meta.url))
     await valuation.getByLabel(label, { exact: true }).setInputFiles({ name, mimeType: 'text/csv', buffer })
   }
-  await valuation.getByLabel('I may display and analyze the issuer links, filings and capitalization.').check()
+  await valuation.getByLabel('I may display and analyze the valuation sources, including any sector classifications.').check()
   await valuation.getByRole('button', { name: 'Apply valuation sources' }).click()
   await expect(valuation.getByRole('button', { name: 'Download valuation rankings CSV' })).toBeDisabled()
   await expect(alfa).toContainText('2×')
+})
+
+test('offline sector valuation ranks follow known classifications, membership and missing capitalization', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  const screen = await openDemo(page)
+  await screen.getByText('Valuation ranking', { exact: true }).click()
+  const valuation = screen.getByRole('region', { name: 'Universe valuation screen', exact: true })
+  await valuation.getByRole('button', { name: 'Load sector valuation demo' }).click()
+  const sectors = valuation.getByRole('region', { name: 'Sector valuation ranks', exact: true })
+  const technology = sectors.getByRole('region', { name: 'Technology', exact: true })
+  const financials = sectors.getByRole('region', { name: 'Financials', exact: true })
+  const query = async (effective, known) => {
+    await page.getByLabel('Effective time (UTC)').fill(utc(effective))
+    await page.getByLabel('Known time (UTC)').fill(utc(known))
+    await page.getByRole('button', { name: 'Run as-of query' }).click()
+  }
+  const button = sectors.getByRole('button', { name: 'Download sector valuation CSV' })
+  const download = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), button.click()])
+    expect(file.suggestedFilename()).toBe('sector-valuation-ranks.csv')
+    return readFile(await file.path(), 'utf8')
+  }
+  await query('14:05:00', '14:05:00')
+  await expect(financials).toHaveCount(0)
+  await expect(technology).toContainText('1 of 1 valued · Median 10×')
+  await query('14:10:00', '14:11:59')
+  await expect(financials).toContainText('0 of 1 valued · Median unavailable')
+  await expect(financials.getByRole('row', { name: /BETA-001/ })).toContainText('Missing exact capitalization')
+  const original = await download()
+  await query('14:10:00', '14:12:00')
+  await expect(financials).toContainText('1 of 1 valued · Median 9×')
+  await query('14:10:00', '14:16:00')
+  await expect(financials).toHaveCount(0)
+  await expect(technology).toContainText('2 of 2 valued · Median 9.5×')
+  await expect(technology.getByRole('row', { name: /BETA-001/ })).toContainText(utc('14:16:00'))
+  await expect(technology.getByRole('row', { name: /ALFA-001/ }).getByRole('cell').first()).toHaveText('2')
+  expect(await download()).toContain('9500000')
+  await query('14:20:00', '14:23:00')
+  await expect(technology).toContainText('Median 15×')
+  for (const id of ['ALFA-001', 'BETA-001']) {
+    await expect(technology.getByRole('row', { name: new RegExp(id) }).getByRole('cell').first()).toHaveText('1')
+  }
+  await query('14:20:00', '14:25:00')
+  await expect(technology).toContainText('1 of 1 valued · Median 15×')
+  await expect(technology.getByRole('row', { name: /ALFA-001/ })).toHaveCount(0)
+  await query('14:10:00', '14:11:59')
+  expect(await download()).toBe(original)
+  await valuation.getByLabel('Universe valuation basis').selectOption('trailing')
+  await valuation.getByLabel('Valuation metric').selectOption('price-sales')
+  await query('14:10:00', '14:16:00')
+  await expect(technology).toContainText('1 of 2 valued · Median 2×')
+
+  for (const [label, filename] of [
+    ['Listing issuer links CSV', 'synthetic-universe-valuation-links.csv'],
+    ['Universe valuation filings CSV', 'synthetic-universe-valuation-filings.csv'],
+    ['Universe capitalization CSV', 'synthetic-universe-valuation-market-caps.csv'],
+    ['Valuation sector classifications CSV (optional)', 'synthetic-universe-sectors.csv'],
+  ]) {
+    const buffer = await readFile(new URL('../../../crates/core/tests/fixtures/' + filename, import.meta.url))
+    await valuation.getByLabel(label, { exact: true }).setInputFiles({ name: filename, mimeType: 'text/csv', buffer })
+  }
+  await valuation.getByLabel('I may display and analyze the valuation sources, including any sector classifications.').check()
+  await valuation.getByRole('button', { name: 'Apply valuation sources' }).click()
+  await expect(button).toBeDisabled()
+  await expect(technology).toContainText('Median 2×')
 })

@@ -1022,6 +1022,35 @@ class UniverseValuationReport:
 
 
 @dataclass(frozen=True)
+class SectorValuationListing:
+    ranking: UniverseValuationRow
+    sector_rank: int | None
+    classification_effective_at: int | None
+    classification_observed_at: int | None
+
+
+@dataclass(frozen=True)
+class SectorValuationGroup:
+    sector: str | None
+    member_count: int
+    covered_count: int
+    median_ticks: int | None
+    listings: tuple[SectorValuationListing, ...]
+
+
+@dataclass(frozen=True)
+class SectorValuationReport:
+    universe: str
+    effective_at: int
+    known_at: int
+    metric: str
+    basis: str
+    member_count: int
+    covered_count: int
+    groups: tuple[SectorValuationGroup, ...]
+
+
+@dataclass(frozen=True)
 class FinancialMultiple:
     kind: str
     units: int | None = None
@@ -3117,6 +3146,12 @@ def _universe_valuation_result(
     output: bytes, effective: int, known: int, metric: str, basis: str,
 ) -> UniverseValuationReport:
     universe, lines = _response(output, "marketweft-universe-valuation")
+    return _valuation_rows(universe, lines, effective, known, metric, basis)
+
+
+def _valuation_rows(
+    universe: str, lines: list[str], effective: int, known: int, metric: str, basis: str,
+) -> UniverseValuationReport:
     if (not _IDENTITY.fullmatch(universe) or not lines or len(lines) > 25001
             or lines[0].split("\t") != ["H", str(effective), str(known), metric, basis]):
         raise ResearchError("Invalid universe valuation response or cutoffs.")
@@ -3189,6 +3224,110 @@ def _universe_valuation_result(
         rows.append(UniverseValuationRow(listing, instrument, change, at, observed, link, rank, status,
                                          value, amount, cap, tuple(filings)))
     return UniverseValuationReport(universe, effective, known, metric, basis, tuple(rows))
+
+
+def _valuation_wire(protocol: str, sources: tuple[str, ...], times: tuple[str, str], metric: str, basis: str):
+    if metric not in _VALUATION_METRICS or basis not in _VALUATION_BASES:
+        raise ValueError("Choose a supported valuation metric and basis.")
+    if any(not isinstance(at, str) or not _UTC.fullmatch(at) for at in times):
+        raise ValueError("Use exact UTC valuation and knowledge cutoffs.")
+    seconds = tuple(_epoch_second(datetime.fromisoformat(at[:-1])) for at in times)
+    if any(not isinstance(source, str) for source in sources):
+        raise ValueError("Provide valuation sources as CSV text.")
+    csvs = tuple(source.encode("utf-8") for source in sources)
+    if any(len(source) > _MAX_FINANCIAL_CSV for source in csvs):
+        raise ValueError("Each valuation CSV accepts at most 1 MiB.")
+    header = "\t".join((protocol, "1", *(str(len(source)) for source in csvs), *times, metric, basis)).encode("ascii")
+    return header + b"\n" + b"".join(csvs), seconds
+
+
+def _sector_valuation_result(
+    raw: bytes, effective: int, known: int, metric: str, basis: str,
+) -> SectorValuationReport:
+    universe, lines = _response(raw, "marketweft-sector-valuation")
+    if not lines or len(lines) > 35001:
+        raise ResearchError("Invalid sector valuation response length.")
+    summaries = {}
+    valuation_lines = [lines[0]]
+    classifications = []
+    index = 1
+    while index < len(lines) and lines[index].startswith("G\t"):
+        fields = lines[index].split("\t")
+        if len(fields) != 5:
+            raise ResearchError("Invalid sector valuation group.")
+        _, name, members, covered, median = fields
+        member_count, covered_count = _whole(members), _whole(covered)
+        sector = name or None
+        if (sector in summaries or not 0 <= covered_count <= member_count <= 5000 or member_count == 0
+                or sector and not re.fullmatch(r"[A-Za-z0-9 ._\-/&]{1,40}", sector)
+                or bool(median) != bool(sector and covered_count)):
+            raise ResearchError("Invalid sector valuation totals or name.")
+        summaries[sector] = (member_count, covered_count, _financial_amount(median) if median else None)
+        index += 1
+    expected_sectors = sorted(summaries, key=lambda name: (name is None, name or ""))
+    if list(summaries) != expected_sectors:
+        raise ResearchError("Unexpected sector valuation group order.")
+    while index < len(lines):
+        fields = lines[index].split("\t")
+        if len(fields) != 5 or fields[0] != "S" or index + 1 >= len(lines):
+            raise ResearchError("Invalid sector valuation classification.")
+        _, name, place, effective_at, observed_at = fields
+        sector = name or None
+        rank = _whole(place) if place else None
+        classified = _whole(effective_at) if effective_at else None
+        observed = _whole(observed_at) if observed_at else None
+        if (sector not in summaries or (classified is None) != (observed is None)
+                or sector is not None and classified is None
+                or classified is not None and not (_MIN_UTC_SECOND <= classified <= effective
+                                                    and _MIN_UTC_SECOND <= observed <= known)
+                or sector is None and rank is not None):
+            raise ResearchError("Sector classification lies outside its cutoff or group.")
+        ranked = lines[index + 1].split("\t")
+        if len(ranked) != 19 or ranked[0] != "R":
+            raise ResearchError("Missing underlying sector valuation ranking.")
+        count = _whole(ranked[18])
+        if not 0 <= count <= 4 or index + 2 + count > len(lines):
+            raise ResearchError("Invalid sector valuation filing count.")
+        classifications.append((sector, rank, classified, observed))
+        valuation_lines.extend(lines[index + 1:index + 2 + count])
+        index += count + 2
+    report = _valuation_rows(universe, valuation_lines, effective, known, metric, basis)
+    listings = {name: [] for name in summaries}
+    for ranking, (sector, rank, classified, observed) in zip(report.rows, classifications):
+        listings[sector].append(SectorValuationListing(ranking, rank, classified, observed))
+    groups = []
+    for sector, (member_count, covered_count, median) in summaries.items():
+        members = listings[sector]
+        ranked = [item for item in members if item.ranking.rank is not None]
+        if len(members) != member_count or len(ranked) != covered_count:
+            raise ResearchError("Sector valuation coverage does not match the listing rows.")
+        if sector is not None:
+            prior = peer_rank = None
+            for position, listing in enumerate(ranked, 1):
+                if listing.ranking.rank != prior:
+                    prior, peer_rank = listing.ranking.rank, position
+                if listing.sector_rank != peer_rank:
+                    raise ResearchError("Unexpected sector competition rank.")
+            if any(item.sector_rank is not None for item in members[covered_count:]):
+                raise ResearchError("An unvalued member received a sector rank.")
+            if ranked and median != _sector_median_ticks(ranked):
+                raise ResearchError("Sector median does not match exact constituent valuations.")
+        groups.append(SectorValuationGroup(sector, member_count, covered_count, median, tuple(members)))
+    return SectorValuationReport(universe, effective, known, metric, basis, len(report.rows),
+                                 sum(group.covered_count for group in groups), tuple(groups))
+
+
+def _sector_median_ticks(ranked: list[SectorValuationListing]) -> int:
+    middle = len(ranked) // 2
+    right = ranked[middle].ranking
+    if len(ranked) % 2:
+        return right.multiple_ticks
+    left = ranked[middle - 1].ranking
+    numerator = (left.market_cap.ticks * right.denominator_ticks
+                 + right.market_cap.ticks * left.denominator_ticks) * 1000000
+    denominator = 2 * left.denominator_ticks * right.denominator_ticks
+    whole, rest = divmod(numerator, denominator)
+    return whole + (2 * rest >= denominator)
 
 
 def _financial_result(output: bytes, requested_issuer: str) -> FinancialSnapshot:
@@ -4203,21 +4342,22 @@ class ResearchEngine:
         effective_at: str, known_at: str, metric: str, basis: str,
     ) -> UniverseValuationReport:
         """Rank active listings by an annual or trailing valuation multiple."""
-        if metric not in _VALUATION_METRICS or basis not in _VALUATION_BASES:
-            raise ValueError("Choose a supported valuation metric and basis.")
-        if any(not isinstance(at, str) or not _UTC.fullmatch(at) for at in (effective_at, known_at)):
-            raise ValueError("Use exact UTC valuation and knowledge cutoffs.")
-        effective, known = (_epoch_second(datetime.fromisoformat(at[:-1])) for at in (effective_at, known_at))
-        sources = (membership_csv, issuer_links_csv, filings_csv, capitalization_csv)
-        if any(not isinstance(source, str) for source in sources):
-            raise ValueError("Provide valuation sources as CSV text.")
-        csvs = tuple(source.encode("utf-8") for source in sources)
-        if any(len(source) > _MAX_FINANCIAL_CSV for source in csvs):
-            raise ValueError("Each universe valuation CSV accepts at most 1 MiB.")
-        header = "\t".join(("marketweft-universe-valuation", "1", *(str(len(source)) for source in csvs),
-                            effective_at, known_at, metric, basis)).encode("ascii")
-        output = self._invoke(header + b"\n" + b"".join(csvs), "universe-valuation")
-        return _universe_valuation_result(output, effective, known, metric, basis)
+        request, (effective, known) = _valuation_wire(
+            "marketweft-universe-valuation", (membership_csv, issuer_links_csv, filings_csv, capitalization_csv),
+            (effective_at, known_at), metric, basis,
+        )
+        return _universe_valuation_result(self._invoke(request, "universe-valuation"), effective, known, metric, basis)
+
+    def screen_sector_valuation(
+        self, membership_csv: str, issuer_links_csv: str, filings_csv: str, capitalization_csv: str, sectors_csv: str, *,
+        effective_at: str, known_at: str, metric: str, basis: str,
+    ) -> SectorValuationReport:
+        """Group independently known listings and valuation evidence by sector."""
+        request, (effective, known) = _valuation_wire(
+            "marketweft-sector-valuation", (sectors_csv, membership_csv, issuer_links_csv, filings_csv, capitalization_csv),
+            (effective_at, known_at), metric, basis,
+        )
+        return _sector_valuation_result(self._invoke(request, "sector-valuation"), effective, known, metric, basis)
 
     def financial_snapshot(
         self,

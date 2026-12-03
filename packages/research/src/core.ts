@@ -894,6 +894,27 @@ export type UniverseValuationReport = {
   rows: UniverseValuationRow[];
 };
 
+export type SectorValuationListing = {
+  ranking: UniverseValuationRow;
+  sectorRank: number | null;
+  classificationEffectiveAt: number | null;
+  classificationObservedAt: number | null;
+};
+
+export type SectorValuationGroup = {
+  sector: string | null;
+  memberCount: number;
+  coveredCount: number;
+  medianTicks: bigint | null;
+  listings: SectorValuationListing[];
+};
+
+export type SectorValuationReport = Omit<UniverseValuationReport, 'rows'> & {
+  memberCount: number;
+  coveredCount: number;
+  groups: SectorValuationGroup[];
+};
+
 export interface FinancialIssuer {
   id: string;
   suggestedAt: number;
@@ -2078,6 +2099,8 @@ export interface MarketCore {
     before: ScreenCutoff, after: ScreenCutoff): HeatmapComparison;
   universeValuationScreen(membership: string, issuerLinks: string, filings: string, caps: string,
     query: UniverseValuationQuery): UniverseValuationReport;
+  sectorValuationScreen(membership: string, issuerLinks: string, filings: string, caps: string, sectors: string,
+    query: UniverseValuationQuery): SectorValuationReport;
   financialIndex(filings: string, caps: string): FinancialIssuer[];
   financialAsOf(filings: string, caps: string, issuer: string, at: string, known: string): Valuation;
   financialSnapshot(filings: string, caps: string, issuer: string, at: string, known: string): FinancialSnapshot;
@@ -2338,6 +2361,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_sector_heatmap(membershipBytes: number, priceBytes: number): number;
   mw_compare_sector_heatmaps(membershipBytes: number, priceBytes: number): number;
   mw_universe_valuation(): number;
+  mw_sector_valuation(): number;
   mw_financial_index(filingBytes: number): number;
   mw_financial_as_of(filingBytes: number): number;
   mw_financial_snapshot(filingBytes: number): number;
@@ -2691,12 +2715,12 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     return { sourceId, at: Number(time), observedAt: Number(obs), currency, ticks: BigInt(cap) };
   }
 
-  function decodeUniverseValuation(text: string, query: UniverseValuationQuery): UniverseValuationReport {
+  function decodeUniverseValuation(text: string, query: UniverseValuationQuery, expectedProtocol: string): UniverseValuationReport {
     const lines = text.slice(0, -1).split('\n');
     const [protocol, version, universe] = lines[0]?.split('\t') ?? [];
     const [tag, effective, known, metric, basis] = lines[1]?.split('\t') ?? [];
     const effectiveAt = Number(effective), knownAt = Number(known);
-    if (!text.endsWith('\n') || protocol !== 'marketweft-universe-valuation' || version !== '1' || !universe
+    if (!text.endsWith('\n') || protocol !== expectedProtocol || version !== '1' || !universe
       || tag !== 'H' || metric !== query.metric || basis !== query.basis
       || effectiveAt !== Date.parse(query.effectiveAt) / 1000 || knownAt !== Date.parse(query.knownAt) / 1000) {
       throw new Error('Invalid universe valuation response or cutoff.');
@@ -2726,6 +2750,64 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       index += count;
     }
     return { universe, effectiveAt, knownAt, metric, basis, rows };
+  }
+
+  function valuationInput(protocol: string, csvs: string[], query: UniverseValuationQuery) {
+    const { effectiveAt, knownAt, metric, basis } = query;
+    if (![effectiveAt, knownAt].every(at => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(at))
+      || !['price-earnings', 'price-sales', 'price-book'].includes(metric) || !['annual', 'trailing'].includes(basis)) {
+      throw new Error('Use exact UTC cutoffs and a supported valuation metric and basis.');
+    }
+    const lengths = csvs.map(csv => encoder.encode(csv).length);
+    textInput([protocol, 1, ...lengths, effectiveAt, knownAt, metric, basis].join('\t') + '\n' + csvs.join(''));
+  }
+
+  function decodeSectorValuation(text: string, query: UniverseValuationQuery, protocol: string): SectorValuationReport {
+    const [header, cutoffs, ...lines] = text.slice(0, -1).split('\n');
+    const rankingLines = [header, cutoffs];
+    const groups = new Map<string | null, SectorValuationGroup>();
+    const classifications: (Omit<SectorValuationListing, 'ranking'> & { sector: string | null })[] = [];
+    const optionalWhole = (value: string) => value === '' ? null : Number(value);
+    if (!text.endsWith('\n')) throw new Error('Invalid sector valuation response.');
+    for (const line of lines) {
+      const [tag, name, first, second, third, ...extra] = line.split('\t');
+      if (tag === 'G') {
+        const sector = name || null;
+        const memberCount = Number(first), coveredCount = Number(second);
+        if (extra.length || third === undefined || groups.has(sector) || classifications.length
+          || !Number.isSafeInteger(memberCount) || !Number.isSafeInteger(coveredCount)
+          || memberCount < 1 || coveredCount < 0 || coveredCount > memberCount
+          || (Boolean(sector) && coveredCount > 0) !== (third !== '')) {
+          throw new Error('Invalid sector valuation group.');
+        }
+        groups.set(sector, { sector, memberCount, coveredCount, medianTicks: financialAmount(third), listings: [] });
+      } else if (tag === 'S') {
+        const sector = name || null;
+        if (extra.length || third === undefined || !groups.has(sector) || Boolean(second) !== Boolean(third)
+          || (sector ? second === '' : first !== '')) throw new Error('Invalid sector valuation classification.');
+        classifications.push({ sector, sectorRank: optionalWhole(first),
+          classificationEffectiveAt: optionalWhole(second), classificationObservedAt: optionalWhole(third) });
+      } else if (tag === 'R' || tag === 'F') {
+        rankingLines.push(line);
+      } else {
+        throw new Error('Invalid sector valuation evidence.');
+      }
+    }
+    const { rows, ...summary } = decodeUniverseValuation(rankingLines.join('\n') + '\n', query, protocol);
+    if (rows.length !== classifications.length) throw new Error('Incomplete sector valuation classifications.');
+    for (let index = 0; index < rows.length; index++) {
+      const { sector, ...classification } = classifications[index];
+      const group = groups.get(sector)!;
+      group.listings.push({ ranking: rows[index], ...classification });
+    }
+    for (const group of groups.values()) {
+      if (group.listings.length !== group.memberCount
+        || group.listings.filter(({ ranking }) => ranking.rank !== null).length !== group.coveredCount) {
+        throw new Error('Sector valuation coverage does not match the listing evidence.');
+      }
+    }
+    return { ...summary, memberCount: rows.length, coveredCount: rows.filter(row => row.rank !== null).length,
+      groups: Array.from(groups.values()) };
   }
 
   function financialQuery(filings: string, caps: string, issuer: string, at: string, known: string,
@@ -5761,16 +5843,14 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       return { before: decodeHeatmap(left), after: decodeHeatmap(right) };
     },
     universeValuationScreen(membership, issuerLinks, filings, caps, query) {
-      const csvs = [membership, issuerLinks, filings, caps];
-      const lengths = csvs.map(csv => encoder.encode(csv).length);
-      const { effectiveAt, knownAt, metric, basis } = query;
-      if (![effectiveAt, knownAt].every(at => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(at))
-        || !['price-earnings', 'price-sales', 'price-book'].includes(metric) || !['annual', 'trailing'].includes(basis)) {
-        throw new Error('Use exact UTC cutoffs and a supported valuation metric and basis.');
-      }
-      textInput(['marketweft-universe-valuation', 1, ...lengths, effectiveAt, knownAt, metric, basis].join('\t')
-        + '\n' + csvs.join(''));
-      return decodeUniverseValuation(decoder.decode(output(api.mw_universe_valuation())), query);
+      const protocol = 'marketweft-universe-valuation';
+      valuationInput(protocol, [membership, issuerLinks, filings, caps], query);
+      return decodeUniverseValuation(decoder.decode(output(api.mw_universe_valuation())), query, protocol);
+    },
+    sectorValuationScreen(membership, issuerLinks, filings, caps, sectors, query) {
+      const protocol = 'marketweft-sector-valuation';
+      valuationInput(protocol, [sectors, membership, issuerLinks, filings, caps], query);
+      return decodeSectorValuation(decoder.decode(output(api.mw_sector_valuation())), query, protocol);
     },
     financialIndex(filings, caps) {
       textInput(filings + caps);
