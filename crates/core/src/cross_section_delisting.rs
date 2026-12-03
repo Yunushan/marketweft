@@ -61,6 +61,39 @@ impl<'a> DelistingReplay<'a> {
             .schedule
             .next()
             .expect("a delisting checkpoint is pending");
+        self.reconcile(replay, effective, at)
+    }
+
+    pub fn restate(
+        &mut self,
+        replay: &mut Replay<'_>,
+        listing: &str,
+        effective: i64,
+        at: i64,
+    ) -> Result<(), String> {
+        // A restatement can create a position where the original delisting found zero shares.
+        let newly_held = replay.shares(listing) > 0
+            && replay
+                .prices
+                .universe
+                .for_listing(listing)
+                .is_some_and(|book| {
+                    book.as_of(effective.min(at), at)
+                        .first()
+                        .is_some_and(|change| change.action == UniverseAction::Delist)
+                });
+        if self.claims.contains_key(listing) || newly_held {
+            self.reconcile(replay, effective, at)?;
+        }
+        Ok(())
+    }
+
+    fn reconcile(
+        &mut self,
+        replay: &mut Replay<'_>,
+        effective: i64,
+        at: i64,
+    ) -> Result<(), String> {
         let through = effective.min(at);
         let delisted: BTreeMap<_, _> = replay
             .prices

@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "paper_split.rs"]
 mod split;
+pub(crate) use split::SplitBasisChange;
 pub use split::{SplitPosting, SplitSettlement};
 
 const MAX_EVENTS: usize = 20_000;
@@ -545,7 +546,7 @@ impl PaperAccount {
             -position.cost
         } else {
             let position = self.retired.remove(&key).ok_or(reject)?;
-            self.positions.insert(key, position);
+            self.set_split_position(&key, position);
             self.inventory_cost += position.cost;
             position.cost
         };

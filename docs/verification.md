@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.413.0 · Total-return strategy delisting cash
+
+- Native replay verifies payment for the original retired shares, recalculation on a late split, withdrawal of the split while retired, and reversal of proceeds when the delisting is canceled.
+- The TypeScript SDK and offline Chromium verify the original receipt prefix, the paid-claim change, later terms, restored share basis and exact cutoff rewind. The browser bundle includes both dated source fixtures.
+
 ## 0.412.0 · Delayed strategy fills across splits
 
 - Native replay checks out-of-order observations across a moved split, a fill priced exactly at a late split, and a previously paid dividend whose ex-date falls between execution and observation. It verifies original receipts, recalculated basis and cash, cancellation, and cutoff rewind.

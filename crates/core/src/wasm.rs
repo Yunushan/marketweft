@@ -2095,6 +2095,31 @@ pub extern "C" fn mw_cross_section_total_return_with_settlements(
     lookback_sessions: usize,
     net: u32,
 ) -> u32 {
+    mw_cross_section_total_return_with_delistings(
+        membership_bytes,
+        price_bytes,
+        calendar_bytes,
+        split_bytes,
+        dividend_bytes,
+        settlement_bytes,
+        0,
+        lookback_sessions,
+        net,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_cross_section_total_return_with_delistings(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    dividend_bytes: usize,
+    settlement_bytes: usize,
+    delisting_bytes: usize,
+    lookback_sessions: usize,
+    net: u32,
+) -> u32 {
     process(|input| {
         if net > 1 {
             return Err("Choose gross or reported-net total returns.".into());
@@ -2110,6 +2135,7 @@ pub extern "C" fn mw_cross_section_total_return_with_settlements(
                     split_bytes,
                     dividend_bytes,
                     settlement_bytes,
+                    delisting_bytes,
                 ],
                 lookback_sessions,
                 net: net == 1,
@@ -2138,7 +2164,7 @@ pub extern "C" fn mw_cross_section_split_settlements(
 
 enum CrossSectionOutput {
     TotalReturn {
-        lengths: [usize; 4],
+        lengths: [usize; 5],
         lookback_sessions: usize,
         net: bool,
     },
@@ -2217,7 +2243,7 @@ fn cross_section_input(
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
     if let CrossSectionOutput::TotalReturn {
-        lengths: [calendar, splits, dividends, settlements],
+        lengths: [calendar, splits, dividends, settlements, delistings],
         lookback_sessions,
         net,
     } = mode
@@ -2232,11 +2258,14 @@ fn cross_section_input(
         let (dividends, rest) = rest
             .split_at_checked(dividends)
             .ok_or("Invalid dividend report boundary.")?;
-        let (settlements, liquidity) = rest
+        let (settlements, rest) = rest
             .split_at_checked(settlements)
             .ok_or("Invalid split settlement report boundary.")?;
+        let (delistings, liquidity) = rest
+            .split_at_checked(delistings)
+            .ok_or("Invalid delisting report boundary.")?;
         let tape = crate::LiquidityTape::parse(&universe, liquidity)?;
-        let result = book.cross_section_total_return_with_settlements(
+        let result = book.cross_section_total_return_with_delistings(
             &tape,
             query,
             crate::CrossSectionTotalReturnSources {
@@ -2248,6 +2277,7 @@ fn cross_section_input(
                 dividends_csv: (!dividends.is_empty()).then_some(dividends),
             },
             (!settlements.is_empty()).then_some(settlements),
+            (!delistings.is_empty()).then_some(delistings),
         )?;
         let basis = if net {
             ReturnCashBasis::ReportedNet

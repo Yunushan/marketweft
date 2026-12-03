@@ -20,13 +20,22 @@ struct SplitStage<'a> {
     previous: Option<&'a SplitPosting>,
 }
 
-pub(crate) struct SplitBasisFill {
+pub(crate) struct SplitBasisMovement {
     pub(crate) event_index: usize,
-    pub(crate) price_at: i64,
+    pub(crate) at: i64,
     pub(crate) observed_at: i64,
-    pub(crate) side: Side,
-    pub(crate) shares: u64,
-    cash_delta: i128,
+    pub(crate) change: SplitBasisChange,
+}
+
+pub(crate) enum SplitBasisChange {
+    Fill {
+        side: Side,
+        shares: u64,
+        cash_delta: i128,
+    },
+    CorporatePosition {
+        retired: bool,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -104,47 +113,65 @@ impl PaperAccount {
             .max_by_key(|row| row.effective_at)
     }
 
-    pub(crate) fn split_basis_fills(
+    pub(crate) fn split_basis_movements(
         &self,
         instrument: &Instrument,
         from: i64,
-    ) -> Vec<SplitBasisFill> {
+    ) -> Vec<SplitBasisMovement> {
         let first = self
             .history
             .partition_point(|(event, _)| event.observed_at < from);
-        let mut fills: Vec<_> = self
+        let mut movements: Vec<_> = self
             .history
             .iter()
             .enumerate()
             .skip(first)
             .filter_map(|(event_index, (event, receipt))| {
-                let Action::Fill {
-                    order_id,
-                    shares,
-                    price_at,
-                    ..
-                } = &event.action
-                else {
-                    return None;
-                };
-                if receipt.rejection.is_some() || *price_at < from {
+                if receipt.rejection.is_some() {
                     return None;
                 }
-                let order = &self.orders[order_id];
-                (&order.instrument == instrument).then_some(SplitBasisFill {
+                let (at, change) = match &event.action {
+                    Action::Fill {
+                        order_id,
+                        shares,
+                        price_at,
+                        ..
+                    } if *price_at >= from => {
+                        let order = &self.orders[order_id];
+                        if &order.instrument != instrument {
+                            return None;
+                        }
+                        (
+                            *price_at,
+                            SplitBasisChange::Fill {
+                                side: order.side,
+                                shares: *shares,
+                                cash_delta: receipt.cash_delta,
+                            },
+                        )
+                    }
+                    Action::CorporatePosition {
+                        instrument: changed,
+                        retired,
+                        ..
+                    } if changed == instrument => (
+                        event.observed_at,
+                        SplitBasisChange::CorporatePosition { retired: *retired },
+                    ),
+                    _ => return None,
+                };
+                Some(SplitBasisMovement {
                     event_index,
-                    price_at: *price_at,
+                    at,
                     observed_at: event.observed_at,
-                    side: order.side,
-                    shares: *shares,
-                    cash_delta: receipt.cash_delta,
+                    change,
                 })
             })
             .collect();
-        // Known fills retain their accepted receipts. Inventory is rebuilt in execution time,
-        // using acceptance order only to break ties at the same price timestamp.
-        fills.sort_unstable_by_key(|fill| (fill.price_at, fill.event_index));
-        fills
+        // Use the execution time of accepted fills and the observation time of position
+        // movements. Retain acceptance order to break ties between movements.
+        movements.sort_unstable_by_key(|row| (row.at, row.event_index));
+        movements
     }
 
     pub(super) fn post_split(
@@ -206,7 +233,6 @@ impl PaperAccount {
             || !valid_second(event.observed_at)
             || event.observed_at <= previous.terms_applied_at
             || effective_at != previous.effective_at
-            || self.retired.contains_key(&key)
         {
             return Err(reject);
         }
@@ -300,7 +326,6 @@ impl PaperAccount {
                 .as_ref()
                 != Some(instrument)
             || !valid_ratio(ratio)
-            || self.retired.contains_key(&instrument.to_string())
         {
             return Err(Rejection::InvalidSplit);
         }
@@ -317,6 +342,7 @@ impl PaperAccount {
         let active = self.split_postings_from(instrument, amendment.from);
         let (amended, replacements) =
             self.restate_split_chain(event, instrument, &amendment, &active)?;
+        let retired = self.retired.contains_key(&key);
         let current = self.positions.get(&key).copied().unwrap_or_default();
         let old_fraction: i128 = active
             .iter()
@@ -338,7 +364,8 @@ impl PaperAccount {
                 (kept != Some(paid)).then_some(paid.cash)
             })
             .sum::<i128>();
-        let inventory_delta = amended.cost + new_fraction - current.cost - old_fraction;
+        let whole_cost = if retired { 0 } else { amended.cost };
+        let inventory_delta = whole_cost + new_fraction - current.cost - old_fraction;
         let receipt = PaperReceipt {
             cash_delta,
             realized_delta: cash_delta + inventory_delta,
@@ -348,7 +375,11 @@ impl PaperAccount {
         self.cash += receipt.cash_delta;
         self.realized += receipt.realized_delta;
         self.cancel_split_orders(&key, instrument);
-        self.set_split_position(&key, amended);
+        if retired {
+            self.retired.insert(key.clone(), amended);
+        } else {
+            self.set_split_position(&key, amended);
+        }
         self.split_postings
             .remove(&(key.clone(), amendment.source_id.to_owned()));
         for posting in replacements.into_values() {
@@ -401,20 +432,6 @@ impl PaperAccount {
         {
             return Err(Rejection::InvalidSplit);
         }
-        if self
-            .history
-            .iter()
-            .rev()
-            .take_while(|(event, _)| event.observed_at >= update.from)
-            .any(|(event, receipt)| {
-                receipt.rejection.is_none()
-                    && matches!(&event.action, Action::CorporatePosition {
-                    instrument: changed, ..
-                } if changed == instrument)
-            })
-        {
-            return Err(Rejection::SplitAfterExecution);
-        }
         let (from, mut position) = self
             .split_basis_seed(instrument, update.from)
             .map_or((i64::MIN, Position::default()), |prior| {
@@ -422,7 +439,10 @@ impl PaperAccount {
             });
         let mut replacements = BTreeMap::new();
         let mut stages = stages.into_iter().peekable();
-        let mut apply_stage = |stage: SplitStage<'_>, position: &mut Position| {
+        let mut apply_stage = |stage: SplitStage<'_>, position: &mut Position, retired| {
+            if retired {
+                return Err(Rejection::SplitAfterExecution);
+            }
             let mut posting = Self::build_split(
                 amendment,
                 instrument,
@@ -443,23 +463,31 @@ impl PaperAccount {
             replacements.insert(posting.source_id.clone(), posting);
             Ok::<_, Rejection>(())
         };
-        for fill in self.split_basis_fills(instrument, from) {
-            while let Some(stage) = stages.next_if(|stage| stage.effective_at <= fill.price_at) {
-                apply_stage(stage, &mut position)?;
+        let mut retired = false;
+        for movement in self.split_basis_movements(instrument, from) {
+            while let Some(stage) = stages.next_if(|stage| stage.effective_at <= movement.at) {
+                apply_stage(stage, &mut position, retired)?;
             }
-            match fill.side {
-                Side::Buy => {
-                    position.shares += fill.shares;
-                    if position.shares > MAX_SHARES {
-                        return Err(Rejection::PositionLimit);
+            match movement.change {
+                SplitBasisChange::Fill {
+                    side,
+                    shares,
+                    cash_delta,
+                } => match side {
+                    Side::Buy => {
+                        position.shares += shares;
+                        if position.shares > MAX_SHARES {
+                            return Err(Rejection::PositionLimit);
+                        }
+                        position.cost -= cash_delta;
                     }
-                    position.cost -= fill.cash_delta;
-                }
-                Side::Sell => position = position.after_sale(fill.shares)?,
+                    Side::Sell => position = position.after_sale(shares)?,
+                },
+                SplitBasisChange::CorporatePosition { retired: state } => retired = state,
             }
         }
         for stage in stages {
-            apply_stage(stage, &mut position)?;
+            apply_stage(stage, &mut position, retired)?;
         }
         Ok((position, replacements))
     }
@@ -532,7 +560,7 @@ impl PaperAccount {
         }
     }
 
-    fn set_split_position(&mut self, key: &str, position: Position) {
+    pub(super) fn set_split_position(&mut self, key: &str, position: Position) {
         if position.shares == 0 {
             self.positions.remove(key);
         } else {

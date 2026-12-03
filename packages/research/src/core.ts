@@ -1263,7 +1263,7 @@ export interface CrossSectionSuccessorClaim {
 }
 
 export type CrossSectionTotalReturnSources = Pick<UniverseReturnHistoryQuery,
-  'lookbackSessions' | 'calendarCsv' | 'currency' | 'net' | 'splitsCsv' | 'dividendsCsv'> & { settlementsCsv?: string };
+  'lookbackSessions' | 'calendarCsv' | 'currency' | 'net' | 'splitsCsv' | 'dividendsCsv'> & { settlementsCsv?: string; delistingsCsv?: string };
 
 export interface CrossSectionTotalReturnSelection {
   at: number;
@@ -2508,6 +2508,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_paper_depth_index(controlsBytes: number): number;
   mw_paper_depth_replay(controlsBytes: number): number;
   mw_cross_section_split_settlements(membership: number, prices: number, splits: number, settlements: number): number;
+  mw_cross_section_total_return_with_delistings(membership: number, prices: number, calendar: number, splits: number,
+    dividends: number, settlements: number, delistings: number, lookbackSessions: number, net: number): number;
   mw_cross_section_total_return_with_settlements(membership: number, prices: number, calendar: number, splits: number,
     dividends: number, settlements: number, lookbackSessions: number, net: number): number;
   mw_cross_section_total_return_replay(membership: number, prices: number, calendar: number, splits: number,
@@ -5922,17 +5924,23 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       });
     },
     crossSectionTotalReturnReplay(membership, prices, liquidity, from, through, known, config, sources) {
-      const { currency, calendarCsv, lookbackSessions, net, splitsCsv = '', dividendsCsv = '', settlementsCsv = '' } = sources;
+      const { currency, calendarCsv, lookbackSessions, net, splitsCsv = '', dividendsCsv = '', settlementsCsv = '', delistingsCsv = '' } = sources;
       if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
       if (!Number.isInteger(lookbackSessions) || lookbackSessions < 1 || lookbackSessions > 252) {
         throw new Error('Use 1–252 lookback sessions.');
       }
       screenInput([from, through, known], crossSectionSettings({ ...config, decisionSeconds: '0', lookbackSeconds: '0' }),
-        currency + '\n', membership, prices, calendarCsv, splitsCsv, dividendsCsv, settlementsCsv, liquidity);
-      const text = decoder.decode(output(api.mw_cross_section_total_return_with_settlements(
+        currency + '\n', membership, prices, calendarCsv, splitsCsv, dividendsCsv, settlementsCsv, delistingsCsv, liquidity);
+      const lengths = [
         encoder.encode(membership).length, encoder.encode(prices).length, encoder.encode(calendarCsv).length,
-        encoder.encode(splitsCsv).length, encoder.encode(dividendsCsv).length, encoder.encode(settlementsCsv).length, lookbackSessions, Number(net),
-      )));
+        encoder.encode(splitsCsv).length, encoder.encode(dividendsCsv).length, encoder.encode(settlementsCsv).length,
+      ] as const;
+      const result = delistingsCsv
+        ? api.mw_cross_section_total_return_with_delistings(
+          ...lengths, encoder.encode(delistingsCsv).length, lookbackSessions, Number(net),
+        )
+        : api.mw_cross_section_total_return_with_settlements(...lengths, lookbackSessions, Number(net));
+      const text = decoder.decode(output(result));
       const returnSelections: CrossSectionTotalReturnSelection[] = [];
       const ledger = text.slice(0, -1).split('\n').filter(line => {
         if (!line.startsWith('T\t')) return true;

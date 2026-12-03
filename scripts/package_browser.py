@@ -547,7 +547,7 @@ def main():
     for report in (
         "calendar", "dividends", "splits", "split-corrections",
         "split-withdrawals", "split-fill-reconciliation", "split-chain-reconciliation",
-        "backdated-split", "late-split",
+        "backdated-split", "late-split", "delisting-splits", "delisting-terms",
     ):
         key = f"cross-section-return-{report}.csv"
         files[key] = (fixture / f"synthetic-{key}").read_bytes()

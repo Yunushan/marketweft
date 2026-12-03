@@ -130,7 +130,7 @@ A ratio correction or withdrawal can apply after the account has traded the list
 
 Replay also recomputes affected dividend entitlements. A previously recorded payment keeps its receipt. Any additional or reversed net cash appears as a new posting at the split revision's observation time, with the original dividend report and gross and withholding movements in the dividend journal. A cash-in-lieu reversal separately reports the fractional basis and cash attributable to that payment.
 
-If the revised position cannot cover an accepted sale, replay identifies the conflict at observation. Revisions that cross a non-dividend corporate position posting still require reconciliation. Prior cutoff results remain reproducible.
+If the revised position cannot cover an accepted sale, replay identifies the conflict at observation. See [delisting cash after split corrections](#strategy-delisting-cash-after-split-corrections) for the treatment of retired holdings. Prior cutoff results remain reproducible.
 
 In the reported-net demo, upload the [split revision fixture](../crates/core/tests/fixtures/synthetic-cross-section-return-split-fill-reconciliation.csv) as **Paper split reports CSV**. Keep the effective cutoff at 14:04 UTC on June 2, 2025. The portable archive includes the fixture as `cross-section-return-split-fill-reconciliation.csv`.
 
@@ -150,13 +150,13 @@ In the reported-net demo, load the [split-chain fixture](../crates/core/tests/fi
 - At 14:04:08, the earlier ratio is corrected. Seven shares enter the reverse split, leaving two whole shares and the same one-third claim with basis of 40.088889. Replay reverses and reapplies the 10.333333 payment and adds 0.75 in dividend cash.
 - At 14:04:12, cancellation of the earlier split leaves one share entering the reverse split and a fully fractional position. Cash is 773.083333 after the fractional settlement and dividend adjustment. Rewind to 14:04:07 to reproduce the original cash-in-lieu CSV.
 
-Amendments that cross non-dividend corporate position changes still require reconciliation. Historical sales must fit within the recalculated whole-share holdings.
+Historical sales must fit within the recalculated whole-share holdings. The [delisting cash workflow](#strategy-delisting-cash-after-split-corrections) supports amendments to a split that took effect while the holding was active.
 
 ## Strategy backdated split replacements
 
 When a report moves a split to an already-effective time within the replay horizon, strategy replay uses one `move-split` receipt at observation. It replaces the prior split, carries accepted fills through the new boundary, and recalculates later splits, basis, cash in lieu and dividend entitlements. A previously withdrawn split can also be reinstated at an already-effective time. An amendment to a date still in the future withdraws the old split and waits for the replacement to take effect.
 
-The rebuilt ledger applies the split before fills at its new effective time. Execution quantities, prices, fees, cash movements and original receipts are preserved. An accepted fill priced before the boundary enters the rebuilt holdings before the split even when it was observed later. The ledger also rejects revised holdings that cannot cover a historical sale. Non-dividend corporate position changes still require reconciliation.
+The rebuilt ledger applies the split before fills at its new effective time. Execution quantities, prices, fees, cash movements and original receipts are preserved. An accepted fill priced before the boundary enters the rebuilt holdings before the split even when it was observed later. The ledger also rejects revised holdings that cannot cover a historical sale. Cash delisting claims follow the [retired holdings and delisting settlement rules](#strategy-delisting-cash-after-split-corrections).
 
 In the reported-net demo, upload the [backdated split CSV](../crates/core/tests/fixtures/synthetic-cross-section-return-backdated-split.csv) as **Paper split reports CSV** and set the effective cutoff to 14:04 UTC on June 2, 2025. The portable archive contains the same CSV.
 
@@ -168,7 +168,7 @@ In the reported-net demo, upload the [backdated split CSV](../crates/core/tests/
 
 When replay first learns about an already-effective split, it can insert the split ahead of accepted fills, booked dividends, and later active splits within the effective horizon. A `late-split` receipt records the restatement at the report's observation time. Earlier ranking decisions and execution receipts retain their original amounts. A late split with no dependent entries can post as an ordinary `split` receipt.
 
-The ledger applies the split before fills at its effective time, then revises cost basis, dividend entitlements and cash in lieu at the observation cutoff. Any historical sale must fit within the recomputed whole shares. Non-dividend corporate position changes still require reconciliation.
+The ledger applies the split before fills at its effective time, then revises cost basis, dividend entitlements and cash in lieu at the observation cutoff. Any historical sale must fit within the recomputed whole shares. Cash delisting claims follow the [retired holdings and delisting settlement rules](#strategy-delisting-cash-after-split-corrections).
 
 In the reported-net demo, upload the [first-time late split fixture](../crates/core/tests/fixtures/synthetic-cross-section-return-late-split.csv) and the [settlement fixture](../crates/core/tests/fixtures/synthetic-cross-section-split-rescheduled-settlements.csv). Keep the effective cutoff at 14:04 UTC on June 2, 2025.
 
@@ -187,3 +187,16 @@ In the reported-net demo, keep the split and settlement fixtures from the previo
 - At knowledge 14:04:07, the fill priced at 14:01:50 and observed at 14:02 has been accepted. The earlier split is still unknown. There are no whole shares left and cash is 721.566667.
 - At 14:04:08, the 3-for-1 split effective at 14:01:59 is observed. Four shares enter that split and ten shares reach the later reverse split. Replay keeps three whole shares with basis of 317.175001 and replaces the 20.666667 cash-in-lieu payment with 10.333333. A dividend adjustment of 2 brings cash to 713.233333 and marked equity to 1283.233333.
 - At 14:04:12, the late split is canceled and cash returns to 721.566667. Rewind to 14:04:07 to reproduce the earlier replay and cash-in-lieu CSV.
+
+## Strategy delisting cash after split corrections
+
+Gross and reported-net total-return strategies accept the existing [cash delisting terms](paper-corporate-cash.md) format through **Strategy delisting terms CSV**. Universe membership supplies the delisting and cancellation observations. The terms supply per-share cash, currency and pay time. These terms affect paper holdings and cash, while ranking still uses the session return inputs available at each decision.
+
+When an earlier split is reported, corrected or withdrawn, replay recomputes the retired share quantity and cost basis from accepted fills. A paid cash claim posts the difference at the split report's observation. An unpaid claim updates its receivable and pays only when the terms are visible and the pay time is reached. Foreign-currency movements retain their original currency. When a delisting is canceled, replay reverses proceeds and reopens the recalculated whole shares and cost. The original execution, retirement and cash receipts remain available in the replay. The effective time of a rebuilt split must fall in an active holding interval.
+
+To reproduce the example, load the portable archive's **cross-section-membership.csv** and **cross-section-split-prices.csv** in Universe Replay. In reported-net strategy replay, upload **cross-section-split-delayed-liquidity.csv**, **cross-section-return-calendar.csv**, **cross-section-return-dividends.csv**, **cross-section-return-delisting-splits.csv** and **cross-section-return-delisting-terms.csv**. Set the first decision to 14:01 UTC and the effective cutoff to 14:04 UTC on June 2, 2025.
+
+- At knowledge 14:06:29, two retired shares have already paid 250 USD under the observed terms.
+- At 14:06:30, the late split raises the retired quantity to ten, and replay posts an additional 1000 USD. The linked dividend adjustment adds 2 USD.
+- At 14:07, the observed per-share change from 125 to 130 adds 50 USD. At 14:08, the delisting is canceled. Replay reverses 1300 USD and restores ten whole shares with 352.416667 of basis.
+- At 14:09, the split withdrawal restores two active shares with 211.45 of basis. Rewind to 14:06:29 to reproduce the original corporate cash export.

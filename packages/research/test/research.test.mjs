@@ -2126,3 +2126,41 @@ test('a delayed fill keeps its execution time and receipt across a newly reporte
   assert.equal(run('04:12').cash, before.cash)
   assert.deepEqual(run('04:07'), before)
 })
+
+test('total-return replay revalues a paid delisting when an earlier split is reported', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, calendarCsv, dividendsCsv, splitsCsv, delistingsCsv] = await Promise.all([
+    'cross-section-membership', 'cross-section-split-prices', 'cross-section-split-delayed-liquidity',
+    'cross-section-return-calendar', 'cross-section-return-dividends',
+    'cross-section-return-delisting-splits', 'cross-section-return-delisting-terms',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = known => engine.crossSectionTotalReturnReplay(
+    membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
+    { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, delistingsCsv, net: true, lookbackSessions: 1 },
+  )
+  const paid = run('06:29')
+  assert.equal(paid.delistingClaims[0].shares, 2n)
+  assert.equal(paid.delistingPostings[0].cashDelta, 250_000_000n)
+  const late = run('06:30')
+  assert.deepEqual(late.receipts.slice(0, paid.receipts.length), paid.receipts)
+  assert.deepEqual(late.decisions, paid.decisions)
+  assert.equal(late.delistingClaims[0].shares, 10n)
+  assert.equal(late.delistingPostings[1].postedAt, Date.parse(at('06:30')) / 1000)
+  assert.equal(late.delistingPostings[1].cashDelta, 1_000_000_000n)
+  assert.equal(late.cash, paid.cash + 1_002_000_000n)
+  assert.deepEqual(late.positions, [])
+  assert.equal(run('07:00').delistingPostings[2].cashDelta, 50_000_000n)
+  const restored = run('08:00')
+  assert.equal(restored.delistingPostings[3].cashDelta, -1_300_000_000n)
+  assert.deepEqual(restored.delistingClaims, [])
+  assert.equal(restored.positions[0].shares, 10n)
+  assert.equal(restored.positions[0].cost, 352_416_667n)
+  assert.equal(run('09:00').positions[0].shares, 2n)
+  assert.deepEqual(run('06:29'), paid)
+})

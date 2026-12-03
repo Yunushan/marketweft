@@ -65,7 +65,7 @@ type StrategyReport = CrossSectionReport & {
   valuationSelections?: CrossSectionValuationSelection[]
   returnSelections?: CrossSectionTotalReturnSelection[]
 }
-type TotalReturnReports = { calendar: Source; dividends: Source | null; currency: string; lookbackSessions: number; net: boolean }
+type TotalReturnReports = { calendar: Source; dividends: Source | null; delistings: Source | null; currency: string; lookbackSessions: number; net: boolean }
 type PaperRanking = UniverseValuationMetric | 'split-price-return' | 'gross-total-return' | 'net-total-return' | ''
 type Run = {
   from: string; config: CrossSectionConfig; liquidity: Source; corporate: CorporateReports | null
@@ -99,9 +99,9 @@ function calculateReplay(props: Pick<ReplayProps, 'core' | 'membership' | 'price
   const { core, membership, prices, effective, known } = props
   const { liquidity, from, config, valuation } = run
   if (run.totalReturn) {
-    const { calendar, dividends, currency, lookbackSessions, net } = run.totalReturn
+    const { calendar, dividends, delistings, currency, lookbackSessions, net } = run.totalReturn
     return core.crossSectionTotalReturnReplay(membership, prices, liquidity.csv, from, effective, known, config,
-      { calendarCsv: calendar.csv, currency, lookbackSessions, net, splitsCsv: run.splits?.csv, dividendsCsv: dividends?.csv, settlementsCsv: run.settlement?.csv })
+      { calendarCsv: calendar.csv, currency, lookbackSessions, net, splitsCsv: run.splits?.csv, dividendsCsv: dividends?.csv, settlementsCsv: run.settlement?.csv, delistingsCsv: delistings?.csv })
   }
   if (run.splits) return core.crossSectionSplitReplay(membership, prices, liquidity.csv, run.splits.csv,
     from, effective, known, config, run.settlement ? { currency: run.settlementCurrency, csv: run.settlement.csv } : undefined)
@@ -157,7 +157,7 @@ function downloadReplay(report: StrategyReport, run: Run, props: ReplayProps) {
     return
   }
   if (run.totalReturn) {
-    const { calendar, dividends, currency, lookbackSessions, net } = run.totalReturn
+    const { calendar, dividends, delistings, currency, lookbackSessions, net } = run.totalReturn
     const sources = [net ? 'reported-net' : 'gross', currency, lookbackSessions.toString(), calendar.name,
       run.splits?.name ?? '', dividends?.name ?? '', run.settlement?.name ?? '', String(report.unresolvedDividends ?? 0)].map(quoteText)
     const inputFields = 'return_basis,currency,lookback_sessions,calendar_source,split_source,dividend_source,settlement_source,deferred_dividends,'
@@ -377,6 +377,8 @@ export function CrossSectionReplay(props: ReplayProps) {
   const [capitalReturnFile, setCapitalReturnFile] = useState<File | null>(null)
   const [dividends, setDividends] = useState<Source | null>(null)
   const [delistings, setDelistings] = useState<Source | null>(null)
+  const [returnDelistings, setReturnDelistings] = useState<Source | null>(null)
+  const [returnDelistingFile, setReturnDelistingFile] = useState<File | null>(null)
   const [successorShares, setSuccessorShares] = useState<Source | null>(null)
   const [capitalReturns, setCapitalReturns] = useState<Source | null>(null)
   const [from, setFrom] = useState(() => utc(Date.parse(firstCutoff) / 1000 + 60))
@@ -441,12 +443,13 @@ export function CrossSectionReplay(props: ReplayProps) {
       const useCorporate = enableCorporate && !splitMode && !returnMode
       let totalReturn: TotalReturnReports | null = null
       if (returnMode) {
-        const [sessionReport, cashReport] = await Promise.all([
+        const [sessionReport, cashReport, delistingReport] = await Promise.all([
           readReport(calendarFile, calendar, 'Session calendar', 1),
           readReport(returnDividendFile, returnDividends, 'Total-return dividend', 1),
+          readReport(returnDelistingFile, returnDelistings, 'Total-return delisting', 1),
         ])
         if (!sessionReport) throw new Error('Supply the total-return session calendar CSV.')
-        totalReturn = { calendar: sessionReport, dividends: cashReport, currency: returnCurrency.trim(),
+        totalReturn = { calendar: sessionReport, dividends: cashReport, delistings: delistingReport, currency: returnCurrency.trim(),
           lookbackSessions: Number(sessions), net: metric === 'net-total-return' }
       }
 
@@ -485,6 +488,8 @@ export function CrossSectionReplay(props: ReplayProps) {
         setCalendarFile(null)
         setReturnDividends(totalReturn.dividends)
         setReturnDividendFile(null)
+        setReturnDelistings(totalReturn.delistings)
+        setReturnDelistingFile(null)
       }
       if (splitReport) {
         setSplits(splitReport)
@@ -623,6 +628,15 @@ export function CrossSectionReplay(props: ReplayProps) {
             setReturnDividends(null)
             setReturnDividendFile(null)
           }}>Remove dividend reports</button>}
+          <label>Strategy delisting terms CSV
+            <input type="file" accept=".csv,text/csv" disabled={busy}
+              onChange={event => setReturnDelistingFile(event.target.files?.[0] ?? null)} />
+            {returnDelistings && !returnDelistingFile && <small>{returnDelistings.name}</small>}
+          </label>
+          {(returnDelistings || returnDelistingFile) && <button type="button" className="outline" disabled={busy} onClick={() => {
+            setReturnDelistings(null)
+            setReturnDelistingFile(null)
+          }}>Remove strategy delisting terms</button>}
           <label>Strategy currency
             <input value={returnCurrency} required maxLength={3}
               onChange={event => setReturnCurrency(event.target.value.toUpperCase())} />
@@ -740,9 +754,9 @@ export function CrossSectionReplay(props: ReplayProps) {
         </div>}
         <Receipts rows={report.receipts} />
         {report.returnSelections && <ReturnSelections rows={report.returnSelections} />}
-        {run.totalReturn?.dividends && <CorporateCash report={report} props={props}
+        {run.totalReturn && (run.totalReturn.dividends || run.totalReturn.delistings) && <CorporateCash report={report} props={props}
           run={{ accountCurrency: run.totalReturn.currency, dividends: run.totalReturn.dividends,
-            delistings: null, successorShares: null, capitalReturns: null }} />}
+            delistings: run.totalReturn.delistings, successorShares: null, capitalReturns: null }} />}
         {report.splitPostings && run.splits && <PaperSplitLedger rows={report.splitPostings} source={run.splits.name}
           cutoff={known} config={run.config.paper} /> }
         {report.fractionMovements && run.settlement && <FractionMovements rows={report.fractionMovements}

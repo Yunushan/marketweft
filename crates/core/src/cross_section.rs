@@ -431,32 +431,39 @@ impl Replay<'_> {
             .split_postings_from(instrument, from)
             .into_iter()
             .peekable();
-        let fills = self.ledger.split_basis_fills(instrument, start);
-        let entitlement_from = fills
+        let movements = self.ledger.split_basis_movements(instrument, start);
+        let entitlement_from = movements
             .iter()
-            .find(|fill| fill.price_at < fill.observed_at)
-            .map_or(from, |fill| from.min(fill.price_at));
-        let mut fills = fills.into_iter().peekable();
+            .find(|row| row.at < row.observed_at)
+            .map_or(from, |row| from.min(row.at));
+        let mut movements = movements.into_iter().peekable();
+        let mut retired = false;
         loop {
             let (at, event_index, post_split_shares) = if let Some(split) =
                 splits.next_if(|split| {
-                    fills
+                    movements
                         .peek()
-                        .is_none_or(|fill| split.effective_at <= fill.price_at)
+                        .is_none_or(|row| split.effective_at <= row.at)
                 }) {
                 shares = split.shares_after as u32;
                 (split.effective_at, self.events.len() - 1, Some(shares))
-            } else if let Some(fill) = fills.next() {
-                match fill.side {
-                    PaperSide::Buy => shares += fill.shares as u32,
-                    PaperSide::Sell => shares -= fill.shares as u32,
+            } else if let Some(row) = movements.next() {
+                use crate::paper::SplitBasisChange;
+                match row.change {
+                    SplitBasisChange::Fill {
+                        side,
+                        shares: quantity,
+                        ..
+                    } => match side {
+                        PaperSide::Buy => shares += quantity as u32,
+                        PaperSide::Sell => shares -= quantity as u32,
+                    },
+                    SplitBasisChange::CorporatePosition { retired: state } => retired = state,
                 }
                 (
-                    fill.price_at,
-                    fill.event_index,
-                    history
-                        .get(&fill.price_at)
-                        .and_then(|row| row.post_split_shares),
+                    row.at,
+                    row.event_index,
+                    history.get(&row.at).and_then(|row| row.post_split_shares),
                 )
             } else {
                 break;
@@ -464,13 +471,16 @@ impl Replay<'_> {
             history.insert(
                 at,
                 PaperPositionObservation {
-                    shares,
+                    shares: if retired { 0 } else { shares },
                     event_index,
                     post_split_shares,
                 },
             );
         }
-        debug_assert_eq!(u64::from(shares), self.shares(listing));
+        debug_assert_eq!(
+            if retired { 0 } else { u64::from(shares) },
+            self.shares(listing)
+        );
         entitlement_from
     }
 
@@ -1003,6 +1013,9 @@ impl PriceBook<'_> {
                         if let Some(dividends) = dividends.as_mut() {
                             dividends.restate(replay, listing, from, at, config.through_at)?;
                         }
+                        if let Some(delistings) = delistings.as_mut() {
+                            delistings.restate(replay, listing, config.through_at, at)?;
+                        }
                     }
                 } else if payment_time == Some(at) {
                     settlements.as_mut().unwrap().advance(replay)?;
@@ -1082,7 +1095,7 @@ impl PriceBook<'_> {
             delisting_claims
                 .iter()
                 .try_fold(total, |total, claim| match claim.state {
-                    DelistingState::MissingProceeds => None,
+                    DelistingState::MissingProceeds if claim.shares > 0 => None,
                     DelistingState::Receivable
                         if claim.currency.as_deref() == Some(account_currency) =>
                     {

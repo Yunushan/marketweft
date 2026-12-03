@@ -2,8 +2,8 @@ use super::{
     CorporateReports, CrossSectionConfig, CrossSectionReport, RankingDecision, SplitReports,
 };
 use crate::{
-    portfolio::PortfolioIncomeReports, DelistingBook, LiquidityTape, PaperAction, PriceBook,
-    UniverseReturnDecision, UniverseReturnHistoryQuery,
+    parse_delistings, portfolio::PortfolioIncomeReports, DelistingBook, LiquidityTape, PaperAction,
+    PriceBook, UniverseReturnDecision, UniverseReturnHistoryQuery,
 };
 
 #[derive(Clone, Copy)]
@@ -40,6 +40,24 @@ impl<'a> PriceBook<'a> {
         sources: CrossSectionTotalReturnSources<'_>,
         settlements: Option<&str>,
     ) -> Result<CrossSectionTotalReturnReport<'a>, String> {
+        self.cross_section_total_return_with_delistings(
+            liquidity,
+            config,
+            sources,
+            settlements,
+            None,
+        )
+    }
+
+    /// Apply dated cash delisting terms to the paper ledger alongside optional split settlements.
+    pub fn cross_section_total_return_with_delistings(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        sources: CrossSectionTotalReturnSources<'_>,
+        settlements: Option<&str>,
+        delistings: Option<&str>,
+    ) -> Result<CrossSectionTotalReturnReport<'a>, String> {
         if settlements.is_some() && sources.splits_csv.is_none() {
             return Err("Supply split reports when providing cash-in-lieu reports.".into());
         }
@@ -66,15 +84,24 @@ impl<'a> PriceBook<'a> {
                 }
             })
             .transpose()?;
-        let corporate = sources
-            .dividends_csv
-            .map(|csv| {
-                let income = PortfolioIncomeReports::from_return_dividends(self.universe, csv)?;
-                let defer_unknown_withholding = sources.net || income.has_reported_withholding();
+        let corporate = (sources.dividends_csv.is_some() || delistings.is_some())
+            .then(|| {
+                let income = sources
+                    .dividends_csv
+                    .map(|csv| PortfolioIncomeReports::from_return_dividends(self.universe, csv))
+                    .transpose()?;
+                let defer_unknown_withholding = sources.net
+                    || income
+                        .as_ref()
+                        .is_some_and(PortfolioIncomeReports::has_reported_withholding);
+                let delistings = match delistings {
+                    Some(csv) => parse_delistings(self.universe.clone(), csv)?,
+                    None => DelistingBook::new(self.universe.clone(), Vec::new())?,
+                };
                 Ok::<_, String>(CorporateReports {
-                    income: Some(income),
+                    income,
                     capital_returns: None,
-                    delistings: DelistingBook::new(self.universe.clone(), Vec::new())?,
+                    delistings,
                     successors: None,
                     currency: sources.currency,
                     defer_unknown_withholding,

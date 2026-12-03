@@ -465,3 +465,71 @@ test('offline strategy cash-in-lieu posts observed payment revisions and rewinds
   await at('05')
   expect(await csv()).toBe(beforeDelayedRebase)
 })
+
+test('offline total-return replay rebases a paid delisting and restores the canceled holding', async ({ page, context }) => {
+  const upload = async (label, name) => {
+    const buffer = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-cross-section-' + name + '.csv', import.meta.url))
+    await page.getByLabel(label, { exact: true }).setInputFiles({ name: name + '.csv', mimeType: 'text/csv', buffer })
+  }
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Historical replay' }).click()
+  await page.getByRole('button', { name: 'Open universe replay' }).click()
+  await upload('Universe membership CSV', 'membership')
+  await page.getByRole('button', { name: 'Load universe' }).click()
+  await upload('Universe prices CSV', 'split-prices')
+  await page.getByRole('button', { name: 'Load prices' }).click()
+  const screen = page.getByRole('region', { name: 'Universe screen' })
+  await screen.getByText('Cross-sectional paper replay', { exact: true }).click()
+  const replay = screen.getByRole('region', { name: 'Cross-sectional paper replay', exact: true })
+  await replay.getByLabel('Paper ranking signal').selectOption('net-total-return')
+  await upload('Execution liquidity CSV', 'split-delayed-liquidity')
+  await upload('Strategy session calendar CSV', 'return-calendar')
+  await upload('Paper split reports CSV', 'return-delisting-splits')
+  await upload('Strategy dividends CSV', 'return-dividends')
+  await upload('Strategy delisting terms CSV', 'return-delisting-terms')
+  await replay.getByLabel('First decision (UTC)').fill(utc(1))
+  await page.getByLabel('Effective time (UTC)').fill(utc(4))
+  const at = async time => {
+    await page.getByLabel('Known time (UTC)').fill('2025-06-02T14:' + time + 'Z')
+    await page.getByRole('button', { name: 'Run as-of query' }).click()
+  }
+  const table = replay.getByRole('table', { name: 'Paper corporate cash' })
+  const claim = table.getByRole('row', { name: /^Delisting claim/ })
+  const movement = amount => table.getByRole('row', { name: /^Delisting movement/ }).filter({
+    has: page.getByRole('cell', { name: amount, exact: true }),
+  })
+  const positions = replay.getByRole('table', { name: 'Ending paper positions' })
+  const cash = replay.getByText('Cash', { exact: true }).locator('xpath=following-sibling::dd')
+  const download = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      replay.getByRole('button', { name: 'Download corporate cash' }).click(),
+    ])
+    expect(file.suggestedFilename()).toBe('paper-corporate-cash.csv')
+    return readFile(await file.path(), 'utf8')
+  }
+
+  await at('06:29')
+  await replay.getByRole('button', { name: 'Run ranking replay' }).click()
+  await expect(claim.getByRole('cell', { name: '2', exact: true })).toBeVisible()
+  await expect(cash).toHaveText('950.9')
+  const before = await download()
+  await at('06:30')
+  await expect(claim.getByRole('cell', { name: '10', exact: true })).toBeVisible()
+  await expect(movement('1000')).toHaveCount(1)
+  await expect(cash).toHaveText('1952.9')
+  await expect(positions).toHaveCount(0)
+  await at('07:00')
+  await expect(movement('50')).toHaveCount(1)
+  await at('08:00')
+  await expect(claim).toHaveCount(0)
+  await expect(movement('-1300')).toHaveCount(1)
+  await expect(positions.getByRole('row', { name: /A 10/ })).toContainText('352.416667')
+  await at('09:00')
+  await expect(positions.getByRole('row', { name: /A 2/ })).toContainText('211.45')
+  await at('06:29')
+  expect(await download()).toBe(before)
+})

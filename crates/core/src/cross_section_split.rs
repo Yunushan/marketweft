@@ -347,7 +347,7 @@ impl<'a> SplitReplay<'a> {
         let receipt = replay.record(listing, at, action)?;
         if let Some(rejection) = receipt.rejection {
             let reason = if rejection == crate::PaperRejection::SplitAfterExecution {
-                "reconcile corporate position changes across the split boundary"
+                "choose a split effective while the holding was active"
             } else if rejection == crate::PaperRejection::InsufficientShares {
                 "reconcile a recorded sale that exceeds the revised whole-share holdings"
             } else if amended_from.is_some() {

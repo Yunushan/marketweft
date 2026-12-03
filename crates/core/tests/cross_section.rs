@@ -15,6 +15,134 @@ const SUCCESSORS: &str = include_str!("fixtures/synthetic-paper-successor-shares
 const CAPITAL_RETURNS: &str = include_str!("fixtures/synthetic-paper-capital-returns.csv");
 
 #[test]
+fn a_late_split_revalues_paid_delisting_shares_and_restores_revised_basis_on_cancellation() {
+    use marketweft_core::CrossSectionTotalReturnSources;
+    let universe = parse_universe(ACTION_MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-prices.csv"),
+    )
+    .unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-delayed-liquidity.csv"),
+    )
+    .unwrap();
+    let start = universe.checkpoints()[0];
+    let replay_with = |offset, splits, tape: &LiquidityTape| {
+        prices.cross_section_total_return_with_delistings(
+            tape,
+            CrossSectionConfig {
+                known_at: start + offset,
+                through_at: start + 240,
+                ..settings(start, 4)
+            },
+            CrossSectionTotalReturnSources {
+                calendar_csv: include_str!("fixtures/synthetic-cross-section-return-calendar.csv"),
+                splits_csv: Some(splits),
+                dividends_csv: Some(include_str!(
+                    "fixtures/synthetic-cross-section-return-dividends.csv"
+                )),
+                currency: "USD",
+                lookback_sessions: 1,
+                net: true,
+            },
+            None,
+            Some(include_str!(
+                "fixtures/synthetic-cross-section-return-delisting-terms.csv"
+            )),
+        )
+    };
+    let run = |offset, splits| replay_with(offset, splits, &liquidity);
+    let splits = include_str!("fixtures/synthetic-cross-section-return-delisting-splits.csv");
+    let active = run(299, splits).unwrap().replay;
+    assert_eq!(active.positions[0].shares, 2);
+    assert!(active.delisting_claims.is_empty());
+
+    let paid = run(389, splits).unwrap().replay;
+    assert_eq!(paid.delisting_claims[0].shares, 2);
+    assert_eq!(paid.delisting_claims[0].state, DelistingState::Paid);
+    assert_eq!(paid.delisting_postings[0].cash_delta, 250_000_000);
+    assert!(paid.positions.is_empty());
+
+    let revised = run(390, splits).unwrap().replay;
+    assert_eq!(&revised.events[..paid.events.len()], paid.events);
+    assert_eq!(revised.decisions, paid.decisions);
+    assert_eq!(revised.delisting_postings[0], paid.delisting_postings[0]);
+    assert_eq!(revised.delisting_claims[0].shares, 10);
+    assert_eq!(revised.delisting_postings[1].cash_delta, 1_000_000_000);
+    assert_eq!(revised.delisting_postings[1].posted_at, start + 390);
+    assert_eq!(revised.cash, paid.cash + 1_002_000_000);
+    assert!(revised.positions.is_empty());
+
+    let new_terms = run(420, splits).unwrap().replay;
+    assert_eq!(new_terms.delisting_postings[2].cash_delta, 50_000_000);
+    let restored = run(480, splits).unwrap().replay;
+    assert!(restored.delisting_claims.is_empty());
+    assert_eq!(restored.delisting_postings[3].cash_delta, -1_300_000_000);
+    assert_eq!(restored.positions[0].shares, 10);
+    assert_eq!(restored.positions[0].cost, 352_416_667);
+    assert_eq!(restored.cash, active.cash + 2_000_000);
+
+    let withdrawn = run(540, splits).unwrap().replay;
+    assert_eq!(withdrawn.positions, active.positions);
+    assert_eq!(withdrawn.cash, active.cash);
+    assert_eq!(run(389, splits).unwrap().replay, paid);
+    let canceled_while_retired = splits.replace("14:09:00Z", "14:06:45Z");
+    let canceled = run(405, &canceled_while_retired).unwrap().replay;
+    assert!(canceled.positions.is_empty());
+    assert_eq!(canceled.delisting_claims[0].shares, 2);
+    assert_eq!(canceled.delisting_postings[2].cash_delta, -1_000_000_000);
+    assert_eq!(canceled.cash, paid.cash);
+
+    let full_sale = include_str!("fixtures/synthetic-cross-section-split-delayed-liquidity.csv")
+        .replace(",3,62,2", ",3,62,4");
+    let full_sale = LiquidityTape::parse(&universe, &full_sale).unwrap();
+    let flat = replay_with(389, splits, &full_sale).unwrap().replay;
+    assert!(flat.positions.is_empty());
+    assert!(flat.delisting_claims.is_empty());
+    let newly_retired = replay_with(390, splits, &full_sale).unwrap().replay;
+    assert_eq!(&newly_retired.events[..flat.events.len()], flat.events);
+    assert!(newly_retired.positions.is_empty());
+    assert_eq!(newly_retired.delisting_claims[0].shares, 8);
+    assert_eq!(
+        newly_retired.delisting_postings[0].cash_delta,
+        1_000_000_000
+    );
+
+    let after_retirement = splits
+        .replace("14:01:59Z", "14:05:01Z")
+        .replace("14:06:30Z", "14:06:31Z");
+    // Use a wider effective horizon so the invalid split falls within the requested replay.
+    assert!(prices
+        .cross_section_total_return_with_delistings(
+            &liquidity,
+            CrossSectionConfig {
+                known_at: start + 391,
+                through_at: start + 360,
+                ..settings(start, 4)
+            },
+            CrossSectionTotalReturnSources {
+                calendar_csv: concat!(
+                    include_str!("fixtures/synthetic-cross-section-return-calendar.csv"),
+                    "2025-06-02,2025-06-02T14:05:30Z,2025-06-02T14:06:00Z,-240,regular\n",
+                ),
+                splits_csv: Some(&after_retirement),
+                dividends_csv: None,
+                currency: "USD",
+                lookback_sessions: 1,
+                net: false,
+            },
+            None,
+            Some(include_str!(
+                "fixtures/synthetic-cross-section-return-delisting-terms.csv"
+            )),
+        )
+        .unwrap_err()
+        .contains("split A-SPLIT could not post"));
+}
+
+#[test]
 fn inserts_a_first_time_late_split_before_preserved_fills_and_paid_distributions() {
     use marketweft_core::CrossSectionTotalReturnSources;
     let universe = parse_universe(MEMBERSHIP).unwrap();
