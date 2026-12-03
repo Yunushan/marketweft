@@ -50,3 +50,20 @@ Start the listing risk demo and load the sample liquidity. Keep the default 60-s
 **Download paper replay** exports the source labels, cutoffs, settings, rankings, open positions and paper receipts. Each receipt includes its ledger outcome and any source liquidity ID. The packaged browser build includes the three synthetic reports and works offline once the terminal cache is ready.
 
 [Cross-sectional walk-forward](cross-sectional-walk-forward.md) ranks alternative lookbacks and listing counts with the accepted paper settings.
+
+## Split-adjusted strategy replay
+
+Choose **Split-adjusted price return** in **Cross-sectional paper replay**. Supply the listing-prefixed split CSV used by [Universe total-return ranking](universe-screen.md#gross-total-return-ranking), exact raw closes and raw execution liquidity. The ordinary seconds-based decision grid and price lookback still apply. Each decision compares exact split-adjusted returns using the reports visible at that decision. Orders use the raw decision close and can fill only on eligible later raw quotes.
+
+An action posts at the later of its effective time and observation time. A revision or cancellation observed by activation supersedes earlier terms. Before processing liquidity at that same observation, the ledger cancels the pre-split working order, releases its reserves and rescales the held shares. The postings export gives separate report observation, effective and ledger posting times. A split report dated before the simulation window can affect ranking baselines across its effective time. The account starts flat at the first decision.
+
+A material change observed after posting, or a late split with accepted execution at or after its effective time, requires reconciliation. The requested replay stops at that observation with the action and listing identified. Earlier cutoffs remain reproducible. An unsettled fractional claim leaves ending equity unavailable while cash, receipts, whole-share marks and cost remain visible. This mode covers split reports and price-return decisions. Automatic fractional settlements, other corporate distributions in this mode, and total-return strategy execution are tracked separately.
+
+### Verify the split strategy demo
+
+Open **Historical replay → Open universe replay → Start split strategy demo**. Expand **Cross-sectional paper replay** and choose **Use sample split reports and liquidity**. Keep the first decision at 14:01 UTC and set the effective cutoff to 14:04 UTC on June 2, 2025.
+
+- At 14:01:30 the account holds three shares bought at 120. The earlier ratio has been revised, and the split has yet to post.
+- At 14:02 the revised 2-for-1 split has posted. A still ranks first across the split. The old pending buy is canceled before the raw 62 quote, and the strategy submits a sell for two excess shares.
+- At 14:03:01 the account holds four shares with 762.5 cash and 484 turnover. The canceled second split generated no posting.
+- At 14:04 the 1-for-3 reverse split leaves one whole share and a one-third claim. Rewinding to 14:01:30 reproduces the original replay CSV.

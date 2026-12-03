@@ -148,3 +148,53 @@ test('valuation ranking keeps historical picks when delayed data arrives', async
   expect(await saveFold()).toEqual([foldHeader, ...foldBody].map(row => row.join(',')))
 
 })
+
+test('offline split strategy ranks adjusted prices and fills at raw prices', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Historical replay' }).click()
+  await page.getByRole('button', { name: 'Open universe replay' }).click()
+  await page.getByRole('button', { name: 'Start split strategy demo' }).click()
+  const screen = page.getByRole('region', { name: 'Universe screen' })
+  await screen.getByText('Cross-sectional paper replay', { exact: true }).click()
+  const replay = screen.getByRole('region', { name: 'Cross-sectional paper replay', exact: true })
+  await replay.getByRole('button', { name: 'Use sample split reports and liquidity' }).click()
+  await page.getByLabel('Effective time (UTC)').fill(utc(4))
+  const at = async time => {
+    await page.getByLabel('Known time (UTC)').fill(time)
+    await page.getByRole('button', { name: 'Run as-of query' }).click()
+  }
+  const csv = async name => {
+    const [file] = await Promise.all([page.waitForEvent('download'),
+      replay.getByRole('button', { name, exact: true }).click()])
+    return [file.suggestedFilename(), await readFile(await file.path(), 'utf8')]
+  }
+  await at('2025-06-02T14:01:30Z')
+  await replay.getByRole('button', { name: 'Run ranking replay' }).click()
+  await expect(replay.getByRole('table', { name: 'Split postings' })).toHaveCount(0)
+  const early = await csv('Download paper replay')
+  expect(early[0]).toBe('cross-sectional-split-replay.csv')
+
+  await at(utc(2))
+  const ranks = replay.getByRole('table', { name: 'Ranking decisions' }).locator('tbody tr')
+  await expect(ranks.nth(1).getByRole('cell').last()).toHaveText('A')
+  const split = replay.getByRole('table', { name: 'Split postings' })
+  await expect(split.getByRole('row', { name: /A-SPLIT/ })).toContainText('2:1')
+  await expect(split.getByRole('row', { name: /A-SPLIT/ })).toContainText('2025-06-02T14:01:30Z')
+  await expect(replay.getByRole('table', { name: 'Ending paper positions' })).toContainText('6')
+  await at('2025-06-02T14:03:01Z')
+  await expect(split.locator('tbody tr')).toHaveCount(1)
+  const receipts = replay.getByRole('table', { name: 'Cross-sectional paper receipts' })
+  await expect(receipts.getByRole('row', { name: /Q-3/ })).toContainText('62')
+  await expect(receipts.getByRole('row', { name: /Q-2/ })).toHaveCount(0)
+  await at(utc(4))
+  await expect(replay.getByText('Unsettled split fraction', { exact: true })).toBeVisible()
+  await expect(split.getByRole('row', { name: /A-REVERSE/ })).toContainText('1/3')
+  const [, postings] = await csv('Download paper split postings')
+  expect(postings).toContain('split_report_observed_utc')
+  expect(postings).toContain('2025-06-02T14:01:30Z')
+  await at('2025-06-02T14:01:30Z')
+  expect(await csv('Download paper replay')).toEqual(early)
+})

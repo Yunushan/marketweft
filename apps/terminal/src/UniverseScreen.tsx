@@ -31,7 +31,7 @@ function PriceCell({ price, withdrawnAt }: { price: ScreenPrice | null; withdraw
 }
 
 export function UniverseScreen({
-  core, membership, membershipSource, listings, demo, firstCutoff, effective, known, initialPrices, corporateDemo,
+  core, membership, membershipSource, listings, demo, firstCutoff, effective, known, initialPrices, corporateDemo, splitDemo,
 }: {
   core: MarketCore
   membership: string
@@ -43,6 +43,7 @@ export function UniverseScreen({
   known: string
   initialPrices?: { csv: string; source: string }
   corporateDemo?: boolean
+  splitDemo?: boolean
 }) {
   const [prices, setPrices] = useState<{ csv: string; source: string } | null>(initialPrices ?? null)
   const [file, setFile] = useState<File | null>(null)
@@ -201,7 +202,7 @@ export function UniverseScreen({
       {prices && <Suspense fallback={<p>Loading paper replay…</p>}>
         <CrossSectionReplay core={core} membership={membership} membershipSource={membershipSource}
           prices={prices.csv} priceSource={prices.source} firstCutoff={firstCutoff}
-          effective={effective} known={known} demo={initialPrices !== undefined} corporateDemo={corporateDemo} />
+          effective={effective} known={known} demo={initialPrices !== undefined && !splitDemo} corporateDemo={corporateDemo} splitDemo={splitDemo} />
       </Suspense>}
       {prices && <SectorHeatmap core={core} membership={membership} prices={prices.csv}
         baseline={baseline} effective={effective} known={known} demo={demo} />}

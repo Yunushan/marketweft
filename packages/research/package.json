@@ -1,6 +1,6 @@
 {
   "name": "@marketweft/research",
-  "version": "0.103.0",
+  "version": "0.104.0",
   "description": "Deterministic local time-series research for MarketWeft",
   "license": "0BSD",
   "type": "module",

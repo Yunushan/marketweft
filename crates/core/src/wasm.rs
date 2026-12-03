@@ -2045,7 +2045,25 @@ pub extern "C" fn mw_cross_section_valuation_walk(
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_cross_section_with_splits(
+    membership_bytes: usize,
+    price_bytes: usize,
+    split_bytes: usize,
+) -> u32 {
+    process(|input| {
+        cross_section_input(
+            input,
+            membership_bytes,
+            price_bytes,
+            None,
+            CrossSectionOutput::Splits(split_bytes),
+        )
+    })
+}
+
 enum CrossSectionOutput {
+    Splits(usize),
     Valuation([usize; 3], bool),
     Replay,
     Walk,
@@ -2114,6 +2132,15 @@ fn cross_section_input(
     };
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
+    if let CrossSectionOutput::Splits(split_bytes) = mode {
+        let (splits, liquidity) = rest
+            .split_at_checked(split_bytes)
+            .ok_or("Invalid paper split report boundary.")?;
+        let tape = crate::LiquidityTape::parse(&universe, liquidity)?;
+        return book
+            .cross_section_with_splits(&tape, query, splits)
+            .map(|report| encode_cross_section(report).into_bytes());
+    }
     let (valuation, rest) =
         if let CrossSectionOutput::Valuation([links_bytes, filings_bytes, caps_bytes], walk) = mode
         {
@@ -2405,6 +2432,15 @@ fn encode_cross_section(report: crate::CrossSectionReport) -> String {
             optional_number(row.mark)
         )
         .unwrap();
+    }
+    for row in report.split_postings {
+        write!(
+            &mut text,
+            "B\t{}\t{}\t",
+            row.listing_id, row.report_observed_at
+        )
+        .unwrap();
+        write_paper_split_posting(&mut text, &row.posting);
     }
     for row in report.events {
         let side = match row.side {
@@ -2980,42 +3016,48 @@ fn encode_paper(ledger: &crate::PaperAccount) -> String {
         .unwrap();
     }
     for posting in ledger.split_postings() {
-        write!(
-            &mut text,
-            "S\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-            posting.instrument,
-            posting.source_id,
-            posting.receipt_id,
-            posting.effective_at,
-            posting.observed_at,
-            posting.ratio.new_shares,
-            posting.ratio.old_shares,
-            posting.shares_before,
-            posting.shares_after,
-            posting.cost_after,
-            posting.fraction_numerator,
-            posting.fraction_cost
-        )
-        .unwrap();
-        if let Some(payment) = &posting.settlement {
-            write!(
-                &mut text,
-                "\t{}\t{}\t{}\t{}\t{}",
-                payment.source_id,
-                payment.receipt_id,
-                payment.effective_at,
-                payment.observed_at,
-                payment.cash
-            )
-            .unwrap();
-        }
-        text.push('\n');
+        text.push_str("S\t");
+        write_paper_split_posting(&mut text, posting);
     }
     for (event, receipt) in ledger.history() {
         text.push_str("E\t");
         write_paper_receipt(&mut text, event, receipt, paper_event_fields(&event.action));
     }
     text
+}
+
+fn write_paper_split_posting(text: &mut String, posting: &crate::PaperSplitPosting) {
+    use std::fmt::Write;
+    write!(
+        text,
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        posting.instrument,
+        posting.source_id,
+        posting.receipt_id,
+        posting.effective_at,
+        posting.observed_at,
+        posting.ratio.new_shares,
+        posting.ratio.old_shares,
+        posting.shares_before,
+        posting.shares_after,
+        posting.cost_after,
+        posting.fraction_numerator,
+        posting.fraction_cost
+    )
+    .unwrap();
+    if let Some(payment) = &posting.settlement {
+        write!(
+            text,
+            "\t{}\t{}\t{}\t{}\t{}",
+            payment.source_id,
+            payment.receipt_id,
+            payment.effective_at,
+            payment.observed_at,
+            payment.cash
+        )
+        .unwrap();
+    }
+    text.push('\n');
 }
 
 type PaperEventFields<'a> = (

@@ -593,7 +593,7 @@ fn write_rank_fields(output: &mut String, row: &UniverseTotalReturnRow<'_>) {
     }
 }
 
-fn reports_by_listing<'a>(
+pub(crate) fn reports_by_listing<'a>(
     csv: Option<&'a str>,
     instruments: &BTreeMap<&str, &Instrument>,
     headers: [&str; 2],

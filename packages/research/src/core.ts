@@ -1270,6 +1270,7 @@ export interface CrossSectionReport {
   equity: bigint | null;
   decisions: { at: number; eligible: number; missing: number; selected: string[] }[];
   positions: { listingId: string; shares: bigint; cost: bigint; mark: bigint | null }[];
+  splitPostings?: (PaperSplitPosting & { listingId: string; reportObservedAt: number })[];
   receipts: (PaperReceipt & { listingId: string; side: string })[];
   hasReportedDividendWithholding?: true;
   dividendPostings: CrossSectionDividendPosting[];
@@ -2156,6 +2157,8 @@ export interface MarketCore {
     query: PortfolioVarianceQuery): PortfolioVarianceReport;
   listingRisk(membership: string, prices: string, leftId: string, rightId: string, query: ListingRiskQuery): ListingRiskPoint[];
   listingDownsideRisk(membership: string, prices: string, leftId: string, rightId: string, query: ListingRiskQuery): ListingDownsideRiskPoint[];
+  crossSectionSplitReplay(membership: string, prices: string, liquidity: string, splits: string, from: string,
+    through: string, known: string, config: CrossSectionConfig): CrossSectionReport;
   crossSectionReplay(membership: string, prices: string, liquidity: string, from: string,
     through: string, known: string, config: CrossSectionConfig, actions?: CrossSectionActions): CrossSectionReport;
   crossSectionValuationReplay(membership: string, prices: string, liquidity: string, from: string,
@@ -2463,6 +2466,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_paper_depth_input(bytes: number): number;
   mw_paper_depth_index(controlsBytes: number): number;
   mw_paper_depth_replay(controlsBytes: number): number;
+  mw_cross_section_with_splits(membershipBytes: number, priceBytes: number, splitBytes: number): number;
   mw_cross_section_replay(membershipBytes: number, priceBytes: number): number;
   mw_cross_section_valuation_replay(membershipBytes: number, priceBytes: number, liquidityBytes: number,
     dividendBytes: number, delistingBytes: number, successorBytes: number, linksBytes: number,
@@ -2644,18 +2648,7 @@ function decodePaper(text: string): PaperSnapshot {
       const [instrument, shares, cost] = fields;
       snapshot.positions.push({ instrument, shares: BigInt(shares), cost: BigInt(cost) });
     } else if (type === 'S') {
-      const [instrument, sourceId, receiptId, effective, observed, newShares, oldShares,
-        before, after, cost, numerator, fractionCost, paymentSource, paymentReceipt,
-        paymentEffective, paymentObserved, paymentCash] = fields;
-      (snapshot.splitPostings ??= []).push({
-        instrument, sourceId, receiptId, effectiveAt: Number(effective), observedAt: Number(observed),
-        newShares: Number(newShares), oldShares: Number(oldShares), sharesBefore: BigInt(before),
-        sharesAfter: BigInt(after), costAfter: BigInt(cost), fractionNumerator: Number(numerator),
-        fractionCost: BigInt(fractionCost), settlement: paymentSource ? {
-          sourceId: paymentSource, receiptId: paymentReceipt, effectiveAt: Number(paymentEffective),
-          observedAt: Number(paymentObserved), cash: BigInt(paymentCash),
-        } : null,
-      });
+      (snapshot.splitPostings ??= []).push(decodePaperSplitPosting(fields));
     } else if (type === 'E') {
       snapshot.receipts.push(decodePaperReceipt(fields));
     } else {
@@ -2663,6 +2656,21 @@ function decodePaper(text: string): PaperSnapshot {
     }
   }
   return snapshot;
+}
+
+function decodePaperSplitPosting(fields: string[]): PaperSplitPosting {
+  const [instrument, sourceId, receiptId, effective, observed, newShares, oldShares,
+    before, after, cost, numerator, fractionCost, paymentSource, paymentReceipt,
+    paymentEffective, paymentObserved, paymentCash] = fields;
+  return {
+    instrument, sourceId, receiptId, effectiveAt: Number(effective), observedAt: Number(observed),
+    newShares: Number(newShares), oldShares: Number(oldShares), sharesBefore: BigInt(before),
+    sharesAfter: BigInt(after), costAfter: BigInt(cost), fractionNumerator: Number(numerator),
+    fractionCost: BigInt(fractionCost), settlement: paymentSource ? {
+      sourceId: paymentSource, receiptId: paymentReceipt, effectiveAt: Number(paymentEffective),
+      observedAt: Number(paymentObserved), cash: BigInt(paymentCash),
+    } : null,
+  };
 }
 
 function decodePaperReceipt(fields: string[]): PaperReceipt {
@@ -2724,6 +2732,8 @@ function decodeCrossSectionReplay(text: string, selections?: CrossSectionValuati
       missing: Number(c), selected: d ? d.split(',') : [] });
     else if (type === 'P') report.positions.push({ listingId: a, shares: BigInt(b),
       cost: BigInt(c), mark: d ? BigInt(d) : null });
+    else if (type === 'B') (report.splitPostings ??= []).push({ listingId: a, reportObservedAt: Number(b),
+      ...decodePaperSplitPosting(row.split('\t').slice(3)) });
     else if (type === 'E') report.receipts.push({ listingId: a, side: b,
       ...decodePaperReceipt(row.split('\t').slice(3)) });
     else if (type === 'V' || type === 'R') {
@@ -5854,6 +5864,12 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
           leftDownside: listingRiskMetric(out, start + 64), rightDownside: listingRiskMetric(out, start + 72),
         };
       });
+    },
+    crossSectionSplitReplay(membership, prices, liquidity, splits, from, through, known, config) {
+      screenInput([from, through, known], crossSectionSettings(config), membership, prices, splits, liquidity);
+      return decodeCrossSectionReplay(decoder.decode(output(api.mw_cross_section_with_splits(
+        encoder.encode(membership).length, encoder.encode(prices).length, encoder.encode(splits).length,
+      ))));
     },
     crossSectionReplay(membership, prices, liquidity, from, through, known, config, actions) {
       const settings = crossSectionSettings(config);

@@ -1,0 +1,252 @@
+use super::{CrossSectionConfig, CrossSectionReport, RankingDecision, Replay};
+use crate::{
+    actions::{Ratio, SPLIT_HEADER, SPLIT_REVISIONS_HEADER},
+    parse_split_revisions, parse_splits,
+    universe_total_return::reports_by_listing,
+    wide_unsigned::WideUnsigned,
+    LiquidityTape, PaperAction, PaperSplitPosting, PriceBook, SplitRevision, SplitRevisionBook,
+    UniverseAction,
+};
+use std::{collections::BTreeMap, iter::Peekable, vec};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CrossSectionSplitPosting {
+    pub listing_id: String,
+    pub posting: PaperSplitPosting,
+    pub report_observed_at: i64,
+}
+
+pub(super) struct SplitReports(BTreeMap<String, SplitRevisionBook>);
+
+impl SplitReports {
+    fn parse(prices: &PriceBook<'_>, csv: &str) -> Result<Self, String> {
+        let instruments = prices.universe.listing_instruments();
+        reports_by_listing(
+            Some(csv),
+            &instruments,
+            [SPLIT_HEADER, SPLIT_REVISIONS_HEADER],
+            "split",
+        )?
+        .into_iter()
+        .map(|(id, csv)| {
+            let instrument = instruments[id];
+            let book = if csv.starts_with(SPLIT_REVISIONS_HEADER) {
+                parse_split_revisions(&csv, instrument)?
+            } else {
+                let reports = parse_splits(&csv, instrument)?;
+                SplitRevisionBook::new(
+                    reports
+                        .records()
+                        .iter()
+                        .map(|row| SplitRevision {
+                            action_id: format!("S-{}", row.effective_at),
+                            announced_at: row.announced_at,
+                            effective_at: row.effective_at,
+                            observed_at: row.observed_at,
+                            ratio: Some(crate::ShareRatio {
+                                new_shares: row.new_shares,
+                                old_shares: row.old_shares,
+                            }),
+                        })
+                        .collect(),
+                )?
+            };
+            Ok((id.to_owned(), book))
+        })
+        .collect::<Result<_, _>>()
+        .map(Self)
+    }
+
+    pub(super) fn observed_at(&self, listing: &str, posting: &PaperSplitPosting) -> i64 {
+        self.0[listing]
+            .records()
+            .iter()
+            .rev()
+            .find(|row| {
+                row.action_id == posting.source_id && row.observed_at <= posting.observed_at
+            })
+            .expect("posting corresponds to a visible split report")
+            .observed_at
+    }
+
+    fn rank(
+        &self,
+        prices: &PriceBook<'_>,
+        at: i64,
+        config: CrossSectionConfig,
+    ) -> Result<RankingDecision, String> {
+        let baseline = at - i64::from(config.lookback_seconds);
+        let mut candidates = Vec::new();
+        let mut missing = 0;
+        for row in prices.universe.as_of(at, at) {
+            if row.action != UniverseAction::Add {
+                continue;
+            }
+            let id = &row.listing_id;
+            let Some((start, end)) = prices
+                .exact_close(id, baseline, at)
+                .zip(prices.exact_close(id, at, at))
+            else {
+                missing += 1;
+                continue;
+            };
+            let mut ratio = Ratio {
+                numerator: end.ticks as u128,
+                denominator: start.ticks as u128,
+            };
+            if let Some(book) = self.0.get(id) {
+                for split in book
+                    .known_effective(at)
+                    .into_iter()
+                    .filter(|row| row.effective_at > baseline)
+                {
+                    ratio = ratio.multiply(split.new_shares.into(), split.old_shares.into())
+                        .ok_or_else(|| format!("Listing {id}: split-adjusted price return exceeds supported precision."))?;
+                }
+            }
+            candidates.push((id, ratio));
+        }
+        candidates.sort_unstable_by(|(left_id, left), (right_id, right)| {
+            WideUnsigned::product(right.numerator, left.denominator)
+                .cmp(&WideUnsigned::product(left.numerator, right.denominator))
+                .then_with(|| left_id.cmp(right_id))
+        });
+        Ok(RankingDecision {
+            at,
+            eligible_count: candidates.len(),
+            missing_count: missing,
+            selected: candidates
+                .into_iter()
+                .take(config.top_listings)
+                .map(|(id, _)| id.clone())
+                .collect(),
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ScheduledSplit<'a> {
+    at: i64,
+    listing: &'a str,
+    row: &'a SplitRevision,
+    conflict: bool,
+}
+
+pub(super) struct SplitReplay<'a>(Peekable<vec::IntoIter<ScheduledSplit<'a>>>);
+
+impl<'a> SplitReplay<'a> {
+    pub(super) fn new(reports: &'a SplitReports, config: CrossSectionConfig) -> Self {
+        let mut scheduled = Vec::new();
+        for (listing, book) in &reports.0 {
+            for revisions in book.records().chunk_by(|a, b| a.action_id == b.action_id) {
+                for (index, row) in revisions.iter().enumerate() {
+                    let at = row.observed_at.max(row.effective_at);
+                    if row.ratio.is_none()
+                        || !(config.from_at..=config.through_at).contains(&row.effective_at)
+                        || at > config.known_at
+                        || revisions
+                            .get(index + 1)
+                            .is_some_and(|next| next.observed_at <= at)
+                    {
+                        continue;
+                    }
+                    scheduled.push(ScheduledSplit {
+                        at,
+                        listing,
+                        row,
+                        conflict: false,
+                    });
+                    if let Some(change) = revisions[index + 1..].iter().find(|next| {
+                        next.observed_at <= config.known_at
+                            && (next.effective_at != row.effective_at
+                                || !same_ratio(next.ratio, row.ratio))
+                    }) {
+                        scheduled.push(ScheduledSplit {
+                            at: change.observed_at,
+                            listing,
+                            row: change,
+                            conflict: true,
+                        });
+                    }
+                    break;
+                }
+            }
+        }
+        scheduled.sort_unstable_by_key(|entry| {
+            (
+                entry.at,
+                entry.row.effective_at,
+                entry.listing,
+                entry.row.action_id.as_str(),
+            )
+        });
+        Self(scheduled.into_iter().peekable())
+    }
+
+    pub(super) fn next_time(&mut self) -> Option<i64> {
+        self.0.peek().map(|entry| entry.at)
+    }
+
+    pub(super) fn advance(&mut self, replay: &mut Replay<'_>) -> Result<(), String> {
+        let ScheduledSplit {
+            at,
+            listing,
+            row,
+            conflict,
+        } = self.0.next().expect("scheduled split");
+        if conflict {
+            return Err(format!("Listing {listing}: split {} changed after posting. Reconcile the paper history at that observation.", row.action_id));
+        }
+        let receipt = replay.record(
+            listing,
+            at,
+            PaperAction::Split {
+                instrument: replay.aliases[listing].clone(),
+                source_id: row.action_id.clone(),
+                effective_at: row.effective_at,
+                ratio: row.ratio.expect("scheduled split ratio"),
+            },
+        )?;
+        if let Some(rejection) = receipt.rejection {
+            let reason = if rejection == crate::PaperRejection::SplitAfterExecution {
+                "reconcile fills at or after its effective time"
+            } else {
+                "validate its terms and position against the paper ledger"
+            };
+            return Err(format!(
+                "Listing {listing}: split {} could not post. Please {reason}.",
+                row.action_id
+            ));
+        }
+        replay.pending.remove(listing);
+        Ok(())
+    }
+}
+
+fn same_ratio(left: Option<crate::ShareRatio>, right: Option<crate::ShareRatio>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => {
+            u64::from(left.new_shares) * u64::from(right.old_shares)
+                == u64::from(right.new_shares) * u64::from(left.old_shares)
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+impl PriceBook<'_> {
+    /// Rank on split-adjusted closes and execute on raw reported liquidity.
+    pub fn cross_section_with_splits(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        splits: &str,
+    ) -> Result<CrossSectionReport, String> {
+        let count = config.decisions()?;
+        let reports = SplitReports::parse(self, splits)?;
+        self.run_ranked_cross_section(liquidity, config, None, Some(&reports), count, |at| {
+            reports.rank(self, at, config)
+        })
+        .map(|outcome| outcome.report)
+    }
+}

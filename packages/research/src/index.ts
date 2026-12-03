@@ -99,6 +99,7 @@ export interface MarketResearch {
   portfolioScenarios: MarketCore['portfolioScenarios']
   portfolioFxAsOf: MarketCore['portfolioFxAsOf']
   portfolioAsOf: MarketCore['portfolioAsOf']
+  crossSectionSplitReplay: MarketCore['crossSectionSplitReplay']
   crossSectionReplay: MarketCore['crossSectionReplay']
   crossSectionValuationWalk: MarketCore['crossSectionValuationWalk']
   crossSectionValuationReplay: MarketCore['crossSectionValuationReplay']
@@ -225,6 +226,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     portfolioScenarios: core.portfolioScenarios,
     portfolioFxAsOf: core.portfolioFxAsOf,
     portfolioAsOf: core.portfolioAsOf,
+    crossSectionSplitReplay: core.crossSectionSplitReplay,
     crossSectionReplay: core.crossSectionReplay,
     crossSectionValuationReplay: core.crossSectionValuationReplay,
     crossSectionValuationWalk: core.crossSectionValuationWalk,

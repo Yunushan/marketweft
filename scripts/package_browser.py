@@ -294,6 +294,7 @@ with 5,000 basis points each. Run the same windows, then use 14:01 UTC
 for one move with a 100-basis-point rebalance fee to reconcile net value.
 Open Cross-sectional paper replay and use the sample liquidity, or load
 cross-section-liquidity.csv with the listing risk membership and prices.
+For the split strategy demo, use the same membership and the three cross-section-split CSVs.
 For valuation-ranked paper replay, load the same membership and price files
 and the four cross-section-valuation CSVs (issuer links, financial filings,
 market capitalizations and execution liquidity).
@@ -539,6 +540,9 @@ def main():
     files["cross-section-liquidity.csv"] = (fixture / "synthetic-cross-section-liquidity.csv").read_bytes()
     for name in ("links", "filings", "market-caps", "liquidity"):
         key = f"cross-section-valuation-{name}.csv"
+        files[key] = (fixture / f"synthetic-{key}").read_bytes()
+    for report in ("prices", "liquidity", "reports"):
+        key = f"cross-section-split-{report}.csv"
         files[key] = (fixture / f"synthetic-{key}").read_bytes()
     files["cross-section-walk-liquidity.csv"] = (fixture / "synthetic-cross-section-walk-liquidity.csv").read_bytes()
     files["cross-section-membership.csv"] = (fixture / "synthetic-cross-section-membership.csv").read_bytes()

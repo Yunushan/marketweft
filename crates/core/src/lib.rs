@@ -155,10 +155,10 @@ pub use cross_section::{
     CrossSectionCapitalReturnPosting, CrossSectionConfig, CrossSectionDelistingClaim,
     CrossSectionDelistingPosting, CrossSectionDistributionSources, CrossSectionDividendPosting,
     CrossSectionEvent, CrossSectionFold, CrossSectionPosition, CrossSectionReport,
-    CrossSectionScore, CrossSectionSuccessorClaim, CrossSectionSuccessorPosting,
-    CrossSectionValuationCandidate, CrossSectionValuationReport, CrossSectionValuationSelection,
-    CrossSectionValuationSources, CrossSectionValuationWalkConfig, CrossSectionWalkConfig,
-    RankingDecision,
+    CrossSectionScore, CrossSectionSplitPosting, CrossSectionSuccessorClaim,
+    CrossSectionSuccessorPosting, CrossSectionValuationCandidate, CrossSectionValuationReport,
+    CrossSectionValuationSelection, CrossSectionValuationSources, CrossSectionValuationWalkConfig,
+    CrossSectionWalkConfig, RankingDecision,
 };
 pub use cross_section_liquidity::{LiquidityTape, ReplayLiquidity};
 pub use cumulative_volume::{cumulative_volume, price_volume_trend, CumulativeVolume};

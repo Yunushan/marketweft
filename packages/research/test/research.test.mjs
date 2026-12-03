@@ -1770,3 +1770,34 @@ test('public offline paper replay accounts for split fractions and observed cash
   assert.equal(run('13').receipts.at(-1).status, 'split-after-execution')
   assert.deepEqual(run('07'), pending)
 })
+
+test('offline SDK schedules known split reports and keeps raw fills and split basis separate', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, splits] = await Promise.all([
+    'listing-risk-membership', 'cross-section-split-prices', 'cross-section-split-liquidity', 'cross-section-split-reports',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = (known, reports = splits) =>
+    engine.crossSectionSplitReplay(membership, prices, liquidity, reports, at('01:00'), at('04:00'), at(known), config)
+  const early = run('01:30')
+  assert.equal(early.splitPostings, undefined)
+  const forward = run('02:00')
+  assert.deepEqual(forward.decisions[1].selected, ['A'])
+  assert.deepEqual(forward.splitPostings.map(row => [row.listingId, row.newShares, row.oldShares, row.sharesAfter]), [['A', 2, 1, 6n]])
+  assert.equal(forward.splitPostings[0].reportObservedAt, Date.parse(at('01:30')) / 1000)
+  const later = run('04:00')
+  assert.deepEqual(later.splitPostings.map(row => row.sourceId), ['A-SPLIT', 'A-REVERSE'])
+  assert.equal(later.splitPostings[1].fractionNumerator, 1)
+  assert.equal(later.equity, null)
+  assert.equal(later.cash, 762_500_000n)
+  assert.deepEqual(later.receipts.filter(row => row.kind === 'fill').map(row => [row.price, row.shares]), [[120_000_000n, 3n], [62_000_000n, 2n]])
+  assert.deepEqual(run('01:30'), early)
+  const late = splits + 'A,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:04:20Z,cancel,,\n'
+  assert.deepEqual(run('04:00', late), later)
+  assert.throws(() => run('04:20', late), /A-SPLIT changed after posting/)
+})

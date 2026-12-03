@@ -9,6 +9,7 @@ import { utc } from './workspace'
 import demo from '../../../crates/core/tests/fixtures/synthetic-universe.csv?raw'
 import riskMembership from '../../../crates/core/tests/fixtures/synthetic-listing-risk-membership.csv?raw'
 import riskPrices from '../../../crates/core/tests/fixtures/synthetic-listing-risk-prices.csv?raw'
+import splitPrices from '../../../crates/core/tests/fixtures/synthetic-cross-section-split-prices.csv?raw'
 import corporateMembership from '../../../crates/core/tests/fixtures/synthetic-cross-section-membership.csv?raw'
 
 const statuses = { member: 'Member', removed: 'Removed', delisted: 'Delisted' }
@@ -21,6 +22,7 @@ type Dataset = {
   demo: boolean
   initialPrices?: { csv: string; source: string }
   corporateDemo?: boolean
+  splitDemo?: boolean
 }
 type Result = Cutoffs & {
   listings: UniverseListing[]
@@ -63,15 +65,25 @@ export function UniverseReplay({
     }
   }
 
-  function start(csv: string, source: string, demo = false, initialPrices?: Dataset['initialPrices'], corporateDemo = false) {
+  function start(csv: string, source: string, demo = false, initialPrices?: Dataset['initialPrices'], corporateDemo = false, splitDemo = false) {
     const book = core.universeIndex(csv)
     const first = atCheckpoint(book.checkpoints[0])
     const initial = snapshot(csv, first, 0)
     if (initialPrices) core.universeScreen(csv, initialPrices.csv, first.effective, first.effective, first.known)
-    setDataset({ ...book, csv, source, demo, initialPrices, corporateDemo })
+    setDataset({ ...book, csv, source, demo, initialPrices, corporateDemo, splitDemo })
     setResult(initial)
     setDraft(first)
     setCursor(0)
+  }
+
+  function trySplitDemo() {
+    setError('')
+    try {
+      start(riskMembership, 'Synthetic split strategy universe', false,
+        { csv: splitPrices, source: 'Synthetic raw split closes' }, false, true)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not open the split replay demo.')
+    }
   }
 
   function tryDemo() {
@@ -185,6 +197,9 @@ export function UniverseReplay({
               </button>
               <button className="outline" onClick={() => tryRiskDemo(true)} disabled={busy}>
                 Start corporate cash demo
+              </button>
+              <button className="outline" onClick={trySplitDemo} disabled={busy}>
+                Start split strategy demo
               </button>
             </section>
             <form className="side-card replay-panel" onSubmit={load}>
@@ -366,6 +381,7 @@ export function UniverseReplay({
               listings={result.listings}
               initialPrices={dataset.initialPrices}
               corporateDemo={dataset.corporateDemo}
+              splitDemo={dataset.splitDemo}
               demo={dataset.demo}
               firstCutoff={utc(dataset.checkpoints[0])}
               effective={result.effective}

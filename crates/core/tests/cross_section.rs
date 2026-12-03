@@ -897,3 +897,69 @@ fn valuation_walk_excludes_missing_signals_and_freezes_the_training_winner() {
         .all(|score| score.ranked_observations == 0));
     assert!(no_winner[0].test_score.is_none());
 }
+
+#[test]
+fn split_aware_replay_uses_observed_revisions_and_raw_execution_units() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-prices.csv"),
+    )
+    .unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-liquidity.csv"),
+    )
+    .unwrap();
+    let reports = include_str!("fixtures/synthetic-cross-section-split-reports.csv");
+    let start = universe.checkpoints()[0];
+    let run = |known, reports| {
+        prices.cross_section_with_splits(
+            &liquidity,
+            CrossSectionConfig {
+                known_at: start + known,
+                through_at: start + 240,
+                ..settings(start, 4)
+            },
+            reports,
+        )
+    };
+    let early = run(90, reports).unwrap();
+    assert_eq!(early.positions[0].shares, 3);
+    assert!(early.split_postings.is_empty());
+    assert_eq!(early.reserved_cash, 132_100_000);
+    let forward = run(120, reports).unwrap();
+    assert_eq!(forward.decisions[1].selected, ["A"]);
+    assert_eq!(forward.split_postings[0].posting.ratio.new_shares, 2);
+    assert_eq!(forward.split_postings[0].posting.shares_after, 6);
+    assert_eq!(forward.positions[0].shares, 6);
+    assert_eq!(forward.cash, early.cash);
+    let settled = run(181, reports).unwrap();
+    assert_eq!(settled.positions[0].shares, 4);
+    assert_eq!(settled.cash, 762_500_000);
+    assert_eq!(settled.turnover, 484_000_000);
+    assert_eq!(settled.split_postings.len(), 1);
+    assert!(settled.events.iter().all(|row| !matches!(&row.event.action, PaperAction::Fill { source_id, .. } if source_id == "Q-2")));
+    let reverse = run(240, reports).unwrap();
+    assert_eq!(reverse.positions[0].shares, 1);
+    assert_eq!(reverse.split_postings[1].posting.fraction_numerator, 1);
+    assert_eq!(reverse.equity, None);
+    assert_eq!(reverse.decisions[0], early.decisions[0]);
+    assert_eq!(run(90, reports).unwrap(), early);
+
+    let revised = format!("{reports}A,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:04:10Z,split,4,2\n");
+    assert_eq!(
+        run(251, &revised).unwrap().split_postings,
+        reverse.split_postings
+    );
+    let cancelled = format!("{revised}A,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:04:20Z,cancel,,\n");
+    assert!(run(251, &cancelled).is_ok());
+    assert!(run(260, &cancelled)
+        .unwrap_err()
+        .contains("A-SPLIT changed after posting"));
+    let late_only = format!("{}\nA,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:02:15Z,split,2,1\n", reports.lines().next().unwrap());
+    assert!(run(134, &late_only).is_ok());
+    assert!(run(135, &late_only)
+        .unwrap_err()
+        .contains("reconcile fills"));
+}

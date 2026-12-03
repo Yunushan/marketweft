@@ -256,3 +256,7 @@ Call `universeTotalReturnHistory` with membership and close CSVs, a calendar, qu
 ## Paper ledger splits
 
 Call `paperIndex` for observed event cutoffs and `paperReplay` with the event CSV, UTC cutoff and paper account settings. Extended reports can carry confirmed split postings and cash-in-lieu settlements. `splitPostings` is present when the cutoff includes accepted splits. Whole shares, cost and cash use exact integers. [Event format and verification](../../docs/paper-ledger.md#paper-ledger-splits).
+
+## Split-adjusted strategy replay
+
+Call `crossSectionSplitReplay` with membership, raw closes, recorded liquidity, listing-prefixed split reports, cutoffs and replay settings. The result includes chronological `splitPostings` with stable listing IDs, report and posting times, and fractional-cost evidence. [Split-adjusted replay](../../docs/cross-sectional-paper.md#split-adjusted-strategy-replay).
