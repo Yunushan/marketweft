@@ -15,6 +15,97 @@ const SUCCESSORS: &str = include_str!("fixtures/synthetic-paper-successor-shares
 const CAPITAL_RETURNS: &str = include_str!("fixtures/synthetic-paper-capital-returns.csv");
 
 #[test]
+fn inserts_a_first_time_late_split_before_preserved_fills_and_paid_distributions() {
+    use marketweft_core::CrossSectionTotalReturnSources;
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-prices.csv"),
+    )
+    .unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-liquidity.csv"),
+    )
+    .unwrap();
+    let start = universe.checkpoints()[0];
+    let reports = include_str!("fixtures/synthetic-cross-section-return-late-split.csv");
+    let run = |offset, splits| {
+        prices.cross_section_total_return_with_settlements(
+            &liquidity,
+            CrossSectionConfig {
+                known_at: start + offset,
+                through_at: start + 240,
+                ..settings(start, 4)
+            },
+            CrossSectionTotalReturnSources {
+                calendar_csv: include_str!("fixtures/synthetic-cross-section-return-calendar.csv"),
+                splits_csv: Some(splits),
+                dividends_csv: Some(include_str!(
+                    "fixtures/synthetic-cross-section-return-dividends.csv"
+                )),
+                currency: "USD",
+                lookback_sessions: 1,
+                net: true,
+            },
+            Some(include_str!(
+                "fixtures/synthetic-cross-section-split-rescheduled-settlements.csv"
+            )),
+        )
+    };
+
+    let before = run(247, reports).unwrap().replay;
+    assert!(before.positions.is_empty());
+    assert_eq!(before.cash, 721_566_667);
+    assert_eq!(before.dividend_postings[0].entitled_shares, 2);
+    assert_eq!(before.split_postings[0].posting.fraction_cost, 211_450_000);
+    let late = run(248, reports).unwrap().replay;
+    assert_eq!(&late.events[..before.events.len()], before.events);
+    assert_eq!(late.decisions, before.decisions);
+    assert_eq!(late.fees, before.fees);
+    let receipt = &late.events[before.events.len()];
+    assert!(
+        matches!(receipt.event.action, PaperAction::LateSplit { effective_at, .. } if effective_at == start + 119)
+    );
+    assert_eq!(receipt.event.observed_at, start + 248);
+    assert_eq!(receipt.receipt.cash_delta, -20_666_667);
+    assert_eq!(
+        (late.positions[0].shares, late.positions[0].cost),
+        (2, 253_740_000)
+    );
+    assert_eq!(
+        late.split_postings[0].posting.receipt_id,
+        late.split_postings[1].posting.receipt_id
+    );
+    assert_eq!(late.split_postings[1].posting.shares_before, 8);
+    assert_eq!(late.split_postings[1].posting.fraction_cost, 84_580_000);
+    assert_eq!(
+        late.split_postings[1].report_observed_at,
+        before.split_postings[0].report_observed_at
+    );
+    assert_eq!(late.dividend_postings.last().unwrap().cash_delta, 1_500_000);
+    assert_eq!(late.cash, 723_066_667);
+    assert_eq!(late.equity, Some(1_103_066_667));
+
+    let withdrawn = run(252, reports).unwrap().replay;
+    assert!(withdrawn.positions.is_empty());
+    assert_eq!(withdrawn.cash, before.cash);
+    assert_eq!(
+        withdrawn.split_postings[0].posting.fraction_cost,
+        211_450_000
+    );
+    assert_eq!(run(247, reports).unwrap().replay, before);
+    let insufficient = reports.replace("14:04:08Z,split,3,1", "14:04:08Z,split,1,4");
+    assert!(run(248, &insufficient)
+        .unwrap_err()
+        .contains("recorded sale that exceeds"));
+    let on_close = reports.replace("14:01:59Z", "14:02:00Z");
+    assert!(run(248, &on_close)
+        .unwrap_err()
+        .contains("falls exactly at a scheduled decision close"));
+}
+
+#[test]
 fn moves_a_posted_split_to_the_other_side_of_a_frozen_sale() {
     use marketweft_core::CrossSectionTotalReturnSources;
     let universe = parse_universe(MEMBERSHIP).unwrap();
@@ -1248,10 +1339,20 @@ fn split_aware_replay_uses_observed_revisions_and_raw_execution_units() {
         40_088_889
     );
     let late_only = format!("{}\nA,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:02:15Z,split,2,1\n", reports.lines().next().unwrap());
-    assert!(run(134, &late_only).is_ok());
-    assert!(run(135, &late_only)
-        .unwrap_err()
-        .contains("requires reconciliation of fills"));
+    let before_report = run(134, &late_only).unwrap();
+    let late_posting = run(135, &late_only).unwrap();
+    assert_eq!(before_report.positions[0].shares, 2);
+    assert_eq!(late_posting.positions[0].shares, 5);
+    assert_eq!(late_posting.positions[0].cost, 302_071_429);
+    assert_eq!(late_posting.cash, before_report.cash);
+    assert_eq!(
+        &late_posting.events[..before_report.events.len()],
+        before_report.events
+    );
+    assert!(matches!(
+        late_posting.events.last().unwrap().event.action,
+        PaperAction::LateSplit { .. }
+    ));
 }
 
 #[test]

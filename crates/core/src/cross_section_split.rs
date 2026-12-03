@@ -280,23 +280,11 @@ impl<'a> SplitReplay<'a> {
             transition,
         } = self.0.next().expect("scheduled split");
         let instrument = replay.aliases[listing].clone();
-        let amended_from = match transition {
-            SplitTransition::Post => None,
-            SplitTransition::Correct => Some(row.effective_at),
-            SplitTransition::Withdraw { effective_at } => Some(effective_at),
-            SplitTransition::Move { from } => Some(from),
-        };
-        let previous: Vec<_> = amended_from.map_or_else(Vec::new, |from| {
-            replay
-                .ledger
-                .split_postings_from(&instrument, from)
-                .into_iter()
-                .cloned()
-                .collect()
-        });
-        if at > row.effective_at
-            && amended_from.is_none()
-            && replay
+        let late_insert = matches!(transition, SplitTransition::Post)
+            && at > row.effective_at
+            && (replay.ledger.split_postings().any(|posting| {
+                posting.instrument == instrument && posting.effective_at >= row.effective_at
+            }) || replay
                 .events
                 .iter()
                 .rev()
@@ -310,10 +298,21 @@ impl<'a> SplitReplay<'a> {
                                 | PaperAction::CorporateCash { .. }
                                 | PaperAction::CorporatePosition { .. }
                         )
-                })
-        {
-            return Err(format!("Listing {listing}: split {} requires reconciliation of fills or cash postings between its effective and observed times.", row.action_id));
-        }
+                }));
+        let amended_from = match transition {
+            SplitTransition::Post => late_insert.then_some(row.effective_at),
+            SplitTransition::Correct => Some(row.effective_at),
+            SplitTransition::Withdraw { effective_at } => Some(effective_at),
+            SplitTransition::Move { from } => Some(from),
+        };
+        let previous: Vec<_> = amended_from.map_or_else(Vec::new, |from| {
+            replay
+                .ledger
+                .split_postings_from(&instrument, from)
+                .into_iter()
+                .cloned()
+                .collect()
+        });
         let action = match transition {
             SplitTransition::Correct => PaperAction::CorrectSplit {
                 instrument,
@@ -332,6 +331,12 @@ impl<'a> SplitReplay<'a> {
                 effective_at: row.effective_at,
                 ratio: row.ratio.expect("scheduled replacement ratio"),
             },
+            SplitTransition::Post if late_insert => PaperAction::LateSplit {
+                instrument,
+                source_id: row.action_id.clone(),
+                effective_at: row.effective_at,
+                ratio: row.ratio.expect("scheduled late split ratio"),
+            },
             SplitTransition::Post => PaperAction::Split {
                 instrument,
                 source_id: row.action_id.clone(),
@@ -342,7 +347,7 @@ impl<'a> SplitReplay<'a> {
         let receipt = replay.record(listing, at, action)?;
         if let Some(rejection) = receipt.rejection {
             let reason = if rejection == crate::PaperRejection::SplitAfterExecution {
-                "reconcile fills that straddle the replacement boundary or corporate position changes"
+                "reconcile fills that straddle the split boundary or corporate position changes"
             } else if rejection == crate::PaperRejection::InsufficientShares {
                 "reconcile a recorded sale that exceeds the revised whole-share holdings"
             } else if amended_from.is_some() {

@@ -358,6 +358,7 @@ impl Replay<'_> {
             PaperAction::CorporateCash { .. }
             | PaperAction::CorporatePosition { .. }
             | PaperAction::Split { .. }
+            | PaperAction::LateSplit { .. }
             | PaperAction::CorrectSplit { .. }
             | PaperAction::MoveSplit { .. }
             | PaperAction::WithdrawSplit { .. }

@@ -166,14 +166,6 @@ impl PaperAccount {
         effective_at: i64,
         ratio: ShareRatio,
     ) -> Result<PaperReceipt, Rejection> {
-        if !valid_second(effective_at)
-            || !valid_second(event.observed_at)
-            || effective_at > event.observed_at
-            || !valid_ratio(ratio)
-            || self.retired.contains_key(&instrument.to_string())
-        {
-            return Err(Rejection::InvalidSplit);
-        }
         let previous = self.split_posting(instrument, source_id);
         if let Some(previous) = previous {
             if previous.effective_at == effective_at
@@ -181,12 +173,72 @@ impl PaperAccount {
             {
                 return Err(Rejection::InvalidSplit);
             }
-        } else if !self.history.iter().rev().any(|(event, receipt)| {
+        } else if !self.split_was_withdrawn(instrument, source_id) {
+            return Err(Rejection::InvalidSplit);
+        }
+        self.reconcile_backdated_split(
+            event,
+            instrument,
+            SplitAmendment {
+                source_id,
+                from: previous.map_or(effective_at, |row| row.effective_at.min(effective_at)),
+                replacement: Some((effective_at, ratio)),
+            },
+        )
+    }
+
+    pub(super) fn post_late_split(
+        &mut self,
+        event: &PaperEvent,
+        instrument: &Instrument,
+        source_id: &str,
+        effective_at: i64,
+        ratio: ShareRatio,
+    ) -> Result<PaperReceipt, Rejection> {
+        if effective_at >= event.observed_at
+            || self.split_posting(instrument, source_id).is_some()
+            || self.split_was_withdrawn(instrument, source_id)
+        {
+            return Err(Rejection::InvalidSplit);
+        }
+        self.reconcile_backdated_split(
+            event,
+            instrument,
+            SplitAmendment {
+                source_id,
+                from: effective_at,
+                replacement: Some((effective_at, ratio)),
+            },
+        )
+    }
+
+    fn split_was_withdrawn(&self, instrument: &Instrument, source_id: &str) -> bool {
+        self.history.iter().rev().any(|(event, receipt)| {
             receipt.rejection.is_none()
                 && matches!(&event.action, Action::WithdrawSplit {
                 instrument: known, source_id: withdrawn, ..
             } if known == instrument && withdrawn == source_id)
-        }) {
+        })
+    }
+
+    fn reconcile_backdated_split(
+        &mut self,
+        event: &PaperEvent,
+        instrument: &Instrument,
+        amendment: SplitAmendment<'_>,
+    ) -> Result<PaperReceipt, Rejection> {
+        let (effective_at, ratio) = amendment.replacement.expect("backdated replacement terms");
+        if !valid_id(amendment.source_id)
+            || !valid_second(effective_at)
+            || !valid_second(event.observed_at)
+            || effective_at > event.observed_at
+            || Instrument::new(&instrument.venue, &instrument.symbol)
+                .ok()
+                .as_ref()
+                != Some(instrument)
+            || !valid_ratio(ratio)
+            || self.retired.contains_key(&instrument.to_string())
+        {
             return Err(Rejection::InvalidSplit);
         }
         // A delayed quote that straddles the new boundary does not establish a consistent
@@ -205,15 +257,7 @@ impl PaperAccount {
         {
             return Err(Rejection::SplitAfterExecution);
         }
-        self.reconcile_split(
-            event,
-            instrument,
-            SplitAmendment {
-                source_id,
-                from: previous.map_or(effective_at, |row| row.effective_at.min(effective_at)),
-                replacement: Some((effective_at, ratio)),
-            },
-        )
+        self.reconcile_split(event, instrument, amendment)
     }
 
     fn reconcile_split(

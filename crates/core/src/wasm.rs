@@ -3285,6 +3285,11 @@ fn paper_event_fields(action: &PaperAction) -> PaperEventFields<'_> {
             effective_at,
             ..
         } => ("", "split", source_id, Some(*effective_at), None, None),
+        PaperAction::LateSplit {
+            source_id,
+            effective_at,
+            ..
+        } => ("", "late-split", source_id, Some(*effective_at), None, None),
         PaperAction::CorrectSplit {
             source_id,
             effective_at,

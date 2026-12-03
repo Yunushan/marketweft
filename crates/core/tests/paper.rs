@@ -925,4 +925,19 @@ fn a_delayed_fill_straddling_the_replacement_boundary_requires_reconciliation() 
         account.split_postings().next().unwrap().effective_at,
         at + 4
     );
+    rejected(
+        &mut account,
+        event(
+            "LATE",
+            at + 6,
+            PaperAction::LateSplit {
+                instrument: Instrument::new("DEMO", "AAA").unwrap(),
+                source_id: "S0".into(),
+                effective_at: at + 2,
+                ratio,
+            },
+        ),
+        PaperRejection::SplitAfterExecution,
+    );
+    assert_eq!(account.split_postings().count(), 1);
 }

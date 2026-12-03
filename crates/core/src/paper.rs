@@ -60,6 +60,12 @@ pub enum Action {
         effective_at: i64,
         ratio: crate::ShareRatio,
     },
+    LateSplit {
+        instrument: Instrument,
+        source_id: String,
+        effective_at: i64,
+        ratio: crate::ShareRatio,
+    },
     CorrectSplit {
         instrument: Instrument,
         source_id: String,
@@ -371,6 +377,12 @@ impl PaperAccount {
                 effective_at,
                 ratio,
             } => self.post_split(event, instrument, source_id, *effective_at, *ratio),
+            Action::LateSplit {
+                instrument,
+                source_id,
+                effective_at,
+                ratio,
+            } => self.post_late_split(event, instrument, source_id, *effective_at, *ratio),
             Action::CorrectSplit {
                 instrument,
                 source_id,

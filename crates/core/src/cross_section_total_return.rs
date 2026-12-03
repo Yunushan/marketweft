@@ -108,6 +108,11 @@ impl<'a> PriceBook<'a> {
                 source_id,
                 ..
             }
+            | PaperAction::LateSplit {
+                effective_at,
+                source_id,
+                ..
+            }
             | PaperAction::MoveSplit {
                 effective_at,
                 source_id,

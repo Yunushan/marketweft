@@ -278,3 +278,5 @@ Corrections and withdrawals after accepted fills retain the original receipts an
 An earlier split revision can recalculate several `splitPostings` rows with a shared amendment receipt ID. Each row retains its own `reportObservedAt` and split ID. Use `fractionMovements` to see the reversal and new payment for each affected claim. [Revisions across later splits](../../docs/cross-sectional-paper.md#strategy-revisions-across-later-splits).
 
 A backdated replacement emits a single `move-split` receipt. Its effective time moves to the revised date and the receipt's observation records when the change was applied. Accepted execution receipts remain in the result with their original amounts. [Backdated split replacements](../../docs/cross-sectional-paper.md#strategy-backdated-split-replacements).
+
+A first-time late report with dependent fills, distributions or later splits emits a `late-split` receipt. The original receipts remain in the result, and the recalculated basis and distribution movements become available at the report's observation time. [First-time late split reports](../../docs/cross-sectional-paper.md#strategy-first-time-late-split-reports).

@@ -57,7 +57,7 @@ Choose **Split-adjusted price return** in **Cross-sectional paper replay**. Supp
 
 An action posts at the later of its effective time and observation time. A revision or cancellation observed by activation supersedes earlier terms. Before processing liquidity at that same observation, the ledger cancels the pre-split working order, releases its reserves and rescales the held shares. The postings export gives separate report observation, effective and ledger posting times. A split report dated before the simulation window can affect ranking baselines across its effective time. The account starts flat at the first decision.
 
-A first-time late split with accepted execution at or after its effective time requires reconciliation. Strategy replay supports [ratio corrections](#strategy-split-ratio-corrections), [cancellations and effective-time changes](#strategy-split-cancellations-and-rescheduling), and [backdated replacements](#strategy-backdated-split-replacements). An unsettled fractional claim leaves ending equity unavailable while cash, receipts, whole-share marks and cost remain visible. Use the session calendar for the [gross and reported-net strategy modes](#total-return-paper-strategies). Use a [cash-in-lieu report](#strategy-cash-in-lieu) to settle a fractional claim.
+Strategy replay supports [ratio corrections](#strategy-split-ratio-corrections), [cancellations and effective-time changes](#strategy-split-cancellations-and-rescheduling), [backdated replacements](#strategy-backdated-split-replacements), and [first-time late reports](#strategy-first-time-late-split-reports). An unsettled fractional claim leaves ending equity unavailable while cash, receipts, whole-share marks and cost remain visible. Use the session calendar for the [gross and reported-net strategy modes](#total-return-paper-strategies). Use a [cash-in-lieu report](#strategy-cash-in-lieu) to settle a fractional claim.
 
 ### Verify the split strategy demo
 
@@ -156,10 +156,22 @@ Amendments that cross non-dividend corporate position changes still require reco
 
 When a report moves a split to an already-effective time within the replay horizon, strategy replay uses one `move-split` receipt at observation. It replaces the prior split, carries accepted fills through the new boundary, and recalculates later splits, basis, cash in lieu and dividend entitlements. A previously withdrawn split can also be reinstated at an already-effective time. An amendment to a date still in the future withdraws the old split and waits for the replacement to take effect.
 
-The rebuilt ledger applies the split before fills at its new effective time. Execution quantities, prices, fees, cash movements and original receipts are preserved. A fill priced before the new boundary and observed on or after it requires reconciliation because the delayed observation crosses the original unit boundary. The ledger also rejects revised holdings that cannot cover a historical sale. First-time late splits and amendments across non-dividend corporate position changes still require reconciliation when they cross previously accepted execution or position changes.
+The rebuilt ledger applies the split before fills at its new effective time. Execution quantities, prices, fees, cash movements and original receipts are preserved. A fill priced before the new boundary and observed on or after it requires reconciliation because the delayed observation crosses the original unit boundary. The ledger also rejects revised holdings that cannot cover a historical sale. Non-dividend corporate position changes still require reconciliation.
 
 In the reported-net demo, upload the [backdated split CSV](../crates/core/tests/fixtures/synthetic-cross-section-return-backdated-split.csv) as **Paper split reports CSV** and set the effective cutoff to 14:04 UTC on June 2, 2025. The portable archive contains the same CSV.
 
 - At knowledge 14:03:29 the two-share sale is recorded after the 14:01:59 split. Four shares remain and cash is 763.5.
 - At 14:03:30 the replacement moves the split to 14:02:15, after that sale. Three shares remain with 120.266667 of basis. The dividend cash adjustment is −0.25 and cash is 763.25.
 - At 14:04 the later reverse split leaves one whole share, worth 190 at the recorded close. Marked equity is 953.25. Rewind to 14:03:29 to reproduce the pre-revision CSV.
+
+## Strategy first-time late split reports
+
+When replay first learns about an already-effective split, it can insert the split ahead of accepted fills, booked dividends, and later active splits within the effective horizon. A `late-split` receipt records the restatement at the report's observation time. Earlier ranking decisions and execution receipts retain their original amounts. A late split with no dependent entries can post as an ordinary `split` receipt.
+
+The ledger applies the split before fills at its effective time, then revises cost basis, dividend entitlements and cash in lieu at the observation cutoff. Any historical sale must fit within the recomputed whole shares. A fill priced before the boundary and observed on or after it still requires reconciliation, as do non-dividend corporate position changes.
+
+In the reported-net demo, upload the [first-time late split fixture](../crates/core/tests/fixtures/synthetic-cross-section-return-late-split.csv) and the [settlement fixture](../crates/core/tests/fixtures/synthetic-cross-section-split-rescheduled-settlements.csv). Keep the effective cutoff at 14:04 UTC on June 2, 2025.
+
+- At knowledge 14:04:07, the earlier 3-for-1 split is still unknown. The accepted buys and sale leave two shares entering the reverse split, which produces a paid two-thirds claim. Cash is 721.566667.
+- At 14:04:08, the 3-for-1 split is observed with an effective time of 14:01:59. Eight shares now enter the reverse split. The two-thirds claim's basis changes from 211.45 to 84.58, and replay reverses and reapplies the 20.666667 payment. An additional 1.5 of dividend cash brings cash to 723.066667, with two whole shares worth 380.
+- At 14:04:12, cancellation restores the original cash and fractional position. Rewind to 14:04:07 to reproduce the original cash-in-lieu CSV.

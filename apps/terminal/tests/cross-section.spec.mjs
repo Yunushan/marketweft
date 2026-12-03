@@ -420,4 +420,26 @@ test('offline strategy cash-in-lieu posts observed payment revisions and rewinds
   await expect(postings.getByRole('row', { name: /A-REVERSE/ })).toContainText('120.266667')
   await at('05')
   expect(await csv()).toBe(beforeChain)
+
+  const lateSplit = await readFile(new URL(
+    '../../../crates/core/tests/fixtures/synthetic-cross-section-return-late-split.csv',
+    import.meta.url))
+  await replay.getByLabel('Paper split reports CSV').setInputFiles({
+    name: 'late-first-split.csv', mimeType: 'text/csv', buffer: lateSplit
+  })
+  await replay.getByRole('button', { name: 'Run ranking replay' }).click()
+  await expect(cash).toHaveText('721.566667')
+  await expect(positions).toHaveCount(0)
+  const beforeFirstReport = await csv()
+  await at('08')
+  await expect(cash).toHaveText('723.066667')
+  await expect(marked).toHaveText('1103.066667')
+  await expect(receipts.getByRole('row', { name: /late-split.*A-SPLIT/ })).toContainText('14:01:59')
+  await expect(postings.getByRole('row', { name: /A-REVERSE/ })).toContainText('84.58')
+  await expect(movements.getByRole('row', { name: /CIL-PAY.*-20\.666667/ })).toHaveCount(1)
+  await at('12')
+  await expect(cash).toHaveText('721.566667')
+  await expect(positions).toHaveCount(0)
+  await at('05')
+  expect(await csv()).toBe(beforeFirstReport)
 })

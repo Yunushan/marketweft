@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.411.0 · First-time late strategy split reports
+
+- Native replay verifies insertion of a previously unknown split before accepted buys and a sale, including a fill exactly at the effective time. It checks adjusted whole-share and fractional basis through a later split, reversal and restoration of the paid claim, and the dividend adjustment. Boundary ambiguity and insufficient historical shares stay explicit.
+- The TypeScript SDK and offline Chromium verify the late receipt, preserved decisions and fills, exact cash and equity and byte-identical rewind. The portable archive includes the two source fixtures.
+
 ## 0.410.0 · Strategy backdated split replacements
 
 - Native replay verifies an atomic move when a standalone withdrawal would leave an accepted sale uncovered. It also verifies moving an effective time across a sale, updated basis and dividends, cash-in-lieu reversal, and rejection of delayed fills with observations on the other side of the new boundary.
