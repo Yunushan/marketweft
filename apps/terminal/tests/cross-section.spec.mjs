@@ -372,4 +372,32 @@ test('offline strategy cash-in-lieu posts observed payment revisions and rewinds
   await expect(movements.locator('tbody tr')).toHaveCount(2)
   await at('05')
   expect(await csv()).toBe(beforeWithdrawal)
+
+  const [chained, rescheduledSettlement] = await Promise.all([
+    'return-split-chain-reconciliation', 'split-rescheduled-settlements',
+  ].map(name => readFile(new URL(
+    '../../../crates/core/tests/fixtures/synthetic-cross-section-' + name + '.csv',
+    import.meta.url))))
+  await replay.getByLabel('Paper split reports CSV').setInputFiles({
+    name: 'split-chain.csv', mimeType: 'text/csv', buffer: chained
+  })
+  await replay.getByLabel('Cash-in-lieu reports CSV').setInputFiles({
+    name: 'split-chain-payments.csv', mimeType: 'text/csv', buffer: rescheduledSettlement
+  })
+  await replay.getByRole('button', { name: 'Run ranking replay' }).click()
+  await expect(marked).toHaveText('963.833333')
+  const beforeChain = await csv()
+  await at('08')
+  await expect(cash).toHaveText('774.583333')
+  await expect(marked).toHaveText('1154.583333')
+  const postings = replay.getByRole('table', { name: 'Split postings' })
+  await expect(postings.getByRole('row', { name: /A-SPLIT/ })).toContainText('3:1')
+  await expect(postings.getByRole('row', { name: /A-REVERSE/ })).toContainText('40.088889')
+  await expect(movements.getByRole('row', { name: /CIL-PAY.*-10\.333333/ })).toHaveCount(1)
+  await at('12')
+  await expect(cash).toHaveText('773.083333')
+  await expect(positions).toHaveCount(0)
+  await expect(postings.getByRole('row', { name: /A-REVERSE/ })).toContainText('120.266667')
+  await at('05')
+  expect(await csv()).toBe(beforeChain)
 })

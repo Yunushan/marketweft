@@ -15,6 +15,103 @@ const SUCCESSORS: &str = include_str!("fixtures/synthetic-paper-successor-shares
 const CAPITAL_RETURNS: &str = include_str!("fixtures/synthetic-paper-capital-returns.csv");
 
 #[test]
+fn restates_later_split_and_payment_after_an_earlier_ratio_change_or_cancellation() {
+    use marketweft_core::CrossSectionTotalReturnSources;
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-prices.csv"),
+    )
+    .unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-liquidity.csv"),
+    )
+    .unwrap();
+    let start = universe.checkpoints()[0];
+    let run = |known| {
+        prices
+            .cross_section_total_return_with_settlements(
+                &liquidity,
+                CrossSectionConfig {
+                    known_at: start + known,
+                    through_at: start + 240,
+                    ..settings(start, 4)
+                },
+                CrossSectionTotalReturnSources {
+                    calendar_csv: include_str!(
+                        "fixtures/synthetic-cross-section-return-calendar.csv"
+                    ),
+                    splits_csv: Some(include_str!(
+                        "fixtures/synthetic-cross-section-return-split-chain-reconciliation.csv"
+                    )),
+                    dividends_csv: Some(include_str!(
+                        "fixtures/synthetic-cross-section-return-dividends.csv"
+                    )),
+                    currency: "USD",
+                    lookback_sessions: 1,
+                    net: true,
+                },
+                Some(include_str!(
+                    "fixtures/synthetic-cross-section-split-rescheduled-settlements.csv"
+                )),
+            )
+            .unwrap()
+            .replay
+    };
+    let known = run(247);
+    assert_eq!(known.cash, 773_833_333);
+    assert_eq!(known.positions[0].shares, 1);
+    assert_eq!(known.split_postings[1].posting.fraction_cost, 60_133_333);
+    let revised = run(248);
+    assert_eq!(revised.cash, 774_583_333);
+    assert_eq!(
+        (revised.positions[0].shares, revised.positions[0].cost),
+        (2, 240_533_334)
+    );
+    assert_eq!(&revised.events[..known.events.len()], known.events);
+    let reverse = &revised.split_postings[1];
+    assert_eq!(reverse.report_observed_at, start);
+    assert_eq!(reverse.posting.observed_at, start + 248);
+    assert_eq!(
+        (reverse.posting.shares_before, reverse.posting.fraction_cost),
+        (7, 40_088_889)
+    );
+    assert_eq!(
+        reverse.posting.receipt_id,
+        revised.split_postings[0].posting.receipt_id
+    );
+    assert_eq!(revised.fraction_movements[1].realized_delta, 49_800_000);
+    assert_eq!(revised.fraction_movements[2].realized_delta, -29_755_556);
+    assert_eq!(
+        revised.dividend_postings.last().unwrap().cash_delta,
+        750_000
+    );
+
+    let cancelled = run(252);
+    assert_eq!(cancelled.cash, 773_083_333);
+    assert_eq!(cancelled.equity, Some(cancelled.cash));
+    assert!(cancelled.positions.is_empty());
+    assert_eq!(cancelled.split_postings.len(), 1);
+    let reverse = &cancelled.split_postings[0].posting;
+    assert_eq!(
+        (
+            reverse.shares_before,
+            reverse.shares_after,
+            reverse.fraction_cost
+        ),
+        (1, 0, 120_266_667)
+    );
+    assert_eq!(
+        cancelled.dividend_postings.last().unwrap().cash_delta,
+        -1_500_000
+    );
+    assert_eq!(cancelled.decisions, known.decisions);
+    assert_eq!(cancelled.turnover, known.turnover);
+    assert_eq!(run(247), known);
+}
+
+#[test]
 fn amendments_preserve_accepted_fills_and_restate_dependent_dividends() {
     use marketweft_core::CrossSectionTotalReturnSources;
     let universe = parse_universe(MEMBERSHIP).unwrap();
@@ -1067,9 +1164,13 @@ fn split_aware_replay_uses_observed_revisions_and_raw_execution_units() {
     );
     let cancelled = format!("{revised}A,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:04:20Z,cancel,,\n");
     assert!(run(251, &cancelled).is_ok());
-    assert!(run(260, &cancelled)
-        .unwrap_err()
-        .contains("reconcile later splits"));
+    let after_cancellation = run(260, &cancelled).unwrap();
+    assert!(after_cancellation.positions.is_empty());
+    assert_eq!(after_cancellation.split_postings.len(), 1);
+    assert_eq!(
+        after_cancellation.split_postings[0].posting.shares_before,
+        1
+    );
     let changed_after_fill = format!("{reports}A,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:03:30Z,split,3,1\n");
     let reconciled = run(210, &changed_after_fill).unwrap();
     assert_eq!(reconciled.positions[0].shares, 7);

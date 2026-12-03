@@ -3,6 +3,7 @@ use super::{
     MAX_SHARES,
 };
 use crate::{history::valid_second, universe::valid_id, Instrument, ShareRatio};
+use std::collections::BTreeMap;
 
 const MAX_RATIO_SHARES: u32 = 1_000_000;
 
@@ -13,6 +14,8 @@ pub struct SplitPosting {
     pub receipt_id: String,
     pub effective_at: i64,
     pub observed_at: i64,
+    /// Observation when this ratio was applied, independent of later basis restatements.
+    pub terms_applied_at: i64,
     pub ratio: ShareRatio,
     pub shares_before: u64,
     pub shares_after: u64,
@@ -52,6 +55,20 @@ impl PaperAccount {
     ) -> Option<&SplitPosting> {
         self.split_postings
             .get(&(instrument.to_string(), source_id.to_owned()))
+    }
+
+    pub(crate) fn split_postings_from(
+        &self,
+        instrument: &Instrument,
+        from: i64,
+    ) -> Vec<&SplitPosting> {
+        let mut postings: Vec<_> = self
+            .split_postings
+            .values()
+            .filter(|row| &row.instrument == instrument && row.effective_at >= from)
+            .collect();
+        postings.sort_unstable_by_key(|row| row.effective_at);
+        postings
     }
 
     pub(super) fn post_split(
@@ -111,35 +128,35 @@ impl PaperAccount {
         let previous = self.split_postings.get(&posting_key).ok_or(reject)?;
         if ratio.is_some_and(|ratio| !valid_ratio(ratio))
             || !valid_second(event.observed_at)
-            || event.observed_at <= previous.observed_at
+            || event.observed_at <= previous.terms_applied_at
             || effective_at != previous.effective_at
-            || self.last_split_effective.get(&key) != Some(&effective_at)
             || self.retired.contains_key(&key)
         {
             return Err(reject);
         }
-        let basis = previous.cost_after + previous.fraction_cost;
-        let original = Position {
-            shares: previous.shares_before,
-            cost: basis,
-        };
-        let replacement = ratio
-            .map(|ratio| {
-                Self::build_split(event, instrument, source_id, effective_at, ratio, original)
-            })
-            .transpose()?;
-        let initial = replacement
-            .as_ref()
-            .map_or(original, SplitPosting::whole_position);
-        let amended = self.restate_split_fills(previous, initial)?;
+        let active = self.split_postings_from(instrument, effective_at);
+        let (amended, replacements) = self.restate_split_chain(event, previous, ratio, &active)?;
         let current = self.positions.get(&key).copied().unwrap_or_default();
-        let (old_fraction, cash_delta) = match &previous.settlement {
-            Some(settlement) => (0, -settlement.cash),
-            None => (previous.fraction_cost, 0),
-        };
-        let new_fraction = replacement
-            .as_ref()
-            .map_or(0, |posting| posting.fraction_cost);
+        let old_fraction: i128 = active
+            .iter()
+            .filter(|posting| posting.settlement.is_none())
+            .map(|posting| posting.fraction_cost)
+            .sum();
+        let new_fraction: i128 = replacements
+            .values()
+            .filter(|posting| posting.settlement.is_none())
+            .map(|posting| posting.fraction_cost)
+            .sum();
+        let cash_delta = -active
+            .iter()
+            .filter_map(|old| {
+                let paid = old.settlement.as_ref()?;
+                let kept = replacements
+                    .get(old.source_id.as_str())
+                    .and_then(|row| row.settlement.as_ref());
+                (kept != Some(paid)).then_some(paid.cash)
+            })
+            .sum::<i128>();
         let inventory_delta = amended.cost + new_fraction - current.cost - old_fraction;
         let receipt = PaperReceipt {
             cash_delta,
@@ -149,44 +166,91 @@ impl PaperAccount {
         self.inventory_cost += inventory_delta;
         self.cash += receipt.cash_delta;
         self.realized += receipt.realized_delta;
-        if let Some(posting) = replacement {
-            self.install_split(key, amended, posting);
-        } else {
-            self.cancel_split_orders(&key, instrument);
-            self.set_split_position(&key, amended);
+        self.cancel_split_orders(&key, instrument);
+        self.set_split_position(&key, amended);
+        if ratio.is_none() {
             self.split_postings.remove(&posting_key);
-            if let Some(last) = self
-                .split_postings
-                .values()
-                .filter(|posting| &posting.instrument == instrument)
-                .map(|posting| posting.effective_at)
-                .max()
-            {
-                self.last_split_effective.insert(key, last);
-            } else {
-                self.last_split_effective.remove(&key);
-            }
+        }
+        for posting in replacements.into_values() {
+            self.split_postings
+                .insert((key.clone(), posting.source_id.clone()), posting);
+        }
+        if let Some(last) = self
+            .split_postings
+            .values()
+            .filter(|posting| &posting.instrument == instrument)
+            .map(|posting| posting.effective_at)
+            .max()
+        {
+            self.last_split_effective.insert(key, last);
+        } else {
+            self.last_split_effective.remove(&key);
         }
         Ok(receipt)
     }
 
-    fn restate_split_fills(
+    fn restate_split_chain(
         &self,
+        amendment: &PaperEvent,
         previous: &SplitPosting,
-        mut position: Position,
-    ) -> Result<Position, Rejection> {
-        let through = self.indices[&previous.receipt_id];
-        let first = self.history[..=through]
+        ratio: Option<ShareRatio>,
+        active: &[&SplitPosting],
+    ) -> Result<(Position, BTreeMap<String, SplitPosting>), Rejection> {
+        // A withdrawn action can later be reinstated. Only its latest accepted activation
+        // represents the terms still in force at the amendment.
+        let mut anchors = BTreeMap::new();
+        for (index, (event, receipt)) in self.history.iter().enumerate() {
+            if let Action::Split {
+                instrument,
+                source_id,
+                ..
+            } = &event.action
+            {
+                if receipt.rejection.is_none() && instrument == &previous.instrument {
+                    anchors.insert(source_id.as_str(), index);
+                }
+            }
+        }
+        let by_event: BTreeMap<_, _> = active
             .iter()
-            .rposition(|(event, receipt)| {
-                receipt.rejection.is_none()
-                    && matches!(&event.action, Action::Split {
-                instrument, source_id, ..
-            } if instrument == &previous.instrument && source_id == &previous.source_id)
-            })
-            .expect("active split has an accepted original posting");
-        for (event, receipt) in &self.history[first + 1..] {
+            .map(|&posting| (anchors[posting.source_id.as_str()], posting))
+            .collect();
+        let first = anchors[previous.source_id.as_str()];
+        let mut position = Position {
+            shares: previous.shares_before,
+            cost: previous.cost_after + previous.fraction_cost,
+        };
+        let mut replacements = BTreeMap::new();
+        for (index, (event, receipt)) in self.history.iter().enumerate().skip(first) {
             if receipt.rejection.is_some() {
+                continue;
+            }
+            if let Some(prior) = by_event.get(&index) {
+                let terms = if index == first {
+                    ratio
+                } else {
+                    Some(prior.ratio)
+                };
+                if let Some(terms) = terms {
+                    let mut posting = Self::build_split(
+                        amendment,
+                        &prior.instrument,
+                        &prior.source_id,
+                        prior.effective_at,
+                        terms,
+                        position,
+                    )?;
+                    if index != first {
+                        posting.terms_applied_at = prior.terms_applied_at;
+                        if posting.fraction_numerator == prior.fraction_numerator
+                            && posting.fraction_cost == prior.fraction_cost
+                        {
+                            posting.settlement = prior.settlement.clone();
+                        }
+                    }
+                    position = posting.whole_position();
+                    replacements.insert(posting.source_id.clone(), posting);
+                }
                 continue;
             }
             match &event.action {
@@ -208,7 +272,7 @@ impl PaperAccount {
                         Side::Sell => position = position.after_sale(*shares)?,
                     }
                 }
-                Action::Split { instrument, .. } | Action::CorporatePosition { instrument, .. }
+                Action::CorporatePosition { instrument, .. }
                     if instrument == &previous.instrument =>
                 {
                     return Err(Rejection::SplitAfterExecution);
@@ -216,7 +280,7 @@ impl PaperAccount {
                 _ => {}
             }
         }
-        Ok(position)
+        Ok((position, replacements))
     }
 
     fn build_split(
@@ -250,6 +314,7 @@ impl PaperAccount {
             receipt_id: event.id.clone(),
             effective_at,
             observed_at: event.observed_at,
+            terms_applied_at: event.observed_at,
             ratio,
             shares_before: position.shares,
             shares_after,

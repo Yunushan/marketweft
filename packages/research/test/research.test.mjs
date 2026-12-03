@@ -1799,7 +1799,10 @@ test('offline SDK schedules known split reports and keeps raw fills and split ba
   assert.deepEqual(run('01:30'), early)
   const late = splits + 'A,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:04:20Z,cancel,,\n'
   assert.deepEqual(run('04:00', late), later)
-  assert.throws(() => run('04:20', late), /A-SPLIT.*reconcile later splits/)
+  const cancelled = run('04:20', late)
+  assert.equal(cancelled.positions.length, 0)
+  assert.equal(cancelled.splitPostings[0].sourceId, 'A-REVERSE')
+  assert.equal(cancelled.splitPostings[0].sharesBefore, 1n)
 })
 
 test('total-return paper replay keeps calendar signals, raw quotes, and observed distributions distinct', async () => {
@@ -1964,4 +1967,45 @@ test('split amendments revalue basis and booked dividends while retaining origin
   assert.deepEqual(run('03:29'), before)
   assert.throws(() => run('03:30', splitsCsv.replace('14:03:30Z,split,3,1', '14:03:30Z,split,1,2')),
     /recorded sale that exceeds the revised whole-share holdings/)
+})
+
+test('a split amendment rebuilds later active splits and restates their paid fractions', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, calendarCsv, dividendsCsv, splitsCsv, settlementsCsv] = await Promise.all([
+    'listing-risk-membership', 'cross-section-split-prices', 'cross-section-split-liquidity',
+    'cross-section-return-calendar', 'cross-section-return-dividends',
+    'cross-section-return-split-chain-reconciliation', 'cross-section-split-rescheduled-settlements',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = known => engine.crossSectionTotalReturnReplay(
+    membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
+    { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, settlementsCsv, net: true, lookbackSessions: 1 },
+  )
+  const before = run('04:07')
+  const corrected = run('04:08')
+  const [earlier, later] = corrected.splitPostings
+  assert.equal(earlier.sourceId, 'A-SPLIT')
+  assert.equal(later.sourceId, 'A-REVERSE')
+  assert.equal(later.receiptId, earlier.receiptId)
+  assert.equal(later.reportObservedAt, before.splitPostings[1].reportObservedAt)
+  assert.equal(later.observedAt, Date.parse(at('04:08')) / 1000)
+  assert.equal(later.sharesBefore, 7n)
+  assert.equal(later.fractionCost, 40_088_889n)
+  assert.equal(corrected.positions[0].cost, 240_533_334n)
+  assert.equal(corrected.cash, 774_583_333n)
+  assert.deepEqual(corrected.receipts.slice(0, before.receipts.length), before.receipts)
+  assert.deepEqual(corrected.fractionMovements.map(row => row.cashDelta), [
+    10_333_333n, -10_333_333n, 10_333_333n,
+  ])
+  const removed = run('04:12')
+  assert.equal(removed.positions.length, 0)
+  assert.equal(removed.splitPostings[0].fractionCost, 120_266_667n)
+  assert.equal(removed.cash, 773_083_333n)
+  assert.equal(removed.equity, removed.cash)
+  assert.deepEqual(run('04:07'), before)
 })

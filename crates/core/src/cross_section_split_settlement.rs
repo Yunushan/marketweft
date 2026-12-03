@@ -181,15 +181,25 @@ impl<'a> SettlementReplay<'a> {
         &mut self,
         replay: &Replay<'_>,
         listing: &'a str,
-        split: &'a str,
         previous: &crate::PaperSplitPosting,
     ) {
-        if let Some(payment) = &previous.settlement {
+        let current = replay
+            .ledger
+            .split_posting(&previous.instrument, &previous.source_id)
+            .and_then(|posting| posting.settlement.as_ref());
+        if let Some(payment) = previous
+            .settlement
+            .as_ref()
+            .filter(|payment| Some(*payment) != current)
+        {
+            let (split, versions) = self.reports.listings[listing]
+                .get_key_value(&previous.source_id)
+                .expect("paid split has settlement reports");
             let observed = self
                 .last_posted
-                .remove(&(listing, split))
+                .remove(&(listing, split.as_str()))
                 .expect("posted report");
-            let report = self.reports.listings[listing][split]
+            let report = versions
                 .iter()
                 .find(|report| report.observed == observed)
                 .expect("known settlement report");
@@ -201,7 +211,7 @@ impl<'a> SettlementReplay<'a> {
                 .event;
             self.movements.push(CrossSectionFractionMovement {
                 listing_id: listing.into(),
-                split_id: split.into(),
+                split_id: split.clone(),
                 report_id: payment.source_id.clone(),
                 receipt_id: event.id.clone(),
                 report_observed_at: observed,
@@ -223,7 +233,7 @@ impl<'a> SettlementReplay<'a> {
         &mut self,
         replay: &mut Replay<'_>,
         listing: &'a str,
-        split: &'a str,
+        split: &str,
         at: i64,
     ) -> Result<(), String> {
         let instrument = &replay.aliases[listing];
@@ -233,14 +243,15 @@ impl<'a> SettlementReplay<'a> {
         if posting.fraction_numerator == 0 {
             return Ok(());
         }
-        let Some(versions) = self
+        let Some((split, versions)) = self
             .reports
             .listings
             .get(listing)
-            .and_then(|rows| rows.get(split))
+            .and_then(|rows| rows.get_key_value(split))
         else {
             return Ok(());
         };
+        let split = split.as_str();
         let known = versions.partition_point(|report| report.observed <= at);
         let Some(report) = known.checked_sub(1).map(|index| &versions[index]) else {
             return Ok(());

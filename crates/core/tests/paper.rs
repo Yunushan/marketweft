@@ -612,3 +612,176 @@ fn corrects_settled_split_basis_through_a_recorded_buy_and_sale() {
         PaperApply::Duplicate(receipt)
     );
 }
+
+#[test]
+fn restates_two_paid_fractions_and_allows_simultaneous_report_revisions() {
+    use marketweft_core::ShareRatio;
+    let mut account = PaperAccount::new(config()).unwrap();
+    let instrument = Instrument::new("DEMO", "AAA").unwrap();
+    let at = 1_743_688_800;
+    let split = |source: &str, time, new_shares, old_shares| PaperAction::Split {
+        instrument: instrument.clone(),
+        source_id: source.into(),
+        effective_at: at + time,
+        ratio: ShareRatio {
+            new_shares,
+            old_shares,
+        },
+    };
+    let pay = |source: &str, time, cash| PaperAction::SettleSplitFraction {
+        instrument: instrument.clone(),
+        split_id: source.into(),
+        source_id: format!("{source}-CASH"),
+        effective_at: at + time,
+        cash: amount(cash),
+    };
+    let mut record = |id, time, action| {
+        let receipt = apply(&mut account, event(id, at + time, action));
+        assert_eq!(receipt.rejection, None);
+    };
+    record("BUY", 0, order("BUY", "AAA", PaperSide::Buy, 5, 20));
+    record("BUY-FILL", 1, fill("BUY", "Q1", at + 1, 5, 20));
+    record("SPLIT-ONE", 2, split("S1", 2, 3, 2));
+    record("PAY-ONE", 3, pay("S1", 3, 10));
+    record("SPLIT-TWO", 4, split("S2", 4, 1, 3));
+    record("PAY-TWO", 5, pay("S2", 5, 20));
+    record("SELL", 6, order("SELL", "AAA", PaperSide::Sell, 1, 40));
+    record("SELL-FILL", 7, fill("SELL", "Q2", at + 7, 1, 40));
+    let prefix = account.history().to_vec();
+    let correction = |source: &str, time, new_shares, old_shares| PaperAction::CorrectSplit {
+        instrument: instrument.clone(),
+        source_id: source.into(),
+        effective_at: at + time,
+        ratio: ShareRatio {
+            new_shares,
+            old_shares,
+        },
+    };
+    let amend = event("CORRECT-ONE", at + 8, correction("S1", 2, 5, 2));
+    let receipt = apply(&mut account, amend.clone());
+    assert_eq!(
+        (
+            receipt.rejection,
+            receipt.cash_delta,
+            receipt.realized_delta
+        ),
+        (None, -30_000_000, 6_899_999)
+    );
+    assert_eq!(
+        account.positions()["DEMO:AAA"],
+        PaperPosition {
+            shares: 3,
+            cost: 73_800_000
+        }
+    );
+    assert_eq!(
+        (account.cash(), account.committed_cost(), account.realized()),
+        (935_400_000, 77_900_000, 13_300_000)
+    );
+    assert_eq!(
+        account.apply(amend).unwrap(),
+        PaperApply::Duplicate(receipt)
+    );
+    assert!(account
+        .split_postings()
+        .all(|posting| posting.settlement.is_none()));
+
+    let same_time = apply(
+        &mut account,
+        event("CORRECT-TWO", at + 8, correction("S2", 4, 1, 4)),
+    );
+    assert_eq!(
+        (
+            same_time.rejection,
+            same_time.cash_delta,
+            same_time.realized_delta
+        ),
+        (None, 0, -8_200_000)
+    );
+    assert_eq!(
+        account.positions()["DEMO:AAA"],
+        PaperPosition {
+            shares: 2,
+            cost: 65_600_000
+        }
+    );
+    assert_eq!(&account.history()[..prefix.len()], prefix);
+}
+
+#[test]
+fn keeps_the_receipt_when_an_earlier_amendment_leaves_a_later_payment_unchanged() {
+    use marketweft_core::ShareRatio;
+    let mut account = PaperAccount::new(config()).unwrap();
+    let instrument = Instrument::new("DEMO", "AAA").unwrap();
+    let at = 1_743_688_800;
+    let split = |source: &str, time, new_shares, old_shares| PaperAction::Split {
+        instrument: instrument.clone(),
+        source_id: source.into(),
+        effective_at: at + time,
+        ratio: ShareRatio {
+            new_shares,
+            old_shares,
+        },
+    };
+    apply(&mut account, event("EARLY", at, split("S1", 0, 2, 1)));
+    apply(
+        &mut account,
+        event("BUY", at + 1, order("BUY", "AAA", PaperSide::Buy, 1, 20)),
+    );
+    apply(
+        &mut account,
+        event("FILL", at + 2, fill("BUY", "Q1", at + 2, 1, 20)),
+    );
+    apply(&mut account, event("LATER", at + 3, split("S2", 3, 1, 3)));
+    apply(
+        &mut account,
+        event(
+            "PAY",
+            at + 4,
+            PaperAction::SettleSplitFraction {
+                instrument: instrument.clone(),
+                split_id: "S2".into(),
+                source_id: "PAY".into(),
+                effective_at: at + 4,
+                cash: amount(12),
+            },
+        ),
+    );
+    let paid = account
+        .split_postings()
+        .find(|row| row.source_id == "S2")
+        .unwrap()
+        .settlement
+        .clone();
+    let amended = apply(
+        &mut account,
+        event(
+            "AMEND",
+            at + 5,
+            PaperAction::CorrectSplit {
+                instrument,
+                source_id: "S1".into(),
+                effective_at: at,
+                ratio: ShareRatio {
+                    new_shares: 3,
+                    old_shares: 1,
+                },
+            },
+        ),
+    );
+    assert_eq!(
+        (
+            amended.rejection,
+            amended.cash_delta,
+            amended.realized_delta
+        ),
+        (None, 0, 0)
+    );
+    let later = account
+        .split_postings()
+        .find(|row| row.source_id == "S2")
+        .unwrap();
+    assert_eq!(later.settlement, paid);
+    assert_eq!(later.receipt_id, "AMEND");
+    assert_eq!(later.terms_applied_at, at + 3);
+}

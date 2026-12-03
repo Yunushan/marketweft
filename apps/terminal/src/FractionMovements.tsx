@@ -25,7 +25,7 @@ export function FractionMovements(props: Props) {
         <thead><tr><th scope="col">Report</th><th scope="col">Listing</th><th scope="col">Split</th>
           <th scope="col">Observed UTC</th><th scope="col">Posted UTC</th><th scope="col">Fraction</th>
           <th scope="col">Cash change</th><th scope="col">Realized change</th><th scope="col">Settled cash</th></tr></thead>
-        <tbody>{props.rows.slice(-100).map(row => <tr key={row.receiptId}>
+        <tbody>{props.rows.slice(-100).map(row => <tr key={`${row.listingId}:${row.splitId}:${row.receiptId}`}>
           <th scope="row">{row.reportId}</th><td>{row.listingId}</td><td>{row.splitId}</td>
           <td>{utc(row.reportObservedAt)}</td><td>{utc(row.postedAt)}</td>
           <td>{row.numerator}/{row.denominator}</td><td>{amount(row.cashDelta)} {row.accountCurrency}</td>

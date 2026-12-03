@@ -34,7 +34,7 @@ export function PaperSplitLedger(props: Props) {
           <th scope="col">Posted UTC</th>{rows[0]?.listingId && <th scope="col">Report observed UTC</th>}<th scope="col">Ratio</th><th scope="col">Shares before</th>
           <th scope="col">Whole shares after</th><th scope="col">Whole share cost</th><th scope="col">Fraction</th>
           <th scope="col">Fractional cost</th><th scope="col">Cash-in-lieu</th></tr></thead>
-        <tbody>{[...rows].sort((a, b) => a.observedAt - b.observedAt).slice(-100).map(row => <tr key={row.receiptId}>
+        <tbody>{[...rows].sort((a, b) => a.observedAt - b.observedAt).slice(-100).map(row => <tr key={`${row.instrument}:${row.sourceId}:${row.receiptId}`}>
           <th scope="row">{row.sourceId}</th><td>{row.listingId ?? row.instrument}</td><td>{utc(row.effectiveAt)}</td>
           <td>{utc(row.observedAt)}</td>{row.reportObservedAt !== undefined && <td>{utc(row.reportObservedAt)}</td>}<td>{row.newShares}:{row.oldShares}</td><td>{row.sharesBefore.toString()}</td>
           <td>{row.sharesAfter.toString()}</td><td>{money(row.costAfter)}</td>

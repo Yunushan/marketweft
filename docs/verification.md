@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.409.0 · Strategy revisions across later splits
+
+- Native replay verifies earlier ratio changes and cancellations through a later reverse split, independent report and posting observations, an unchanged fill prefix, and amended dividend and cash-in-lieu postings. The ledger fixtures cover two paid fractions sharing an amendment receipt, simultaneous source revisions and retention of an unchanged settlement.
+- The TypeScript SDK and offline Chromium verify the revised fraction and basis, both active split rows and an exact cash-in-lieu rewind. The portable archive includes the split-chain fixture and its settlement inputs.
+
 ## 0.408.0 · Strategy split revisions after fills
 
 - Native replay verifies unchanged accepted buys, sales, fees and original receipts, exact basis and realized amendments, and a cash-in-lieu reversal after trades. The strategy rejects a revised position that cannot cover a recorded sale.

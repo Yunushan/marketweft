@@ -406,49 +406,64 @@ impl Replay<'_> {
             return;
         };
         let history = holdings.entry(listing.to_owned()).or_default();
-        history.remove(&previous.effective_at);
+        history.split_off(&previous.effective_at);
         let mut shares = previous.shares_before as u32;
-        if let Some(replacement) = self
+        let mut splits = self
             .ledger
-            .split_posting(&previous.instrument, &previous.source_id)
-        {
-            shares = replacement.shares_after as u32;
-            history.insert(
-                replacement.effective_at,
-                PaperPositionObservation {
-                    shares,
-                    event_index: self.events.len() - 1,
-                    post_split_shares: Some(shares),
-                },
-            );
-        }
+            .split_postings_from(&previous.instrument, previous.effective_at)
+            .into_iter()
+            .peekable();
         let first = self
             .events
             .partition_point(|row| row.event.observed_at < previous.effective_at);
-        for (event_index, row) in self.events.iter().enumerate().skip(first) {
-            if row.listing_id != listing || row.receipt.rejection.is_some() {
-                continue;
-            }
-            if let PaperAction::Fill {
-                shares: quantity, ..
-            } = row.event.action
-            {
-                match row.side.expect("accepted fill has a side") {
-                    PaperSide::Buy => shares += quantity as u32,
-                    PaperSide::Sell => shares -= quantity as u32,
+        let mut fills = self
+            .events
+            .iter()
+            .enumerate()
+            .skip(first)
+            .filter(|(_, row)| row.listing_id == listing && row.receipt.rejection.is_none())
+            .filter_map(|(index, row)| match row.event.action {
+                PaperAction::Fill { shares, .. } => Some((
+                    row.event.observed_at,
+                    index,
+                    row.side.expect("accepted fill has a side"),
+                    shares as u32,
+                )),
+                _ => None,
+            })
+            .peekable();
+        loop {
+            let (at, event_index, post_split_shares) = if let Some(split) =
+                splits.next_if(|split| {
+                    fills
+                        .peek()
+                        .is_none_or(|(at, ..)| split.effective_at <= *at)
+                }) {
+                shares = split.shares_after as u32;
+                (split.effective_at, self.events.len() - 1, Some(shares))
+            } else if let Some((at, index, side, quantity)) = fills.next() {
+                match side {
+                    PaperSide::Buy => shares += quantity,
+                    PaperSide::Sell => shares -= quantity,
                 }
-                let at = row.event.observed_at;
-                let post_split_shares = history.get(&at).and_then(|row| row.post_split_shares);
-                history.insert(
+                (
                     at,
-                    PaperPositionObservation {
-                        shares,
-                        event_index,
-                        post_split_shares,
-                    },
-                );
-            }
+                    index,
+                    history.get(&at).and_then(|row| row.post_split_shares),
+                )
+            } else {
+                break;
+            };
+            history.insert(
+                at,
+                PaperPositionObservation {
+                    shares,
+                    event_index,
+                    post_split_shares,
+                },
+            );
         }
+        debug_assert_eq!(u64::from(shares), self.shares(listing));
     }
 
     fn fill(&mut self, quote: &crate::ReplayLiquidity, participation: u16) -> Result<(), String> {
@@ -1184,24 +1199,30 @@ impl PriceBook<'_> {
             })
             .sum();
         let split_postings = splits.map_or_else(Vec::new, |reports| {
-            let by_event: BTreeMap<_, _> = replay
-                .ledger
-                .split_postings()
-                .map(|posting| (posting.receipt_id.as_str(), posting))
-                .collect();
-            replay
-                .events
-                .iter()
-                .filter_map(|event| {
-                    let posting = by_event.get(event.event.id.as_str())?;
+            let mut by_event = BTreeMap::<_, Vec<_>>::new();
+            for posting in replay.ledger.split_postings() {
+                by_event
+                    .entry(posting.receipt_id.as_str())
+                    .or_default()
+                    .push(posting);
+            }
+            let mut rows = Vec::new();
+            for event in &replay.events {
+                if let Some(mut postings) = by_event.remove(event.event.id.as_str()) {
+                    postings.sort_unstable_by_key(|posting| posting.effective_at);
                     let listing_id = &event.listing_id;
-                    Some(CrossSectionSplitPosting {
-                        listing_id: listing_id.clone(),
-                        report_observed_at: reports.observed_at(listing_id, posting),
-                        posting: (*posting).clone(),
-                    })
-                })
-                .collect()
+                    rows.extend(
+                        postings
+                            .into_iter()
+                            .map(|posting| CrossSectionSplitPosting {
+                                listing_id: listing_id.clone(),
+                                report_observed_at: reports.observed_at(listing_id, posting),
+                                posting: posting.clone(),
+                            }),
+                    );
+                }
+            }
+            rows
         });
         let equity = equity.filter(|_| {
             split_postings

@@ -91,7 +91,7 @@ impl SplitReports {
             .iter()
             .rev()
             .find(|row| {
-                row.action_id == posting.source_id && row.observed_at <= posting.observed_at
+                row.action_id == posting.source_id && row.observed_at <= posting.terms_applied_at
             })
             .expect("posting corresponds to a visible split report")
             .observed_at
@@ -256,16 +256,21 @@ impl<'a> SplitReplay<'a> {
             transition,
         } = self.0.next().expect("scheduled split");
         let instrument = replay.aliases[listing].clone();
-        let amending = !matches!(transition, SplitTransition::Post);
-        let previous = amending.then(|| {
+        let amended_from = match transition {
+            SplitTransition::Post => None,
+            SplitTransition::Correct => Some(row.effective_at),
+            SplitTransition::Withdraw { effective_at } => Some(effective_at),
+        };
+        let previous: Vec<_> = amended_from.map_or_else(Vec::new, |from| {
             replay
                 .ledger
-                .split_posting(&instrument, &row.action_id)
-                .expect("posted split")
-                .clone()
+                .split_postings_from(&instrument, from)
+                .into_iter()
+                .cloned()
+                .collect()
         });
         if at > row.effective_at
-            && !amending
+            && amended_from.is_none()
             && replay
                 .events
                 .iter()
@@ -306,11 +311,11 @@ impl<'a> SplitReplay<'a> {
         let receipt = replay.record(listing, at, action)?;
         if let Some(rejection) = receipt.rejection {
             let reason = if rejection == crate::PaperRejection::SplitAfterExecution {
-                "reconcile intervening fills, splits or corporate position changes"
+                "reconcile intervening fills or corporate position changes"
             } else if rejection == crate::PaperRejection::InsufficientShares {
                 "reconcile a recorded sale that exceeds the revised whole-share holdings"
-            } else if amending {
-                "reconcile later splits or validate the amendment against the paper ledger"
+            } else if amended_from.is_some() {
+                "validate the split amendment against the paper ledger"
             } else {
                 "validate its terms and position against the paper ledger"
             };
@@ -320,18 +325,24 @@ impl<'a> SplitReplay<'a> {
             ));
         }
         replay.pending.remove(listing);
-        if let Some(previous) = &previous {
-            replay.restate_split_holdings(listing, previous);
+        if let Some(first) = previous.first() {
+            replay.restate_split_holdings(listing, first);
         }
         if let Some(settlements) = settlements {
-            if let Some(previous) = &previous {
-                settlements.record_split_reversal(replay, listing, &row.action_id, previous);
+            if previous.is_empty() {
+                settlements.reconcile(replay, listing, &row.action_id, at)?;
+            } else {
+                for posting in &previous {
+                    settlements.record_split_reversal(replay, listing, posting);
+                }
+                for posting in &previous {
+                    settlements.reconcile(replay, listing, &posting.source_id, at)?;
+                }
             }
-            settlements.reconcile(replay, listing, &row.action_id, at)?;
         }
-        Ok(previous
-            .map(|previous| (listing, previous.effective_at))
-            .or_else(|| (at > row.effective_at).then_some((listing, row.effective_at))))
+        Ok(amended_from
+            .or_else(|| (at > row.effective_at).then_some(row.effective_at))
+            .map(|from| (listing, from)))
     }
 }
 
