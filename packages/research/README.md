@@ -252,3 +252,7 @@ Call `crossSectionValuationWalk` with the membership, prices, liquidity, UTC cut
 ## Total-return ranking history
 
 Call `universeTotalReturnHistory` with membership and close CSVs, a calendar, quote currency, `fromAt`, `throughAt`, `knownAt`, `lookbackSessions`, `topListings` and `net`. Optional split and dividend reports use the same formats as the snapshot rankings. Each decision preserves its exact baseline, ranked and unavailable counts, and the source evidence behind the selected listings. [Total-return ranking history](../../docs/universe-screen.md#total-return-ranking-history).
+
+## Paper ledger splits
+
+Call `paperIndex` for observed event cutoffs and `paperReplay` with the event CSV, UTC cutoff and paper account settings. Extended reports can carry confirmed split postings and cash-in-lieu settlements. `splitPostings` is present when the cutoff includes accepted splits. Whole shares, cost and cash use exact integers. [Event format and verification](../../docs/paper-ledger.md#paper-ledger-splits).

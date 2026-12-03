@@ -14,7 +14,7 @@ export type {
   ListingDownsideRiskPoint, ListingRiskQuery, LogVolatility, OhlcVolatility,
   FootprintLevel, FootprintQuery, FxAmount, FxCurrencyValue, FxTranslation, PriceProfile, PriceProfileArea, TradeFlowVolume, IchimokuLaggingPoint, IchimokuLeadingSpans, IchimokuMidpoints,
   PortfolioSnapshot,
-  OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
+  OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, PaperSplitPosting, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   UniverseReturnComparisonLeg, UniverseReturnComparisonQuery, UniverseReturnComparisonRow,
   UniverseReturnDecision, UniverseReturnHistoryQuery, UniverseTotalReturnQuery, UniverseTotalReturnRow, UniverseTotalReturnWindow, UniverseNetTotalReturnRow, GrossHeatmapListing, GrossSectorHeatmap,
@@ -162,6 +162,8 @@ export interface MarketResearch {
   dividendPositionLedger: MarketCore['dividendPositionLedger']
   classifyRecordedTrades: MarketCore['classifyRecordedTrades']
   recordedTradeMarkouts: MarketCore['recordedTradeMarkouts']
+  paperIndex: MarketCore['paperIndex']
+  paperReplay: MarketCore['paperReplay']
   paperDepthIndex: MarketCore['paperDepthIndex']
   paperDepthReplay: MarketCore['paperDepthReplay']
   financialIndex: MarketCore['financialIndex']
@@ -291,6 +293,8 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     dividendPositionLedger: core.dividendPositionLedger,
     classifyRecordedTrades: core.classifyRecordedTrades,
     recordedTradeMarkouts: core.recordedTradeMarkouts,
+    paperIndex: core.paperIndex,
+    paperReplay: core.paperReplay,
     paperDepthIndex: core.paperDepthIndex,
     paperDepthReplay: core.paperDepthReplay,
     financialIndex: core.financialIndex,

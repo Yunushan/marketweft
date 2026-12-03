@@ -1306,6 +1306,28 @@ export interface PaperReceipt {
   realizedDelta: bigint;
 }
 
+export interface PaperSplitPosting {
+  instrument: string;
+  sourceId: string;
+  receiptId: string;
+  effectiveAt: number;
+  observedAt: number;
+  newShares: number;
+  oldShares: number;
+  sharesBefore: bigint;
+  sharesAfter: bigint;
+  costAfter: bigint;
+  fractionNumerator: number;
+  fractionCost: bigint;
+  settlement: {
+    sourceId: string;
+    receiptId: string;
+    effectiveAt: number;
+    observedAt: number;
+    cash: bigint;
+  } | null;
+}
+
 export interface PaperSnapshot {
   cash: bigint;
   reserved: bigint;
@@ -1316,6 +1338,7 @@ export interface PaperSnapshot {
   orders: PaperOrder[];
   positions: { instrument: string; shares: bigint; cost: bigint }[];
   receipts: PaperReceipt[];
+  splitPostings?: PaperSplitPosting[];
 }
 
 export interface BacktestConfig {
@@ -2620,6 +2643,19 @@ function decodePaper(text: string): PaperSnapshot {
     } else if (type === 'P') {
       const [instrument, shares, cost] = fields;
       snapshot.positions.push({ instrument, shares: BigInt(shares), cost: BigInt(cost) });
+    } else if (type === 'S') {
+      const [instrument, sourceId, receiptId, effective, observed, newShares, oldShares,
+        before, after, cost, numerator, fractionCost, paymentSource, paymentReceipt,
+        paymentEffective, paymentObserved, paymentCash] = fields;
+      (snapshot.splitPostings ??= []).push({
+        instrument, sourceId, receiptId, effectiveAt: Number(effective), observedAt: Number(observed),
+        newShares: Number(newShares), oldShares: Number(oldShares), sharesBefore: BigInt(before),
+        sharesAfter: BigInt(after), costAfter: BigInt(cost), fractionNumerator: Number(numerator),
+        fractionCost: BigInt(fractionCost), settlement: paymentSource ? {
+          sourceId: paymentSource, receiptId: paymentReceipt, effectiveAt: Number(paymentEffective),
+          observedAt: Number(paymentObserved), cash: BigInt(paymentCash),
+        } : null,
+      });
     } else if (type === 'E') {
       snapshot.receipts.push(decodePaperReceipt(fields));
     } else {

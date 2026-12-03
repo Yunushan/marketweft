@@ -244,6 +244,7 @@ pub use paper::{
     Action as PaperAction, Apply as PaperApply, LedgerError as PaperError, Order as PaperOrder,
     OrderStatus as PaperOrderStatus, PaperAccount, PaperConfig, PaperEvent, PaperReceipt,
     Position as PaperPosition, Rejection as PaperRejection, Side as PaperSide,
+    SplitPosting as PaperSplitPosting, SplitSettlement as PaperSplitSettlement,
 };
 pub use paper_replay::{parse_paper_config, PaperReplay};
 pub use parabolic_sar::{parabolic_sar, ParabolicSarPoint};

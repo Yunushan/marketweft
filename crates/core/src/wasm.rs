@@ -2979,6 +2979,38 @@ fn encode_paper(ledger: &crate::PaperAccount) -> String {
         )
         .unwrap();
     }
+    for posting in ledger.split_postings() {
+        write!(
+            &mut text,
+            "S\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            posting.instrument,
+            posting.source_id,
+            posting.receipt_id,
+            posting.effective_at,
+            posting.observed_at,
+            posting.ratio.new_shares,
+            posting.ratio.old_shares,
+            posting.shares_before,
+            posting.shares_after,
+            posting.cost_after,
+            posting.fraction_numerator,
+            posting.fraction_cost
+        )
+        .unwrap();
+        if let Some(payment) = &posting.settlement {
+            write!(
+                &mut text,
+                "\t{}\t{}\t{}\t{}\t{}",
+                payment.source_id,
+                payment.receipt_id,
+                payment.effective_at,
+                payment.observed_at,
+                payment.cash
+            )
+            .unwrap();
+        }
+        text.push('\n');
+    }
     for (event, receipt) in ledger.history() {
         text.push_str("E\t");
         write_paper_receipt(&mut text, event, receipt, paper_event_fields(&event.action));
@@ -3038,6 +3070,23 @@ fn paper_event_fields(action: &PaperAction) -> PaperEventFields<'_> {
             };
             ("", kind, source_id.as_str(), None, None, None)
         }
+        PaperAction::Split {
+            source_id,
+            effective_at,
+            ..
+        } => ("", "split", source_id, Some(*effective_at), None, None),
+        PaperAction::SettleSplitFraction {
+            source_id,
+            effective_at,
+            ..
+        } => (
+            "",
+            "settle-split-fraction",
+            source_id,
+            Some(*effective_at),
+            None,
+            None,
+        ),
         PaperAction::Halt => ("", "halt", "", None, None, None),
     }
 }
@@ -3082,6 +3131,9 @@ fn paper_rejection(reason: PaperRejection) -> &'static str {
         PaperRejection::RepeatedFillSource => "repeated-fill-source",
         PaperRejection::InvalidCorporateCash => "invalid-corporate-cash",
         PaperRejection::InvalidCorporatePosition => "invalid-corporate-position",
+        PaperRejection::InvalidSplit => "invalid-split",
+        PaperRejection::SplitAfterExecution => "split-after-execution",
+        PaperRejection::InvalidSplitSettlement => "invalid-split-settlement",
     }
 }
 

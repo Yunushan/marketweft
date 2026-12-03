@@ -52,3 +52,25 @@ All simulated orders share the liquidity at each level. A replacement size carri
 | 14:00:08–09 | A cancellation and then the halt apply before their same-time depth updates. Three shares remain and all reserves are released. |
 
 **Download paper depth receipts** includes both filenames, the observation cutoff, account settings, status and capture sequence. Each fill source identifies its depth sequence and level index. Rewind to 14:00:02 UTC to reproduce the first fill CSV. [Synthetic controls](../crates/core/tests/fixtures/synthetic-paper-depth-controls.csv) · [Synthetic depth](../crates/core/tests/fixtures/synthetic-paper-depth-liquidity.csv)
+
+## Paper ledger splits
+
+Choose **Start paper split demo** or load [paper-split-events.csv](../crates/core/tests/fixtures/synthetic-paper-split-events.csv). The extended event header appends the following five columns after the existing ten columns. The original header still works.
+
+```csv
+split_new_shares,split_old_shares,effective_at,split_id,cash_amount
+```
+
+- For `split`, supply a canonical instrument, stable `source_id`, effective UTC and unequal positive ratio terms up to 1,000,000. The event becomes visible at its observation cutoff. The ledger cancels that instrument's open and partially filled orders, releases reservations and multiplies held shares by the ratio. Whole shares retain their proportional basis. A fractional claim carries its proportional cost, rounded down to a tick. The remaining cost stays with the whole position, and both components count toward committed cost.
+- For `settle-split-fraction`, supply the instrument, a separate settlement `source_id`, settlement effective UTC, the original split source as `split_id` and a reported nonnegative `cash_amount` in the account currency. The ledger books the amount once it is observed, removes the fraction's basis from committed cost and realizes payment less fractional cost. Zero is a valid reported settlement.
+- Leave unused columns blank. The ledger requires a confirmed split before posting it. When a fill using a price at or after the effective time has already been accepted, the split receipt requires reconciliation and leaves the account intact. Reconciled inputs must put the confirmed split before fills in the new share units. The current workflow uses confirmed journal events. Automatic split-report revisions and cross-sectional strategy scheduling remain open.
+
+| Observed UTC | Synthetic account result |
+| --- | --- |
+| 14:03 | Five shares cost 252.5 including fees. Working orders reserve 124.3. |
+| 14:04 | A 2-for-1 split yields ten shares with the same cost. Working orders for that instrument are cancelled. The unrelated order keeps its 22.1 reserve. |
+| 14:06 | A 2-for-3 split yields six whole shares with 227.25 cost and a two-thirds claim with 25.25 cost. |
+| 14:07 | Cash stays at 747.5. The effective settlement is still unobserved. |
+| 14:08 | Observed cash-in-lieu adds 29.5 cash and 4.25 realized profit. A later duplicate settlement is rejected. |
+
+The sample date is April 3, 2025. **Download paper split postings** includes both effective and observation times, the ratio, share counts, allocation and settlement evidence. Rewind to 14:07 to reproduce the unsettled export.

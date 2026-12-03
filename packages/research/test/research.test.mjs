@@ -1745,3 +1745,28 @@ test('total-return ranking history freezes membership and price knowledge within
   assert.equal(decision(false).ranked, 2)
   assert.equal(decision(true).unranked, 1)
 })
+
+test('public offline paper replay accounts for split fractions and observed cash-in-lieu', async () => {
+  const url = new URL('../../../crates/core/tests/fixtures/synthetic-paper-split-events.csv', import.meta.url)
+  const csv = await readFile(url, 'utf8')
+  const engine = await createResearchEngine(wasm)
+  const at = minute => '2025-04-03T14:' + minute + ':00Z'
+  const config = { startingCash: '1000', positionLimit: '10', exposureLimit: '1200', feePerShare: '0.1', feePerOrder: '2' }
+  assert.equal(engine.paperIndex(csv).at(-1), Date.parse(at('13')) / 1000)
+  const run = minute => engine.paperReplay(csv, at(minute), config)
+  assert.equal(run('03').splitPostings, undefined)
+  const forward = run('04')
+  assert.equal(forward.positions[0].shares, 10n)
+  assert.equal(forward.positions[0].cost, 252_500_000n)
+  assert.equal(forward.orders.find(row => row.id === 'OTHER').status, 'open')
+  const pending = run('07')
+  const reverse = pending.splitPostings.find(row => row.sourceId === 'AAA-2FOR3')
+  assert.deepEqual([reverse.fractionNumerator, reverse.oldShares, reverse.fractionCost, reverse.settlement],
+    [2, 3, 25_250_000n, null])
+  const paid = run('08')
+  assert.equal(paid.splitPostings.find(row => row.sourceId === 'AAA-2FOR3').settlement.cash, 29_500_000n)
+  assert.deepEqual([paid.cash, paid.realized, paid.committed], [777_000_000n, 4_250_000n, 249_350_000n])
+  assert.equal(run('09').receipts.at(-1).status, 'invalid-split-settlement')
+  assert.equal(run('13').receipts.at(-1).status, 'split-after-execution')
+  assert.deepEqual(run('07'), pending)
+})

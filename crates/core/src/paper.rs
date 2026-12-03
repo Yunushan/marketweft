@@ -1,6 +1,10 @@
 use crate::{universe::valid_id, Instrument, MAX_TICKS};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "paper_split.rs"]
+mod split;
+pub use split::{SplitPosting, SplitSettlement};
+
 const MAX_EVENTS: usize = 20_000;
 pub(crate) const MAX_SHARES: u64 = 1_000_000_000;
 const MAX_CASH_TICKS: i128 = 10_i128.pow(27);
@@ -50,6 +54,19 @@ pub enum Action {
         source_id: String,
         retired: bool,
     },
+    Split {
+        instrument: Instrument,
+        source_id: String,
+        effective_at: i64,
+        ratio: crate::ShareRatio,
+    },
+    SettleSplitFraction {
+        instrument: Instrument,
+        split_id: String,
+        source_id: String,
+        effective_at: i64,
+        cash: i128,
+    },
     Halt,
 }
 
@@ -77,6 +94,9 @@ pub enum Rejection {
     RepeatedFillSource,
     InvalidCorporateCash,
     InvalidCorporatePosition,
+    InvalidSplit,
+    SplitAfterExecution,
+    InvalidSplitSettlement,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -175,6 +195,9 @@ pub struct PaperAccount {
     positions: BTreeMap<String, Position>,
     retired: BTreeMap<String, Position>,
     history: Vec<(PaperEvent, PaperReceipt)>,
+    split_postings: BTreeMap<(String, String), SplitPosting>,
+    last_split_effective: BTreeMap<String, i64>,
+    last_fill_effective: BTreeMap<String, i64>,
     indices: BTreeMap<String, usize>,
 }
 
@@ -200,6 +223,9 @@ impl PaperAccount {
             positions: BTreeMap::new(),
             retired: BTreeMap::new(),
             history: Vec::new(),
+            split_postings: BTreeMap::new(),
+            last_split_effective: BTreeMap::new(),
+            last_fill_effective: BTreeMap::new(),
             indices: BTreeMap::new(),
         })
     }
@@ -300,23 +326,26 @@ impl PaperAccount {
                 *shares,
                 *price,
             ),
-            Action::Cancel { order_id } => {
-                let order = self
-                    .orders
-                    .get_mut(order_id)
-                    .ok_or(Rejection::UnknownOrder)?;
-                if !order.working() {
-                    return Err(Rejection::ClosedOrder);
-                }
-                self.reserved -= order.reserve(self.config);
-                release_shares(
-                    &mut self.working,
-                    (order.instrument.to_string(), order.side),
-                    order.remaining,
-                );
-                order.status = OrderStatus::Canceled;
-                Ok(PaperReceipt::accepted())
-            }
+            Action::Cancel { order_id } => self.cancel(order_id),
+            Action::Split {
+                instrument,
+                source_id,
+                effective_at,
+                ratio,
+            } => self.post_split(event, instrument, source_id, *effective_at, *ratio),
+            Action::SettleSplitFraction {
+                instrument,
+                split_id,
+                source_id,
+                effective_at,
+                cash,
+            } => self.settle_split(
+                event,
+                instrument,
+                split_id,
+                source_id,
+                (*effective_at, *cash),
+            ),
             Action::CorporateCash { source_id, amount } => {
                 if !valid_id(source_id)
                     || !(-MAX_CASH_TICKS..=MAX_CASH_TICKS).contains(amount)
@@ -347,6 +376,24 @@ impl PaperAccount {
                 Ok(PaperReceipt::accepted())
             }
         }
+    }
+
+    fn cancel(&mut self, order_id: &str) -> Result<PaperReceipt, Rejection> {
+        let order = self
+            .orders
+            .get_mut(order_id)
+            .ok_or(Rejection::UnknownOrder)?;
+        if !order.working() {
+            return Err(Rejection::ClosedOrder);
+        }
+        self.reserved -= order.reserve(self.config);
+        release_shares(
+            &mut self.working,
+            (order.instrument.to_string(), order.side),
+            order.remaining,
+        );
+        order.status = OrderStatus::Canceled;
+        Ok(PaperReceipt::accepted())
     }
 
     fn submit(&mut self, id: &str, order: Order) -> Result<PaperReceipt, Rejection> {
@@ -516,6 +563,10 @@ impl PaperAccount {
         } else {
             self.positions.insert(key, new_position);
         }
+        self.last_fill_effective
+            .entry(order.instrument.to_string())
+            .and_modify(|last| *last = (*last).max(price_at))
+            .or_insert(price_at);
         self.cash += cash_delta;
         self.realized += realized_delta;
         Ok(PaperReceipt {

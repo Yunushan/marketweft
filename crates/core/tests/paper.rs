@@ -384,3 +384,146 @@ fn same_replay_prefix_produces_the_same_account_and_unique_receipts() {
         Some("Paper line 5: An event ID has conflicting fields.")
     );
 }
+
+#[test]
+fn confirmed_splits_preserve_cost_abort_stale_orders_and_settle_fraction_once() {
+    use marketweft_core::{PaperConfig, PaperOrderStatus, PaperRejection, PaperReplay};
+    let replay =
+        PaperReplay::parse(include_str!("fixtures/synthetic-paper-split-events.csv")).unwrap();
+    let config = PaperConfig {
+        starting_cash: 1_000_000_000,
+        max_position_shares: 10,
+        max_committed_cost: 1_200_000_000,
+        fee_per_order: 2_000_000,
+        fee_per_share: 100_000,
+    };
+    let start = replay.cutoffs()[0];
+    let run = |minute: i64| replay.account_at(config, start + minute * 60).unwrap();
+    let before = run(3);
+    assert_eq!(before.positions()["DEMO:AAA"].shares, 5);
+    assert_eq!(before.reserved_cash(), 124_300_000);
+    assert_eq!(before.split_postings().count(), 0);
+
+    let forward = run(4);
+    assert_eq!(forward.positions()["DEMO:AAA"].shares, 10);
+    assert_eq!(forward.positions()["DEMO:AAA"].cost, 252_500_000);
+    assert_eq!(forward.reserved_cash(), 22_100_000);
+    assert_eq!(
+        forward.orders()["WORK-BUY"].status,
+        PaperOrderStatus::Canceled
+    );
+    assert_eq!(
+        forward.orders()["WORK-SELL"].status,
+        PaperOrderStatus::Canceled
+    );
+    assert_eq!(forward.orders()["OTHER"].status, PaperOrderStatus::Open);
+    assert_eq!(
+        run(5).history().last().unwrap().1.rejection,
+        Some(PaperRejection::ClosedOrder)
+    );
+
+    let pending = run(7);
+    let fraction = pending
+        .split_postings()
+        .find(|row| row.source_id == "AAA-2FOR3")
+        .unwrap();
+    assert_eq!(
+        (fraction.fraction_numerator, fraction.ratio.old_shares),
+        (2, 3)
+    );
+    assert_eq!(fraction.fraction_cost, 25_250_000);
+    assert!(fraction.settlement.is_none());
+    assert_eq!(pending.positions()["DEMO:AAA"].shares, 6);
+    assert_eq!(pending.positions()["DEMO:AAA"].cost, 227_250_000);
+    assert_eq!(pending.committed_cost(), forward.committed_cost());
+    assert_eq!(pending.cash(), 747_500_000);
+    let paid = run(8);
+    let settlement = paid
+        .split_postings()
+        .find_map(|row| row.settlement.as_ref())
+        .unwrap();
+    assert_eq!(settlement.effective_at, start + 7 * 60);
+    assert_eq!(settlement.observed_at, start + 8 * 60);
+    assert_eq!(paid.cash(), 777_000_000);
+    assert_eq!(paid.realized(), 4_250_000);
+    assert_eq!(paid.committed_cost(), 249_350_000);
+    let duplicate = run(9);
+    assert_eq!(duplicate.cash(), paid.cash());
+    assert_eq!(
+        duplicate.history().last().unwrap().1.rejection,
+        Some(PaperRejection::InvalidSplitSettlement)
+    );
+    let late = run(13);
+    assert_eq!(
+        late.history().last().unwrap().1.rejection,
+        Some(PaperRejection::SplitAfterExecution)
+    );
+    assert_eq!(late.positions(), run(12).positions());
+    assert_eq!(late.split_postings().count(), 2);
+    assert_eq!(run(7).history(), pending.history());
+}
+
+#[test]
+fn fully_fractional_position_retains_cost_until_reported_zero_settlement() {
+    let mut account = PaperAccount::new(config()).unwrap();
+    let instrument = Instrument::new("DEMO", "AAA").unwrap();
+    let at = 1_743_688_800;
+    apply(
+        &mut account,
+        event("BUY", at, order("BUY", "AAA", PaperSide::Buy, 4, 10)),
+    );
+    apply(
+        &mut account,
+        event("FILL", at + 1, fill("BUY", "QUOTE", at + 1, 1, 10)),
+    );
+    let split = event(
+        "REV",
+        at + 2,
+        PaperAction::Split {
+            instrument: instrument.clone(),
+            source_id: "SPLIT".into(),
+            effective_at: at + 2,
+            ratio: marketweft_core::ShareRatio {
+                new_shares: 1,
+                old_shares: 3,
+            },
+        },
+    );
+    let receipt = apply(&mut account, split.clone());
+    assert_eq!(
+        account.apply(split).unwrap(),
+        PaperApply::Duplicate(receipt)
+    );
+    assert_eq!(account.orders()["BUY"].status, PaperOrderStatus::Canceled);
+    assert!(account.positions().is_empty());
+    assert_eq!(account.reserved_cash(), 0);
+    assert_eq!(account.committed_cost(), 12_100_000);
+    let posting = account.split_postings().next().unwrap();
+    assert_eq!(
+        (posting.fraction_numerator, posting.fraction_cost),
+        (1, 12_100_000)
+    );
+    let settlement = apply(
+        &mut account,
+        event(
+            "NO-PAY",
+            at + 3,
+            PaperAction::SettleSplitFraction {
+                instrument,
+                split_id: "SPLIT".into(),
+                source_id: "ZERO".into(),
+                effective_at: at + 3,
+                cash: 0,
+            },
+        ),
+    );
+    assert_eq!(
+        (
+            settlement.rejection,
+            settlement.cash_delta,
+            settlement.realized_delta
+        ),
+        (None, 0, -12_100_000)
+    );
+    assert_eq!(account.committed_cost(), 0);
+}

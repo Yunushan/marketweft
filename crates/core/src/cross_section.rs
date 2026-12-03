@@ -329,6 +329,8 @@ impl Replay<'_> {
             }
             PaperAction::CorporateCash { .. }
             | PaperAction::CorporatePosition { .. }
+            | PaperAction::Split { .. }
+            | PaperAction::SettleSplitFraction { .. }
             | PaperAction::Halt => None,
         };
         if let Some(holdings) = self.holdings.as_mut().filter(|_| {

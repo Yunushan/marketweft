@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { MarketCore, PaperConfig, PaperDepthSnapshot, PaperSnapshot } from './market-core'
+import { PaperSplitLedger } from './PaperSplitLedger'
 import { depthStatusText } from './depth-status'
 import { quoteText } from './chart-export'
 import { downloadFile } from './download'
@@ -8,6 +9,7 @@ import { Mark } from './Icons'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import demo from '../../../crates/core/tests/fixtures/synthetic-paper-events.csv?raw'
+import demoSplits from '../../../crates/core/tests/fixtures/synthetic-paper-split-events.csv?raw'
 import demoControls from '../../../crates/core/tests/fixtures/synthetic-paper-depth-controls.csv?raw'
 import demoDepth from '../../../crates/core/tests/fixtures/synthetic-paper-depth-liquidity.csv?raw'
 
@@ -36,6 +38,9 @@ const receipts: Record<string, string> = {
   'price-time': 'Price time ineligible',
   'limit-price': 'Price violates limit',
   'repeated-fill-source': 'Source already filled this order',
+  'invalid-split': 'Invalid split posting',
+  'split-after-execution': 'Reconcile fills at or after the split',
+  'invalid-split-settlement': 'Invalid or duplicate fractional settlement',
 }
 const statuses: Record<string, string> = { open: 'Open', partial: 'Partially filled', filled: 'Filled', canceled: 'Canceled' }
 const amount = (value: bigint) => fixed(value, 6)
@@ -88,9 +93,10 @@ export function PaperReplay({ core, close }: { core: MarketCore; close: () => vo
     setSource(book)
   }
 
-  function startDemo() {
+  function startDemo(splits = false) {
     try {
-      start(demo, 'Synthetic paper orders and fills')
+      if (splits) start(demoSplits, 'Synthetic paper splits and cash-in-lieu')
+      else start(demo, 'Synthetic paper orders and fills')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not open the paper demo.')
     }
@@ -170,7 +176,8 @@ export function PaperReplay({ core, close }: { core: MarketCore; close: () => vo
             <section className="side-card replay-panel">
               <h2>Paper ledger demo</h2>
               <p>Step through cash reserves, partial fills, a rejected early fill and a halt.</p>
-              <button className="primary" disabled={busy} onClick={startDemo}>Start paper demo</button>
+              <button className="primary" disabled={busy} onClick={() => startDemo()}>Start paper demo</button>
+              <button className="outline" disabled={busy} onClick={() => startDemo(true)}>Start paper split demo</button>
             </section>
             <form className="side-card replay-panel" onSubmit={load}>
               <h2>Open simulated events</h2>
@@ -267,12 +274,14 @@ export function PaperReplay({ core, close }: { core: MarketCore; close: () => vo
                   ))}</tbody>
                 </table>
               </div>
+              {ledger.splitPostings && <PaperSplitLedger rows={ledger.splitPostings} source={source.name}
+                cutoff={view.query.at} config={view.query.config} />}
               <p>{ledger.receipts.length} unique receipts{ledger.receipts.length > 100 && ' · Showing the latest 100'}</p>
               <div className="replay-table-scroll">
                 <table className="universe-table" aria-label="Paper receipts">
                   <thead><tr><th scope="col">Event</th><th scope="col">Observed UTC</th><th scope="col">Action</th><th scope="col">Order</th>
-                    <th scope="col">Result</th><th scope="col">Cash change</th><th scope="col">Fee</th><th scope="col">Fill source</th>
-                    <th scope="col">Price time UTC</th><th scope="col">Shares</th><th scope="col">Price</th></tr></thead>
+                    <th scope="col">Result</th><th scope="col">Cash change</th><th scope="col">Fee</th><th scope="col">Source ID</th>
+                    <th scope="col">Source effective UTC</th><th scope="col">Shares</th><th scope="col">Price</th></tr></thead>
                   <tbody>{ledger.receipts.slice(-100).map(receipt => (
                     <tr key={receipt.id}><th scope="row">{receipt.id}</th><td>{utc(receipt.observedAt)}</td><td>{receipt.kind}</td>
                       <td>{receipt.orderId ?? '—'}</td><td>{receipts[receipt.status]}</td>
