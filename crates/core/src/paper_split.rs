@@ -7,6 +7,19 @@ use std::collections::BTreeMap;
 
 const MAX_RATIO_SHARES: u32 = 1_000_000;
 
+struct SplitAmendment<'a> {
+    source_id: &'a str,
+    from: i64,
+    replacement: Option<(i64, ShareRatio)>,
+}
+
+struct SplitStage<'a> {
+    source_id: &'a str,
+    effective_at: i64,
+    ratio: ShareRatio,
+    previous: Option<&'a SplitPosting>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SplitPosting {
     pub instrument: Instrument,
@@ -134,8 +147,85 @@ impl PaperAccount {
         {
             return Err(reject);
         }
-        let active = self.split_postings_from(instrument, effective_at);
-        let (amended, replacements) = self.restate_split_chain(event, previous, ratio, &active)?;
+        self.reconcile_split(
+            event,
+            instrument,
+            SplitAmendment {
+                source_id,
+                from: effective_at,
+                replacement: ratio.map(|ratio| (effective_at, ratio)),
+            },
+        )
+    }
+
+    pub(super) fn move_split(
+        &mut self,
+        event: &PaperEvent,
+        instrument: &Instrument,
+        source_id: &str,
+        effective_at: i64,
+        ratio: ShareRatio,
+    ) -> Result<PaperReceipt, Rejection> {
+        if !valid_second(effective_at)
+            || !valid_second(event.observed_at)
+            || effective_at > event.observed_at
+            || !valid_ratio(ratio)
+            || self.retired.contains_key(&instrument.to_string())
+        {
+            return Err(Rejection::InvalidSplit);
+        }
+        let previous = self.split_posting(instrument, source_id);
+        if let Some(previous) = previous {
+            if previous.effective_at == effective_at
+                || previous.terms_applied_at >= event.observed_at
+            {
+                return Err(Rejection::InvalidSplit);
+            }
+        } else if !self.history.iter().rev().any(|(event, receipt)| {
+            receipt.rejection.is_none()
+                && matches!(&event.action, Action::WithdrawSplit {
+                instrument: known, source_id: withdrawn, ..
+            } if known == instrument && withdrawn == source_id)
+        }) {
+            return Err(Rejection::InvalidSplit);
+        }
+        // A delayed quote that straddles the new boundary does not establish a consistent
+        // split unit for the frozen execution sequence.
+        if self
+            .history
+            .iter()
+            .rev()
+            .take_while(|(event, _)| event.observed_at >= effective_at)
+            .any(|(event, receipt)| {
+                receipt.rejection.is_none()
+                    && matches!(&event.action, Action::Fill {
+                    order_id, price_at, ..
+                } if *price_at < effective_at && self.orders[order_id].instrument == *instrument)
+            })
+        {
+            return Err(Rejection::SplitAfterExecution);
+        }
+        self.reconcile_split(
+            event,
+            instrument,
+            SplitAmendment {
+                source_id,
+                from: previous.map_or(effective_at, |row| row.effective_at.min(effective_at)),
+                replacement: Some((effective_at, ratio)),
+            },
+        )
+    }
+
+    fn reconcile_split(
+        &mut self,
+        event: &PaperEvent,
+        instrument: &Instrument,
+        amendment: SplitAmendment<'_>,
+    ) -> Result<PaperReceipt, Rejection> {
+        let key = instrument.to_string();
+        let active = self.split_postings_from(instrument, amendment.from);
+        let (amended, replacements) =
+            self.restate_split_chain(event, instrument, &amendment, &active)?;
         let current = self.positions.get(&key).copied().unwrap_or_default();
         let old_fraction: i128 = active
             .iter()
@@ -168,9 +258,8 @@ impl PaperAccount {
         self.realized += receipt.realized_delta;
         self.cancel_split_orders(&key, instrument);
         self.set_split_position(&key, amended);
-        if ratio.is_none() {
-            self.split_postings.remove(&posting_key);
-        }
+        self.split_postings
+            .remove(&(key.clone(), amendment.source_id.to_owned()));
         for posting in replacements.into_values() {
             self.split_postings
                 .insert((key.clone(), posting.source_id.clone()), posting);
@@ -192,73 +281,97 @@ impl PaperAccount {
     fn restate_split_chain(
         &self,
         amendment: &PaperEvent,
-        previous: &SplitPosting,
-        ratio: Option<ShareRatio>,
+        instrument: &Instrument,
+        update: &SplitAmendment<'_>,
         active: &[&SplitPosting],
     ) -> Result<(Position, BTreeMap<String, SplitPosting>), Rejection> {
-        // A withdrawn action can later be reinstated. Only its latest accepted activation
-        // represents the terms still in force at the amendment.
-        let mut anchors = BTreeMap::new();
-        for (index, (event, receipt)) in self.history.iter().enumerate() {
-            if let Action::Split {
-                instrument,
-                source_id,
-                ..
-            } = &event.action
-            {
-                if receipt.rejection.is_none() && instrument == &previous.instrument {
-                    anchors.insert(source_id.as_str(), index);
-                }
-            }
-        }
-        let by_event: BTreeMap<_, _> = active
+        let mut stages: Vec<_> = active
             .iter()
-            .map(|&posting| (anchors[posting.source_id.as_str()], posting))
+            .filter(|row| row.source_id != update.source_id)
+            .map(|&previous| SplitStage {
+                source_id: &previous.source_id,
+                effective_at: previous.effective_at,
+                ratio: previous.ratio,
+                previous: Some(previous),
+            })
             .collect();
-        let first = anchors[previous.source_id.as_str()];
-        let mut position = Position {
-            shares: previous.shares_before,
-            cost: previous.cost_after + previous.fraction_cost,
-        };
+        if let Some((effective_at, ratio)) = update.replacement {
+            stages.push(SplitStage {
+                source_id: update.source_id,
+                effective_at,
+                ratio,
+                previous: None,
+            });
+        }
+        stages.sort_unstable_by_key(|stage| stage.effective_at);
+        if stages
+            .windows(2)
+            .any(|pair| pair[0].effective_at == pair[1].effective_at)
+        {
+            return Err(Rejection::InvalidSplit);
+        }
+        let (from, mut position) =
+            if let Some(first) = active.first().filter(|row| row.effective_at == update.from) {
+                (
+                    first.effective_at,
+                    Position {
+                        shares: first.shares_before,
+                        cost: first.cost_after + first.fraction_cost,
+                    },
+                )
+            } else if let Some(prior) = self
+                .split_postings
+                .values()
+                .filter(|row| &row.instrument == instrument && row.effective_at < update.from)
+                .max_by_key(|row| row.effective_at)
+            {
+                (prior.effective_at, prior.whole_position())
+            } else {
+                (i64::MIN, Position::default())
+            };
+        let first = self
+            .history
+            .partition_point(|(event, _)| event.observed_at < from);
         let mut replacements = BTreeMap::new();
-        for (index, (event, receipt)) in self.history.iter().enumerate().skip(first) {
-            if receipt.rejection.is_some() {
-                continue;
-            }
-            if let Some(prior) = by_event.get(&index) {
-                let terms = if index == first {
-                    ratio
-                } else {
-                    Some(prior.ratio)
-                };
-                if let Some(terms) = terms {
-                    let mut posting = Self::build_split(
-                        amendment,
-                        &prior.instrument,
-                        &prior.source_id,
-                        prior.effective_at,
-                        terms,
-                        position,
-                    )?;
-                    if index != first {
-                        posting.terms_applied_at = prior.terms_applied_at;
-                        if posting.fraction_numerator == prior.fraction_numerator
-                            && posting.fraction_cost == prior.fraction_cost
-                        {
-                            posting.settlement = prior.settlement.clone();
-                        }
-                    }
-                    position = posting.whole_position();
-                    replacements.insert(posting.source_id.clone(), posting);
+        let mut stages = stages.into_iter().peekable();
+        let mut apply_stage = |stage: SplitStage<'_>, position: &mut Position| {
+            let mut posting = Self::build_split(
+                amendment,
+                instrument,
+                stage.source_id,
+                stage.effective_at,
+                stage.ratio,
+                *position,
+            )?;
+            if let Some(prior) = stage.previous {
+                posting.terms_applied_at = prior.terms_applied_at;
+                if posting.fraction_numerator == prior.fraction_numerator
+                    && posting.fraction_cost == prior.fraction_cost
+                {
+                    posting.settlement = prior.settlement.clone();
                 }
+            }
+            *position = posting.whole_position();
+            replacements.insert(posting.source_id.clone(), posting);
+            Ok::<_, Rejection>(())
+        };
+        for (event, receipt) in &self.history[first..] {
+            while let Some(stage) = stages.next_if(|stage| stage.effective_at <= event.observed_at)
+            {
+                apply_stage(stage, &mut position)?;
+            }
+            if receipt.rejection.is_some() {
                 continue;
             }
             match &event.action {
                 Action::Fill {
-                    order_id, shares, ..
+                    order_id,
+                    shares,
+                    price_at,
+                    ..
                 } => {
                     let order = &self.orders[order_id];
-                    if order.instrument != previous.instrument {
+                    if &order.instrument != instrument || *price_at < from {
                         continue;
                     }
                     match order.side {
@@ -272,13 +385,17 @@ impl PaperAccount {
                         Side::Sell => position = position.after_sale(*shares)?,
                     }
                 }
-                Action::CorporatePosition { instrument, .. }
-                    if instrument == &previous.instrument =>
-                {
+                Action::CorporatePosition {
+                    instrument: changed,
+                    ..
+                } if changed == instrument && event.observed_at >= update.from => {
                     return Err(Rejection::SplitAfterExecution);
                 }
                 _ => {}
             }
+        }
+        for stage in stages {
+            apply_stage(stage, &mut position)?;
         }
         Ok((position, replacements))
     }

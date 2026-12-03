@@ -107,6 +107,11 @@ impl<'a> PriceBook<'a> {
                 effective_at,
                 source_id,
                 ..
+            }
+            | PaperAction::MoveSplit {
+                effective_at,
+                source_id,
+                ..
             } = &row.event.action
             {
                 if decisions

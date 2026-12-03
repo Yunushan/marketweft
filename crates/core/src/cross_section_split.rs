@@ -157,6 +157,7 @@ enum SplitTransition {
     Post,
     Correct,
     Withdraw { effective_at: i64 },
+    Move { from: i64 },
 }
 
 #[derive(Clone, Copy)]
@@ -175,6 +176,7 @@ impl<'a> SplitReplay<'a> {
         for (listing, book) in &reports.by_listing {
             for revisions in book.records().chunk_by(|a, b| a.action_id == b.action_id) {
                 let mut active: Option<&SplitRevision> = None;
+                let mut withdrawn = false;
                 for (index, row) in revisions
                     .iter()
                     .enumerate()
@@ -193,6 +195,21 @@ impl<'a> SplitReplay<'a> {
                             }
                             continue;
                         }
+                        if row.ratio.is_some()
+                            && row.effective_at <= row.observed_at
+                            && (config.from_at..=config.through_at).contains(&row.effective_at)
+                        {
+                            scheduled.push(ScheduledSplit {
+                                at: row.observed_at,
+                                listing,
+                                row,
+                                transition: SplitTransition::Move {
+                                    from: row.effective_at.min(prior.effective_at),
+                                },
+                            });
+                            active = Some(row);
+                            continue;
+                        }
                         scheduled.push(ScheduledSplit {
                             at: row.observed_at,
                             listing,
@@ -202,6 +219,7 @@ impl<'a> SplitReplay<'a> {
                             },
                         });
                         active = None;
+                        withdrawn = true;
                     }
                     let at = row.observed_at.max(row.effective_at);
                     if row.ratio.is_none()
@@ -217,7 +235,13 @@ impl<'a> SplitReplay<'a> {
                         at,
                         listing,
                         row,
-                        transition: SplitTransition::Post,
+                        transition: if withdrawn && at > row.effective_at {
+                            SplitTransition::Move {
+                                from: row.effective_at,
+                            }
+                        } else {
+                            SplitTransition::Post
+                        },
                     });
                     active = Some(row);
                 }
@@ -260,6 +284,7 @@ impl<'a> SplitReplay<'a> {
             SplitTransition::Post => None,
             SplitTransition::Correct => Some(row.effective_at),
             SplitTransition::Withdraw { effective_at } => Some(effective_at),
+            SplitTransition::Move { from } => Some(from),
         };
         let previous: Vec<_> = amended_from.map_or_else(Vec::new, |from| {
             replay
@@ -301,6 +326,12 @@ impl<'a> SplitReplay<'a> {
                 source_id: row.action_id.clone(),
                 effective_at,
             },
+            SplitTransition::Move { .. } => PaperAction::MoveSplit {
+                instrument,
+                source_id: row.action_id.clone(),
+                effective_at: row.effective_at,
+                ratio: row.ratio.expect("scheduled replacement ratio"),
+            },
             SplitTransition::Post => PaperAction::Split {
                 instrument,
                 source_id: row.action_id.clone(),
@@ -311,7 +342,7 @@ impl<'a> SplitReplay<'a> {
         let receipt = replay.record(listing, at, action)?;
         if let Some(rejection) = receipt.rejection {
             let reason = if rejection == crate::PaperRejection::SplitAfterExecution {
-                "reconcile intervening fills or corporate position changes"
+                "reconcile fills that straddle the replacement boundary or corporate position changes"
             } else if rejection == crate::PaperRejection::InsufficientShares {
                 "reconcile a recorded sale that exceeds the revised whole-share holdings"
             } else if amended_from.is_some() {
@@ -325,19 +356,21 @@ impl<'a> SplitReplay<'a> {
             ));
         }
         replay.pending.remove(listing);
-        if let Some(first) = previous.first() {
-            replay.restate_split_holdings(listing, first);
+        if let Some(from) = amended_from {
+            replay.restate_split_holdings(listing, from);
         }
         if let Some(settlements) = settlements {
-            if previous.is_empty() {
+            for posting in &previous {
+                settlements.record_split_reversal(replay, listing, posting);
+            }
+            if !previous
+                .iter()
+                .any(|posting| posting.source_id == row.action_id)
+            {
                 settlements.reconcile(replay, listing, &row.action_id, at)?;
-            } else {
-                for posting in &previous {
-                    settlements.record_split_reversal(replay, listing, posting);
-                }
-                for posting in &previous {
-                    settlements.reconcile(replay, listing, &posting.source_id, at)?;
-                }
+            }
+            for posting in &previous {
+                settlements.reconcile(replay, listing, &posting.source_id, at)?;
             }
         }
         Ok(amended_from

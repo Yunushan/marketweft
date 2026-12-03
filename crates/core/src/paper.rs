@@ -66,6 +66,12 @@ pub enum Action {
         effective_at: i64,
         ratio: crate::ShareRatio,
     },
+    MoveSplit {
+        instrument: Instrument,
+        source_id: String,
+        effective_at: i64,
+        ratio: crate::ShareRatio,
+    },
     WithdrawSplit {
         instrument: Instrument,
         source_id: String,
@@ -371,6 +377,12 @@ impl PaperAccount {
                 effective_at,
                 ratio,
             } => self.amend_split(event, instrument, source_id, *effective_at, Some(*ratio)),
+            Action::MoveSplit {
+                instrument,
+                source_id,
+                effective_at,
+                ratio,
+            } => self.move_split(event, instrument, source_id, *effective_at, *ratio),
             Action::WithdrawSplit {
                 instrument,
                 source_id,

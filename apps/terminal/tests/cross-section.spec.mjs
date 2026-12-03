@@ -274,6 +274,26 @@ test('offline total-return strategies separate gross and net selections from pai
   await expect(positions.getByRole('row', { name: /A 1/ })).toContainText('120.266667')
   await at('2025-06-02T14:03:29Z')
   expect(await csv()).toBe(beforeReconciliation)
+
+  const moves = await readFile(new URL(
+    '../../../crates/core/tests/fixtures/synthetic-cross-section-return-backdated-split.csv',
+    import.meta.url))
+  await replay.getByLabel('Paper split reports CSV').setInputFiles({
+    name: 'backdated-split.csv', mimeType: 'text/csv', buffer: moves
+  })
+  await run()
+  const beforeMove = await csv()
+  await expect(cash).toHaveText('763.5')
+  await at('2025-06-02T14:03:30Z')
+  await expect(cash).toHaveText('763.25')
+  await expect(positions.getByRole('row', { name: /A 3/ })).toContainText('120.266667')
+  const receipts = replay.getByRole('table', { name: 'Cross-sectional paper receipts' })
+  await expect(receipts.getByRole('row', { name: /move-split.*A-SPLIT/ })).toContainText('14:02:15')
+  await expect(receipts.getByRole('row', { name: /withdraw-split/ })).toHaveCount(0)
+  await at(utc(4))
+  await expect(replay.getByText('Marked equity', { exact: true }).locator('xpath=following-sibling::dd')).toHaveText('953.25')
+  await at('2025-06-02T14:03:29Z')
+  expect(await csv()).toBe(beforeMove)
 })
 
 test('offline strategy cash-in-lieu posts observed payment revisions and rewinds the movement export', async ({ page, context }) => {

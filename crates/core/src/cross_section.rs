@@ -359,6 +359,7 @@ impl Replay<'_> {
             | PaperAction::CorporatePosition { .. }
             | PaperAction::Split { .. }
             | PaperAction::CorrectSplit { .. }
+            | PaperAction::MoveSplit { .. }
             | PaperAction::WithdrawSplit { .. }
             | PaperAction::SettleSplitFraction { .. }
             | PaperAction::ReviseSplitFractionSettlement { .. }
@@ -401,21 +402,24 @@ impl Replay<'_> {
         Ok(receipt)
     }
 
-    fn restate_split_holdings(&mut self, listing: &str, previous: &crate::PaperSplitPosting) {
+    fn restate_split_holdings(&mut self, listing: &str, from: i64) {
         let Some(holdings) = &mut self.holdings else {
             return;
         };
         let history = holdings.entry(listing.to_owned()).or_default();
-        history.split_off(&previous.effective_at);
-        let mut shares = previous.shares_before as u32;
+        history.split_off(&from);
+        let mut shares = history
+            .range(..from)
+            .next_back()
+            .map_or(0, |(_, row)| row.shares);
         let mut splits = self
             .ledger
-            .split_postings_from(&previous.instrument, previous.effective_at)
+            .split_postings_from(&self.aliases[listing], from)
             .into_iter()
             .peekable();
         let first = self
             .events
-            .partition_point(|row| row.event.observed_at < previous.effective_at);
+            .partition_point(|row| row.event.observed_at < from);
         let mut fills = self
             .events
             .iter()

@@ -276,3 +276,5 @@ An eligible cancellation or effective-time revision produces a `withdraw-split` 
 Corrections and withdrawals after accepted fills retain the original receipts and post revised basis and realized changes when the amendment is observed. Session strategies also report any dependent dividend adjustment in `dividendPostings`. [Revisions after fills](../../docs/cross-sectional-paper.md#strategy-split-revisions-after-fills).
 
 An earlier split revision can recalculate several `splitPostings` rows with a shared amendment receipt ID. Each row retains its own `reportObservedAt` and split ID. Use `fractionMovements` to see the reversal and new payment for each affected claim. [Revisions across later splits](../../docs/cross-sectional-paper.md#strategy-revisions-across-later-splits).
+
+A backdated replacement emits a single `move-split` receipt. Its effective time moves to the revised date and the receipt's observation records when the change was applied. Accepted execution receipts remain in the result with their original amounts. [Backdated split replacements](../../docs/cross-sectional-paper.md#strategy-backdated-split-replacements).

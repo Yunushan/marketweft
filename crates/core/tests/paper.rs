@@ -785,3 +785,144 @@ fn keeps_the_receipt_when_an_earlier_amendment_leaves_a_later_payment_unchanged(
     assert_eq!(later.receipt_id, "AMEND");
     assert_eq!(later.terms_applied_at, at + 3);
 }
+
+#[test]
+fn moves_a_split_atomically_when_an_intermediate_withdrawal_would_oversell() {
+    use marketweft_core::ShareRatio;
+    let mut account = PaperAccount::new(config()).unwrap();
+    let instrument = Instrument::new("DEMO", "AAA").unwrap();
+    let at = 1_743_688_800;
+    apply(
+        &mut account,
+        event("BUY", at, order("BUY", "AAA", PaperSide::Buy, 3, 100)),
+    );
+    apply(
+        &mut account,
+        event("QBUY", at + 1, fill("BUY", "Q1", at + 1, 3, 100)),
+    );
+    apply(
+        &mut account,
+        event(
+            "POST",
+            at + 3,
+            PaperAction::Split {
+                instrument: instrument.clone(),
+                source_id: "S1".into(),
+                effective_at: at + 3,
+                ratio: ShareRatio {
+                    new_shares: 2,
+                    old_shares: 1,
+                },
+            },
+        ),
+    );
+    apply(
+        &mut account,
+        event("SELL", at + 4, order("SELL", "AAA", PaperSide::Sell, 4, 55)),
+    );
+    apply(
+        &mut account,
+        event("QSELL", at + 5, fill("SELL", "Q2", at + 5, 4, 55)),
+    );
+    assert_eq!(account.positions()["DEMO:AAA"].shares, 2);
+    rejected(
+        &mut account,
+        event(
+            "WITHDRAW",
+            at + 6,
+            PaperAction::WithdrawSplit {
+                instrument: instrument.clone(),
+                source_id: "S1".into(),
+                effective_at: at + 3,
+            },
+        ),
+        PaperRejection::InsufficientShares,
+    );
+    let prefix = account.history().to_vec();
+    let moved = event(
+        "MOVE",
+        at + 6,
+        PaperAction::MoveSplit {
+            instrument,
+            source_id: "S1".into(),
+            effective_at: at + 2,
+            ratio: ShareRatio {
+                new_shares: 3,
+                old_shares: 1,
+            },
+        },
+    );
+    let receipt = apply(&mut account, moved.clone());
+    assert_eq!(
+        (
+            receipt.rejection,
+            receipt.cash_delta,
+            receipt.realized_delta
+        ),
+        (None, 0, 67_177_778)
+    );
+    assert_eq!(
+        account.positions()["DEMO:AAA"],
+        PaperPosition {
+            shares: 5,
+            cost: 167_944_445
+        }
+    );
+    assert_eq!(&account.history()[..prefix.len()], prefix);
+    assert_eq!(
+        account.apply(moved).unwrap(),
+        PaperApply::Duplicate(receipt)
+    );
+}
+
+#[test]
+fn a_delayed_fill_straddling_the_replacement_boundary_requires_reconciliation() {
+    use marketweft_core::ShareRatio;
+    let mut account = PaperAccount::new(config()).unwrap();
+    let instrument = Instrument::new("DEMO", "AAA").unwrap();
+    let at = 1_743_688_800;
+    let ratio = ShareRatio {
+        new_shares: 2,
+        old_shares: 1,
+    };
+    apply(
+        &mut account,
+        event("BUY", at, order("BUY", "AAA", PaperSide::Buy, 1, 10)),
+    );
+    apply(
+        &mut account,
+        event("DELAYED", at + 3, fill("BUY", "Q1", at + 1, 1, 10)),
+    );
+    apply(
+        &mut account,
+        event(
+            "POST",
+            at + 4,
+            PaperAction::Split {
+                instrument: instrument.clone(),
+                source_id: "S1".into(),
+                effective_at: at + 4,
+                ratio,
+            },
+        ),
+    );
+    rejected(
+        &mut account,
+        event(
+            "MOVE",
+            at + 5,
+            PaperAction::MoveSplit {
+                instrument,
+                source_id: "S1".into(),
+                effective_at: at + 2,
+                ratio,
+            },
+        ),
+        PaperRejection::SplitAfterExecution,
+    );
+    assert_eq!(account.positions()["DEMO:AAA"].shares, 2);
+    assert_eq!(
+        account.split_postings().next().unwrap().effective_at,
+        at + 4
+    );
+}

@@ -2009,3 +2009,36 @@ test('a split amendment rebuilds later active splits and restates their paid fra
   assert.equal(removed.equity, removed.cash)
   assert.deepEqual(run('04:07'), before)
 })
+
+test('a backdated split move preserves accepted fills and recalculates from the revised effective time', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, calendarCsv, dividendsCsv, splitsCsv] = await Promise.all([
+    'listing-risk-membership', 'cross-section-split-prices', 'cross-section-split-liquidity',
+    'cross-section-return-calendar', 'cross-section-return-dividends', 'cross-section-return-backdated-split',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = known => engine.crossSectionTotalReturnReplay(
+    membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
+    { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, net: true, lookbackSessions: 1 },
+  )
+  const before = run('03:29')
+  const moved = run('03:30')
+  const change = moved.receipts[before.receipts.length]
+  assert.deepEqual(moved.receipts.slice(0, before.receipts.length), before.receipts)
+  assert.equal(change.kind, 'move-split')
+  assert.equal(change.priceAt, Date.parse(at('02:15')) / 1000)
+  assert.equal(change.realizedDelta, -120_266_667n)
+  assert.equal(moved.receipts.filter(row => row.kind === 'withdraw-split').length, 0)
+  assert.equal(moved.splitPostings[0].sharesBefore, 1n)
+  assert.equal(moved.positions[0].shares, 3n)
+  assert.equal(moved.positions[0].cost, 120_266_667n)
+  assert.equal(moved.cash, 763_250_000n)
+  assert.equal(moved.dividendPostings.at(-1).cashDelta, -250_000n)
+  assert.equal(run('04:00').equity, 953_250_000n)
+  assert.deepEqual(run('03:29'), before)
+})

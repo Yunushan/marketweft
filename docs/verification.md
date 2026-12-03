@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.410.0 · Strategy backdated split replacements
+
+- Native replay verifies an atomic move when a standalone withdrawal would leave an accepted sale uncovered. It also verifies moving an effective time across a sale, updated basis and dividends, cash-in-lieu reversal, and rejection of delayed fills with observations on the other side of the new boundary.
+- The TypeScript SDK and offline Chromium verify the one replacement receipt, the revised effective time, original execution receipt, exact cash and equity, and byte-identical CSV rewind. The portable archive includes the source fixture.
+
 ## 0.409.0 · Strategy revisions across later splits
 
 - Native replay verifies earlier ratio changes and cancellations through a later reverse split, independent report and posting observations, an unchanged fill prefix, and amended dividend and cash-in-lieu postings. The ledger fixtures cover two paid fractions sharing an amendment receipt, simultaneous source revisions and retention of an unchanged settlement.
