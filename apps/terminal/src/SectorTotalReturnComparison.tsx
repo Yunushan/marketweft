@@ -99,6 +99,7 @@ function ListingEvidence({ listing, label }: { listing: Listing | undefined; lab
     <br />Rank {ranking.rank ?? 'Unranked'} · {label} return {percent(ranking.window?.percentTicks ?? null)}
     <br />Contribution {percent(contribution)}
     <br />{universeReturnStatuses[ranking.status]}{gap != null && ' · ' + utc(gap)}
+    {ranking.missingCloseWithdrawnAt !== undefined && <><br />Withdrawn {utc(ranking.missingCloseWithdrawnAt)}</>}
     {observedAt !== null && <><br />Classification known {utc(observedAt)}</>}
     {ranking.window?.dividendReportAt != null && <><br />Dividend known {utc(ranking.window.dividendReportAt)}</>}
   </>
@@ -112,7 +113,7 @@ const columns = [
   'membership_change_id', 'membership_effective_at', 'membership_observed_at', 'classification_effective_at',
   'classification_observed_at', 'baseline_close_ticks', 'baseline_report_at', 'target_close_ticks', 'target_report_at',
   'split_count', 'dividend_count', 'latest_split_report_at', 'latest_dividend_report_at',
-  'membership_source', 'price_source', 'sector_source', 'calendar_source', 'split_source', 'dividend_source',
+  'membership_source', 'price_source', 'sector_source', 'calendar_source', 'split_source', 'dividend_source', 'missing_close_withdrawn_at',
 ] as const
 
 type CsvFields = Partial<Record<typeof columns[number], string | number | bigint | null>>
@@ -138,6 +139,7 @@ function listingFields(listing: Listing | undefined): CsvFields {
   return {
     sector, reported_weight_units: weight, contribution_ticks: contribution,
     rank: ranking.rank, status: ranking.status, missing_close_at: time(ranking.missingCloseAt),
+    missing_close_withdrawn_at: time(ranking.missingCloseWithdrawnAt),
     missing_withholding_at: time(withholdingGap(ranking)),
     linked_index_ticks: window?.indexTicks, return_ticks: window?.percentTicks,
     membership_change_id: ranking.changeId, membership_effective_at: utc(ranking.membershipEffectiveAt),
@@ -164,7 +166,10 @@ function exportComparison(report: Report, basis: ReturnBasis) {
     membership_source: provenance.membership, price_source: provenance.prices, sector_source: sources.sectorName,
     calendar_source: provenance.calendar, split_source: provenance.splits, dividend_source: provenance.dividends,
   }
-  const outputColumns = basis === 'net' ? columns : columns.filter(column => column !== 'missing_withholding_at')
+  const includeWithdrawal = listings.some(row => sides.some(side => row[side]?.evidence.ranking.missingCloseWithdrawnAt !== undefined))
+  const outputColumns = columns.filter(column =>
+    (basis === 'net' || column !== 'missing_withholding_at') &&
+    (includeWithdrawal || column !== 'missing_close_withdrawn_at'))
   const lines = [outputColumns.map(column => column === 'return_ticks' || column === 'return_change_ticks'
     ? basis + '_' + column : column).join(',')]
   const append = (fields: CsvFields, side: keyof typeof cutoffs) => {

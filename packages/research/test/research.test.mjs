@@ -1489,6 +1489,43 @@ test('gross sector comparisons preserve both ranked snapshots and reverse withou
   assert.throws(() => compare(original, cutoff('14:10:01', '14:18:00')), /exact session close/)
 })
 
+test('linked ranks and both sector comparisons preserve the selected close withdrawal', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, sectors, calendarCsv] = await Promise.all(
+    ['universe', 'universe-close-withdrawals', 'universe-sectors', 'universe-total-return-calendar'].map(fixture),
+  )
+  const engine = await createResearchEngine(wasm)
+  const utc = time => '2025-06-02T' + time + 'Z'
+  const second = time => Date.parse(utc(time)) / 1000
+  const basis = { currency: 'USD', calendarCsv, baselineAt: utc('14:00:00') }
+  const cutoff = time => ({ effective: utc('14:20:00'), known: utc(time) })
+  const beta = rows => rows.find(row => row.listingId === 'BETA-001')
+  const sectorBeta = snapshot => beta(snapshot.groups.flatMap(group => group.listings.map(listing => listing.ranking)))
+  for (const [screen, compare] of [
+    ['universeTotalReturnScreen', 'compareSectorTotalReturnHeatmaps'],
+    ['universeNetTotalReturnScreen', 'compareSectorNetTotalReturnHeatmaps'],
+  ]) {
+    const run = time => beta(engine[screen](membership, prices, {
+      ...basis, effectiveAt: cutoff(time).effective, knownAt: cutoff(time).known,
+    }))
+    const original = run('14:22:59')
+    assert.equal(original.rank, 1)
+    assert.equal(original.window.percentTicks, 5882353n)
+    assert.equal(Object.hasOwn(original, 'missingCloseWithdrawnAt'), false)
+    const withdrawn = run('14:23:00')
+    assert.equal(withdrawn.status, 'missing-interior')
+    assert.equal(withdrawn.missingCloseAt, second('14:10:00'))
+    assert.equal(withdrawn.missingCloseWithdrawnAt, second('14:23:00'))
+    const replacement = run('14:24:00')
+    assert.equal(replacement.window.percentTicks, original.window.percentTicks)
+    assert.equal(Object.hasOwn(replacement, 'missingCloseWithdrawnAt'), false)
+    const report = engine[compare](membership, prices, sectors, basis, cutoff('14:23:00'), cutoff('14:24:00'))
+    assert.deepEqual(sectorBeta(report.before), withdrawn)
+    assert.deepEqual(sectorBeta(report.after), replacement)
+    assert.deepEqual(run('14:22:59'), original)
+  }
+})
+
 test('net universe SDK ranks only known withholding and replays zero, missing and revised amounts', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
   const [membership, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(

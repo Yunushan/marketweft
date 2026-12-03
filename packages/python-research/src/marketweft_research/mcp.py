@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.44.0"
+SERVER_VERSION = "0.45.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -293,12 +293,14 @@ _UNIVERSE_TOTAL_RETURN_ROW = {
     "window": {"type": ["object", "null"], "properties": _UNIVERSE_TOTAL_RETURN_WINDOW,
                "required": list(_UNIVERSE_TOTAL_RETURN_WINDOW), "additionalProperties": False},
 }
+_TOTAL_RETURN_WITHDRAWAL = "missing_close_withdrawn_at"
+_TOTAL_RETURN_WITHDRAWAL_PROPERTY = {_TOTAL_RETURN_WITHDRAWAL: {"type": "integer"}}
 _UNIVERSE_TOTAL_RETURN_OUTPUT = {
     **_SCREEN_PAGE_PROPERTIES,
     **{key: _UTC_SCHEMA for key in ("baseline_at", "effective_at", "known_at")},
     "currency": _UNIVERSE_TOTAL_RETURN_INPUT_PROPERTIES["currency"],
     "rows": {"type": "array", "maxItems": MAX_ROWS, "items": {
-        "type": "object", "properties": _UNIVERSE_TOTAL_RETURN_ROW,
+        "type": "object", "properties": {**_UNIVERSE_TOTAL_RETURN_ROW, **_TOTAL_RETURN_WITHDRAWAL_PROPERTY},
         "required": list(_UNIVERSE_TOTAL_RETURN_ROW), "additionalProperties": False,
     }},
 }
@@ -318,6 +320,7 @@ _UNIVERSE_NET_TOTAL_RETURN_OUTPUT = {
         "type": "object",
         "properties": {
             **_UNIVERSE_TOTAL_RETURN_ROW,
+            **_TOTAL_RETURN_WITHDRAWAL_PROPERTY,
             "status": {"enum": [*_UNIVERSE_TOTAL_RETURN_STATUSES, "missing-withholding"]},
             "missing_withholding_at": {"type": "integer"},
         },
@@ -465,7 +468,9 @@ def _sector_return_page_schema(ranking: dict) -> dict:
     })
 
 
-_GROSS_SECTOR_PAGE = _sector_return_page_schema(_object_schema(_UNIVERSE_TOTAL_RETURN_ROW))
+_GROSS_SECTOR_PAGE = _sector_return_page_schema(_object_schema(
+    {**_UNIVERSE_TOTAL_RETURN_ROW, **_TOTAL_RETURN_WITHDRAWAL_PROPERTY}, optional=(_TOTAL_RETURN_WITHDRAWAL,),
+))
 _NET_SECTOR_PAGE = _sector_return_page_schema(_UNIVERSE_NET_TOTAL_RETURN_OUTPUT["rows"]["items"])
 _SECTOR_RETURN_OPTIONAL = ("offset", "limit", *_UNIVERSE_TOTAL_RETURN_ACTIONS)
 GROSS_SECTOR_HEATMAP_TOOL = {
@@ -1498,6 +1503,8 @@ def _universe_return_inputs(arguments, properties: dict, required: list[str]) ->
 
 def _total_return_rank_payload(item: UniverseTotalReturnRow) -> dict:
     row = asdict(item)
+    if row[_TOTAL_RETURN_WITHDRAWAL] is None:
+        row.pop(_TOTAL_RETURN_WITHDRAWAL)
     if row.get("missing_withholding_at") is None:
         row.pop("missing_withholding_at", None)
     row.update(baseline=_price(item.baseline), current=_price(item.current))

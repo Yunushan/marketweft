@@ -628,3 +628,55 @@ async fn reported_net_ranks_and_withholding_evidence_match_across_transports() {
         Code::InvalidArgument
     );
 }
+
+#[tokio::test]
+async fn linked_close_withdrawal_survives_resumed_pages_and_clears_on_replacement() {
+    let server = ResearchProcess::start(Settings::default());
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut grpc = ResearchClient::new(channel);
+    for route in [ROUTE, NET_ROUTE] {
+        let mut settings = query("14:20:00", "14:23:00");
+        settings["prices_csv"] = json!(include_str!(
+            "../../../crates/core/tests/fixtures/synthetic-universe-close-withdrawals.csv"
+        ));
+        settings.as_object_mut().unwrap().remove("splits_csv");
+        settings.as_object_mut().unwrap().remove("dividends_csv");
+        settings["limit"] = json!(1);
+        settings["offset"] = json!(1);
+        let withdrawn = page(&server, route, &settings).await.0;
+        let beta = &withdrawn["rows"][0];
+        assert_eq!(beta["listing_id"], "BETA-001");
+        assert_eq!(beta["status"], "missing-interior");
+        assert_eq!(beta["missing_close_at"], second("14:10:00"));
+        assert_eq!(beta["missing_close_withdrawn_at"], second("14:23:00"));
+        assert!(beta["rank"].is_null());
+        assert!(beta.get("missing_withholding_at").is_none());
+        let request = grpc_request(&settings, Some(SCREEN_TOKEN));
+        let typed = if route == ROUTE {
+            grpc.screen_universe_total_return(request).await
+        } else {
+            grpc.screen_universe_net_total_return(request).await
+        }
+        .unwrap()
+        .into_inner();
+        assert_eq!(serde_json::to_value(typed).unwrap(), withdrawn);
+        assert_eq!(
+            frames(&server, route, &settings).await,
+            [json!({"type": "page", "page": withdrawn})]
+        );
+        settings["known_at"] = json!(utc("14:24:00"));
+        settings["offset"] = json!(0);
+        let restored = page(&server, route, &settings).await.0;
+        assert_eq!(restored["rows"][0]["listing_id"], "BETA-001");
+        assert_eq!(restored["rows"][0]["window"]["percent_ticks"], "5882353");
+        assert!(restored["rows"][0]
+            .get("missing_close_withdrawn_at")
+            .is_none());
+    }
+}

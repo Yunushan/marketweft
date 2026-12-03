@@ -26,7 +26,7 @@ function exportNetSectorHeatmap(map: GrossSectorHeatmap | NetSectorHeatmap, quer
     'membership_change_id', 'membership_effective_at', 'membership_observed_at', 'classification_effective_at',
     'classification_observed_at', 'baseline_close_ticks', 'baseline_report_at', 'target_close_ticks',
     'target_report_at', 'split_count', 'dividend_count', 'latest_split_report_at', 'latest_dividend_report_at',
-    'membership_source', 'price_source', 'sector_source', 'calendar_source', 'split_source', 'dividend_source',
+    'membership_source', 'price_source', 'sector_source', 'calendar_source', 'split_source', 'dividend_source', 'missing_close_withdrawn_at',
   ] as const
   type Fields = Partial<Record<typeof columns[number], string | number | bigint | null>>
   const time = (value: number | null | undefined) => value == null ? null : utc(value)
@@ -40,10 +40,12 @@ function exportNetSectorHeatmap(map: GrossSectorHeatmap | NetSectorHeatmap, quer
     advancing: item.breadth.advancing, declining: item.breadth.declining, unchanged: item.breadth.unchanged,
     missing: item.breadth.missing, net_advances: item.breadth.netAdvances,
   })
-  const rows = [columns.join(',')]
+  const includeWithdrawal = map.groups.some(group => group.listings.some(({ ranking }) => ranking.missingCloseWithdrawnAt !== undefined))
+  const outputColumns = includeWithdrawal ? columns : columns.filter(column => column !== 'missing_close_withdrawn_at')
+  const rows = [outputColumns.join(',')]
   const append = (fields: Fields) => {
     const row = { ...common, ...fields }
-    rows.push(columns.map(key => {
+    rows.push(outputColumns.map(key => {
       const value = row[key]
       return value == null ? '' : typeof value === 'string' ? quoteText(value) : String(value)
     }).join(','))
@@ -57,6 +59,7 @@ function exportNetSectorHeatmap(map: GrossSectorHeatmap | NetSectorHeatmap, quer
         scope: 'listing', sector: group.sector, listing_id: ranking.listingId, instrument: ranking.instrument,
         reported_weight_units: weight, contribution_ticks: contribution, rank: ranking.rank, status: ranking.status,
         missing_close_at: time(ranking.missingCloseAt),
+        missing_close_withdrawn_at: time(ranking.missingCloseWithdrawnAt),
         missing_withholding_at: time('missingWithholdingAt' in ranking ? ranking.missingWithholdingAt : null),
         linked_index_ticks: window?.indexTicks, net_return_ticks: window?.percentTicks,
         membership_change_id: ranking.changeId, membership_effective_at: utc(ranking.membershipEffectiveAt),
@@ -192,7 +195,9 @@ export function SectorTotalReturnHeatmap({ core, membership, prices, query, demo
                   <dl>
                     <div><dt>Screen rank</dt><dd>{ranking.rank ?? 'Unranked'}</dd></div>
                     <div><dt>Contribution</dt><dd>{percent(contribution)}</dd></div>
-                    <div><dt>Coverage</dt><dd>{universeReturnStatuses[ranking.status]}{gap !== null && ' · ' + utc(gap)}</dd></div>
+                    <div><dt>Coverage</dt><dd>{universeReturnStatuses[ranking.status]}{gap !== null && ' · ' + utc(gap)}
+                      {ranking.missingCloseWithdrawnAt !== undefined && ' · Withdrawn ' + utc(ranking.missingCloseWithdrawnAt)}
+                    </dd></div>
                     <div><dt>Baseline close and report</dt><dd>{close(ranking.baseline)}</dd></div>
                     <div><dt>Target close and report</dt><dd>{close(ranking.current)}</dd></div>
                     {ranking.window && <>

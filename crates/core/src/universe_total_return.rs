@@ -53,6 +53,8 @@ pub struct UniverseTotalReturnRow<'a> {
     pub baseline: Option<PriceObservation>,
     pub current: Option<PriceObservation>,
     pub missing_close_at: Option<i64>,
+    /// When the latest known report withdrew the close identified by `missing_close_at`.
+    pub missing_close_withdrawn_at: Option<i64>,
     /// First close that requires a dividend with unreported withholding in a net ranking.
     pub missing_withholding_at: Option<i64>,
     pub rank: Option<usize>,
@@ -152,6 +154,7 @@ impl<'a> PriceBook<'a> {
                 baseline,
                 current,
                 missing_close_at: None,
+                missing_close_withdrawn_at: None,
                 missing_withholding_at: None,
                 rank: None,
                 window: None,
@@ -199,6 +202,9 @@ impl<'a> PriceBook<'a> {
                     }
                 }
             }
+            row.missing_close_withdrawn_at = row
+                .missing_close_at
+                .and_then(|at| self.close_evidence(id, at, known_at).1);
             rows.push(row);
         }
         let index =
@@ -284,6 +290,7 @@ pub(crate) fn append_rank_row(
             write!(output, "{at}").unwrap();
         }
     }
+    crate::screen::append_withdrawal_times(output, &[row.missing_close_withdrawn_at]);
     output.push('\n');
 }
 

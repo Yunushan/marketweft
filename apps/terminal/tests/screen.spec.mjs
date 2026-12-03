@@ -342,6 +342,93 @@ test('offline gross sector heatmap reconciles weights and evidence through class
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
 })
 
+test('offline linked ranks and net sector heatmap replay a withdrawn interior close', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  const screen = await openDemo(page)
+  await screen.getByText('Gross total-return ranking', { exact: true }).click()
+  await screen.getByRole('button', { name: 'Load linked close withdrawal demo' }).click()
+  await screen.getByText('Net total-return ranking', { exact: true }).click()
+  await screen.getByText('Gross total-return sector heatmap', { exact: true }).click()
+  await screen.getByLabel('Sector return basis').selectOption('net')
+  const map = screen.getByRole('region', { name: 'Net total-return sector heatmap', exact: true })
+  await map.getByRole('button', { name: 'Load demo total-return sectors' }).click()
+  const query = async known => {
+    await page.getByLabel('Effective time (UTC)').fill(utc('14:20:00'))
+    await page.getByLabel('Known time (UTC)').fill(utc(known))
+    await page.getByRole('button', { name: 'Run as-of query' }).click()
+  }
+  const ranks = ['Universe total-return rankings', 'Universe net total-return rankings']
+    .map(name => screen.getByRole('table', { name, exact: true }).getByRole('row').filter({ hasText: 'BETA-001' }))
+  const listing = map.getByRole('listitem').filter({ hasText: 'BETA-001' })
+  const csv = async name => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'), screen.getByRole('button', { name, exact: true }).click(),
+    ])
+    return readFile(await file.path(), 'utf8')
+  }
+  const netCsv = 'Download net total-return rankings CSV'
+  const sectorCsv = 'Download net sector heatmap CSV'
+  await query('14:22:59')
+  for (const rank of ranks) await expect(rank).toContainText('5.882353%')
+  const original = await csv(netCsv)
+  const originalSector = await csv(sectorCsv)
+  expect(original).not.toContain('missing_close_withdrawn_at')
+  expect(originalSector).not.toContain('missing_close_withdrawn_at')
+  await query('14:23:00')
+  const withdrawal = 'Withdrawn ' + utc('14:23:00')
+  for (const rank of ranks) {
+    await expect(rank).toContainText(utc('14:10:00'))
+    await expect(rank).toContainText(withdrawal)
+  }
+  await listing.getByText('DEMO:BETA', { exact: true }).click()
+  await expect(listing).toContainText(withdrawal)
+  for (const name of [netCsv, sectorCsv]) {
+    const exported = await csv(name)
+    expect(exported).toContain('missing_close_withdrawn_at')
+    expect(exported.split('\r\n').find(line => line.includes('BETA-001'))).toContain(utc('14:23:00'))
+  }
+  await query('14:24:00')
+  for (const rank of ranks) {
+    await expect(rank).toContainText('5.882353%')
+    await expect(rank).not.toContainText(withdrawal)
+  }
+  await query('14:22:59')
+  expect(await csv(netCsv)).toBe(original)
+  expect(await csv(sectorCsv)).toBe(originalSector)
+
+  await map.getByText('Compare net sector heatmaps at two cutoffs', { exact: true }).click()
+  const comparison = map.locator('.sector-comparison')
+  const compare = async (before, after) => {
+    await comparison.getByLabel('Before effective (UTC)').fill(utc('14:20:00'))
+    await comparison.getByLabel('After effective (UTC)').fill(utc('14:20:00'))
+    await comparison.getByLabel('Before known (UTC)').fill(utc(before))
+    await comparison.getByLabel('After known (UTC)').fill(utc(after))
+    await comparison.getByRole('button', { name: 'Compare net sectors' }).click()
+  }
+  const comparisonCsv = 'Download net sector comparison CSV'
+  await compare('14:22:59', '14:24:00')
+  const earlierComparison = await csv(comparisonCsv)
+  expect(earlierComparison).not.toContain('missing_close_withdrawn_at')
+  await compare('14:23:00', '14:24:00')
+  await comparison.getByText('Net sector listing evidence', { exact: true }).click()
+  const comparedBeta = comparison.getByRole('table', { name: 'Net sector listing comparison', exact: true })
+    .getByRole('row', { name: /BETA-001/ }).getByRole('cell')
+  await expect(comparedBeta.nth(0)).toContainText(withdrawal)
+  await expect(comparedBeta.nth(1)).toContainText('Rank 1 · Net return 5.882353%')
+  const affectedComparison = await csv(comparisonCsv)
+  expect(affectedComparison).toContain('missing_close_withdrawn_at')
+  const comparisonRows = affectedComparison.split('\r\n').filter(line => line.includes('BETA-001'))
+  expect(comparisonRows).toHaveLength(2)
+  expect(comparisonRows.filter(line => line.endsWith('"' + utc('14:23:00') + '"'))).toHaveLength(1)
+  await compare('14:24:00', '14:23:00')
+  await expect(comparedBeta.nth(1)).toContainText(withdrawal)
+  await compare('14:22:59', '14:24:00')
+  expect(await csv(comparisonCsv)).toBe(earlierComparison)
+})
+
 test('offline net sector heatmap shows withholding coverage and rewinds its exact export', async ({ page, context }) => {
   await page.goto('/')
   await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()

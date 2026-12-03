@@ -1,6 +1,6 @@
 """Read-only research backed by the local MarketWeft Rust engine."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 import math
 from pathlib import Path
@@ -314,6 +314,7 @@ class UniverseTotalReturnRow:
     baseline: ScreenPrice | None
     current: ScreenPrice | None
     window: UniverseTotalReturnWindow | None
+    missing_close_withdrawn_at: int | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -2440,9 +2441,9 @@ def _universe_rank_row(
     fields: list[str], times: tuple[int, int, int], *, missing_withholding_at: int | None = None,
 ) -> UniverseTotalReturnRow:
     baseline_at, effective_at, known_at = times
-    if len(fields) != 16:
+    if len(fields) not in (16, 17):
         raise ResearchError("Invalid universe total-return response row.")
-    listing, instrument, change, member_at, observed_at, rank_text, status, missing_text, base, target, *window = fields
+    listing, instrument, change, member_at, observed_at, rank_text, status, missing_text, base, target, *window = fields[:16]
     member, observed = _whole(member_at), _whole(observed_at)
     if (not _IDENTITY.fullmatch(listing) or not _IDENTITY.fullmatch(change)
             or not _INSTRUMENT.fullmatch(instrument) or not _MIN_UTC_SECOND <= member <= effective_at
@@ -2451,6 +2452,13 @@ def _universe_rank_row(
     baseline = _universe_rank_close(base, baseline_at, known_at)
     current = _universe_rank_close(target, effective_at, known_at)
     missing = _whole(missing_text) if missing_text else None
+    withdrawal = None
+    if len(fields) == 17:
+        if not fields[16] or missing is None:
+            raise ResearchError("Invalid total-return close withdrawal evidence.")
+        withdrawal = _whole(fields[16])
+        if not missing <= withdrawal <= known_at:
+            raise ResearchError("Invalid total-return close withdrawal evidence.")
     rank = _whole(rank_text) if rank_text else None
     linked = _universe_rank_window(window, known_at) if status == "complete" else None
     if baseline is None:
@@ -2472,7 +2480,7 @@ def _universe_rank_row(
             or (linked is None and (rank is not None or any(window)))):
         raise ResearchError("Inconsistent universe total-return row coverage.")
     return UniverseTotalReturnRow(listing, instrument, change, member, observed, rank, status,
-                                  missing, baseline, current, linked)
+                                  missing, baseline, current, linked, missing_close_withdrawn_at=withdrawal)
 
 
 def _universe_rank_order(row: UniverseTotalReturnRow) -> tuple[bool, int, str]:
@@ -2527,10 +2535,10 @@ def _universe_net_total_return_result(
 
 
 def _universe_net_rank_row(fields: list[str], times: tuple[int, int, int]) -> UniverseNetTotalReturnRow:
-    if len(fields) != 17:
+    if len(fields) not in (17, 18):
         raise ResearchError("Invalid universe net total-return response row.")
     missing = _whole(fields[16]) if fields[16] else None
-    row = _universe_rank_row(fields[:16], times, missing_withholding_at=missing)
+    row = _universe_rank_row(fields[:16] + fields[17:], times, missing_withholding_at=missing)
     return UniverseNetTotalReturnRow(**vars(row), missing_withholding_at=missing)
 
 
@@ -2570,7 +2578,8 @@ def _sector_return_listing(
     fields: list[str], times: tuple[int, int, int], sector: str | None, reported_net: bool,
 ) -> GrossHeatmapListing:
     basis = "net" if reported_net else "gross"
-    if len(fields) != (22 if reported_net else 21) or fields[0] != "L":
+    width = 22 if reported_net else 21
+    if len(fields) not in (width, width + 1) or fields[0] != "L":
         raise ResearchError(f"Invalid {basis} sector listing response.")
     weight, effective, observed = (_whole(field) if field else None for field in fields[1:4])
     if (weight is not None and not 0 <= weight <= 1_000_000

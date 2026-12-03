@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.395.0 · Linked close withdrawal evidence
+
+- Native and WebAssembly ranking rows match across 30 gross and net requests. The fixtures cover missing closes without reports, baseline and target priority, an interior withdrawal, its replacement, known membership changes and rewind.
+- Offline browser tests verify the withdrawal timestamp even when the listing loses its rank. Rewinding restores the earlier net rank, net heatmap and net sector comparison CSVs byte for byte. TypeScript verifies the timestamp on the affected side of both sector comparisons. The Python SDK preserves it, and scoped REST, resumed WebSocket, typed gRPC and read-only MCP preserve it across ranking pages.
+
 ## 0.394.0 · Compare withdrawn closes
 
 - Native and WebAssembly rank comparisons match across 18 cutoff pairs, including reversed cutoffs, replacements and reused ticker identity. The portable browser restores both sides' evidence CSV byte for byte on rewind.

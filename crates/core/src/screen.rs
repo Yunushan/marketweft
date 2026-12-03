@@ -280,7 +280,7 @@ impl<'a> PriceBook<'a> {
         self.close_evidence(listing_id, price_at, known_at).0
     }
 
-    fn close_evidence(
+    pub(crate) fn close_evidence(
         &self,
         listing_id: &str,
         price_at: i64,

@@ -106,6 +106,20 @@ For authorized sources, apply a session calendar, raw closes, a common uppercase
 
 **Download total-return rankings CSV** requires permission to redistribute the selected evidence. It records the exact linked index, reported endpoint closes, rank, membership report, missing close time, latest applied action observations and source names. Returning to the same cutoffs with the same sources reproduces the file. [TypeScript API](research-universe-screen.md#gross-total-return-ranking).
 
+### Linked return withdrawal evidence
+
+In **Gross total-return ranking**, choose **Load linked close withdrawal demo**. Keep the baseline at 14:00 UTC and set the effective time to 14:20 UTC on June 2, 2025. Expand **Net total-return ranking** to use the same close history and calendar. The demonstration has no dividend or split reports.
+
+| Known UTC | BETA-001 in both linked rankings |
+| --- | --- |
+| 14:22:59 | Rank 1 at 5.882353%. |
+| 14:23:00 | Unranked. The scheduled 14:10 close is missing and its withdrawal became known at 14:23. |
+| 14:24:00 | Rank 1 at 5.882353% after the replacement. |
+
+An absent baseline close takes priority, followed by an absent target close and then the first absent interior close. If the latest report for that exact missing close withdrew it, the row includes the withdrawal observation time. An absent close with no known report has only its scheduled close time. The same evidence appears under the listing in both sector heatmaps and on the affected side of a sector comparison. The rank CSVs, net sector heatmap CSV and sector comparison CSVs add a final `missing_close_withdrawn_at` column when at least one included row has a known withdrawal. Rewinding restores the earlier evidence and exact CSV bytes.
+
+[SDK and native fields](research-universe-screen.md#linked-close-withdrawal-fields).
+
 ## Net total-return ranking
 
 In **Gross total-return ranking**, expand **Net total-return ranking**. Use the same baseline, effective and knowledge cutoffs, authorized raw closes, calendar and corporate reports. The net ranking links close-to-close returns after subtracting the withholding amount from each applicable dividend per share. Both rankings use the reported split basis and reinvest the appropriate cash at the applicable close. The reported payment date remains part of the source report. [Dividend report format](cash-dividends.md#reported-withholding).

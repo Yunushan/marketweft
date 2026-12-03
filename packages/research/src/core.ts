@@ -740,6 +740,7 @@ export type UniverseTotalReturnRow = {
   rank: number | null;
   status: typeof universeTotalReturnStatuses[number];
   missingCloseAt: number | null;
+  missingCloseWithdrawnAt?: number;
   baseline: ScreenPrice | null;
   current: ScreenPrice | null;
   window: UniverseTotalReturnWindow | null;
@@ -2718,18 +2719,25 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     const [listingId, instrument, changeId, effective, observed, rank, status, missing, baseline, current,
       index, percent, splitCount, dividendCount, splitAt, dividendAt] = fields;
     const rankFields = allowNet ? 17 : 16;
-    if (fields.length !== rankFields || !(universeTotalReturnStatuses.some(value => value === status)
+    if ((fields.length !== rankFields && fields.length !== rankFields + 1) || !(universeTotalReturnStatuses.some(value => value === status)
       || allowNet && status === 'missing-withholding')) {
       throw new Error('Invalid universe total-return evidence.');
     }
     const missingWithholdingAt = allowNet ? optionalHeatmapNumber(fields[16]) : null;
+    const missingCloseAt = optionalHeatmapNumber(missing);
+    const withdrawn = fields.length > rankFields ? optionalHeatmapNumber(fields[rankFields]) : null;
+    if (fields.length > rankFields && (withdrawn === null || !Number.isSafeInteger(withdrawn) ||
+        missingCloseAt === null || withdrawn < missingCloseAt)) {
+      throw new Error('Invalid close withdrawal evidence from the calculation engine.');
+    }
     if ((status === 'missing-withholding') !== (missingWithholdingAt !== null)
       || missingWithholdingAt !== null && !Number.isSafeInteger(missingWithholdingAt)) {
       throw new Error('Invalid withholding evidence from the calculation engine.');
     }
     return {
       missingWithholdingAt, listingId, instrument, changeId, membershipEffectiveAt: Number(effective), membershipObservedAt: Number(observed),
-      rank: rank === '' ? null : Number(rank), status: status as UniverseNetTotalReturnRow['status'], missingCloseAt: optionalHeatmapNumber(missing),
+      rank: rank === '' ? null : Number(rank), status: status as UniverseNetTotalReturnRow['status'], missingCloseAt,
+      ...(withdrawn !== null ? { missingCloseWithdrawnAt: withdrawn } : {}),
       baseline: decodeScreenPrice(baseline), current: decodeScreenPrice(current),
       window: index === '' ? null : {
         indexTicks: BigInt(index), percentTicks: BigInt(percent), splitCount: Number(splitCount),

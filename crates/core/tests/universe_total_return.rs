@@ -40,6 +40,7 @@ fn ranks_known_members_with_revised_prices_and_reinvested_cash() {
     assert_eq!(late[1].listing.listing_id, "BETA-001");
     assert_eq!(late[1].status, Status::MissingTarget);
     assert_eq!(late[1].missing_close_at, Some(at("14:10:00")));
+    assert_eq!(late[1].missing_close_withdrawn_at, None);
     assert_eq!(late[1].rank, None);
     let original = run("14:10:00", "14:12:00");
     let row = &original[0];
@@ -114,10 +115,54 @@ fn gross_and_net_windows_require_every_exact_close_after_a_withdrawal() {
         let gap = run("14:23:00");
         assert_eq!(gap.status, Status::MissingInterior);
         assert_eq!(gap.missing_close_at, Some(at("14:10:00")));
+        assert_eq!(gap.missing_close_withdrawn_at, Some(at("14:23:00")));
         assert!(gap.baseline.is_some() && gap.current.is_some());
         assert_eq!((gap.rank, gap.window), (None, None));
         assert_eq!(run("14:24:00"), first);
         assert_eq!(run("14:22:59"), first);
+    }
+}
+
+#[test]
+fn ranking_provenance_describes_the_selected_baseline_or_target_gap() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let book = PriceBook::parse(&universe, WITHDRAWALS).unwrap();
+    for (known, status, missing, withdrawn) in [
+        ("14:11:59", Status::MissingTarget, "14:10:00", None),
+        (
+            "14:17:00",
+            Status::MissingTarget,
+            "14:10:00",
+            Some("14:17:00"),
+        ),
+        (
+            "14:19:00",
+            Status::MissingBaseline,
+            "14:00:00",
+            Some("14:19:00"),
+        ),
+        (
+            "14:23:00",
+            Status::MissingTarget,
+            "14:10:00",
+            Some("14:23:00"),
+        ),
+    ] {
+        let rows = book
+            .total_return_screen(UniverseTotalReturnQuery {
+                splits_csv: None,
+                dividends_csv: None,
+                ..query("14:10:00", known)
+            })
+            .unwrap();
+        let beta = rows
+            .iter()
+            .find(|row| row.listing.listing_id == "BETA-001")
+            .unwrap();
+        assert_eq!(beta.status, status);
+        assert_eq!(beta.missing_close_at, Some(at(missing)));
+        assert_eq!(beta.missing_close_withdrawn_at, withdrawn.map(at));
+        assert_eq!(beta.rank, None);
     }
 }
 

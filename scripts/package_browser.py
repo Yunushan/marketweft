@@ -254,6 +254,11 @@ Expand Compare net sector heatmaps at two cutoffs. With both effective
 times at 14:10, compare known 14:12 and 14:18. Contribution increases by
 0.64 percentage points. Export both snapshots, reverse the cutoffs and
 rewind to reproduce the original net comparison CSV.
+Choose Load linked close withdrawal demo to inspect the reported close gap.
+At effective 14:20 UTC, BETA ranks first with a known cutoff of 14:22:59.
+At known 14:23 it is unranked with a missing 14:10 close and a visible
+withdrawal timestamp. At known 14:24 the replacement restores first rank.
+The same calendar and prices drive both gross and net rankings.
 Expand Relative returns to compare two listing IDs. Select ALFA-001 and
 BETA-001 at an effective and known time of 14:20 UTC. Use 14:10 UTC as
 the comparison baseline and advance knowledge to 14:25 UTC to see the

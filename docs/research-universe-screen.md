@@ -198,7 +198,7 @@ The result returns the three applied cutoffs in UTC seconds, the common quote cu
 
 `marketweft-research universe-total-return` accepts a UTF-8 header line with 11 tab-separated fields. Send `marketweft-universe-total-return`, `1`, the five CSV byte lengths in order, the baseline, effective and known timestamps in `YYYY-MM-DDTHH:MM:SSZ` form, and the uppercase quote currency. After the newline concatenate membership, raw prices, calendar, split and dividend CSV bytes in that order. Supply a zero length for either omitted corporate reports file. Membership, calendar and each corporate file accept up to 1 MiB each. Prices accept up to 2 MiB.
 
-The response starts with the protocol, version and universe ID. The second line contains `H`, the three applied UTC seconds and the currency. Each row contains 16 tab-separated fields in this order.
+The response starts with the protocol, version and universe ID. The second line contains `H`, the three applied UTC seconds and the currency. Each row begins with 16 tab-separated fields in this order.
 
 1. Listing ID, instrument, membership change ID, effective second and observed second.
 2. Rank, status and missing-close second.
@@ -214,3 +214,9 @@ The Rust method `PriceBook::net_total_return_screen(query)` uses the existing un
 Run `marketweft-research universe-net-total-return` with the `marketweft-universe-net-total-return` version 1 frame. Use the same five byte lengths, timestamps, quote currency and CSV order as the gross ranking. The response echoes the net protocol, universe and `H` line. Its rows carry the same first sixteen fields followed by a seventeenth field, `missing_withholding_at`, in Unix seconds. It is present for the `missing-withholding` status and empty otherwise. The status retains the observed endpoint prices and leaves the linked return and rank empty. Complete rows report net return in millionths of a percentage point and index in trillionths of an index point. [Gross ranking wire fields](#native-and-python-gross-total-return-ranking) · [Python usage](../packages/python-research/README.md#universe-net-total-return-ranking).
 
 The same result is available via scoped REST, paged WebSocket, typed gRPC and read-only MCP. [Service methods](local-rest-research.md#universe-net-total-return-ranks) · [MCP tool](local-mcp-research.md#universe-net-total-return-ranks).
+
+### Linked close withdrawal fields
+
+Each gross rank has 16 base wire fields. Each net rank has 17, including the withholding slot. A rank with a known withdrawal for the selected missing close appends one Unix-seconds field after those base fields. The withdrawal timestamp gives the report's observation time. The existing missing-close field gives the scheduled close time. Sector listing rows embed the same ranking suffix, including in both independently evaluated sides of a comparison.
+
+TypeScript exposes `missingCloseWithdrawnAt` on the rank. Python exposes `missing_close_withdrawn_at` as an integer or `None`. Scoped REST, resumed WebSocket and read-only MCP include `missing_close_withdrawn_at` only when known. Typed gRPC exposes it as an optional 64-bit integer. [Replay fixture](universe-screen.md#linked-return-withdrawal-evidence).

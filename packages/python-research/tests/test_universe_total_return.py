@@ -166,6 +166,42 @@ class UniverseTotalReturnTest(unittest.TestCase):
                     with self.assertRaises(ResearchError):
                         self.screen()
 
+    def test_linked_close_withdrawal_matches_native_and_resumed_mcp_rows(self):
+        fields = {key: value for key, value in INPUTS.items() if key not in ("splits_csv", "dividends_csv")}
+        fields.update(prices_csv=fixture("universe-close-withdrawals"), effective_at=utc("14:20:00"))
+        requests = []
+        for engine, tool in (
+            (self.engine.screen_universe_total_return, mcp.UNIVERSE_TOTAL_RETURN_TOOL_NAME),
+            (self.engine.screen_universe_net_total_return, mcp.UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME),
+        ):
+            original = engine(**{**fields, "known_at": utc("14:22:59")})
+            beta = engine(**{**fields, "known_at": utc("14:23:00")}).rows[1]
+            self.assertEqual((beta.listing_id, beta.status, beta.rank), ("BETA-001", "missing-interior", None))
+            self.assertEqual((beta.missing_close_at, beta.missing_close_withdrawn_at),
+                             (seconds("14:10:00"), seconds("14:23:00")))
+            restored = engine(**{**fields, "known_at": utc("14:24:00")}).rows[0]
+            self.assertEqual(restored.window.percent_ticks, original.rows[0].window.percent_ticks)
+            self.assertIsNone(restored.missing_close_withdrawn_at)
+            self.assertEqual(engine(**{**fields, "known_at": utc("14:22:59")}), original)
+            requests.extend([
+                mcp_request("tools/call", len(requests) + 3, {"name": tool, "arguments": {
+                    **fields, "known_at": utc("14:23:00"), "limit": 1, "offset": 1}}),
+                mcp_request("tools/call", len(requests) + 4, {"name": tool, "arguments": {
+                    **fields, "known_at": utc("14:24:00"), "limit": 1}}),
+            ])
+        replies = self.mcp_replies(requests)
+        for tool in replies[2]["result"]["tools"]:
+            if tool["name"] in (mcp.UNIVERSE_TOTAL_RETURN_TOOL_NAME, mcp.UNIVERSE_NET_TOTAL_RETURN_TOOL_NAME):
+                schema = tool["outputSchema"]["properties"]["rows"]["items"]
+                self.assertEqual(schema["properties"]["missing_close_withdrawn_at"], {"type": "integer"})
+                self.assertNotIn("missing_close_withdrawn_at", schema["required"])
+        for withdrawn_id, restored_id in ((3, 4), (5, 6)):
+            reply = replies[withdrawn_id]["result"]["structuredContent"]
+            self.assertIsNone(reply["next_offset"])
+            self.assertEqual(reply["rows"][0]["missing_close_withdrawn_at"], seconds("14:23:00"))
+            restored = replies[restored_id]["result"]["structuredContent"]["rows"][0]
+            self.assertNotIn("missing_close_withdrawn_at", restored)
+
     def test_stdio_mcp_pages_match_exact_ranks_and_rewind(self):
         def query(number, **fields):
             return mcp_request("tools/call", number, {"name": mcp.UNIVERSE_TOTAL_RETURN_TOOL_NAME,

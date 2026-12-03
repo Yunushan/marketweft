@@ -9,6 +9,7 @@ import type { SectorReturnProvenance } from './SectorTotalReturnComparison'
 import { universeReturnStatuses } from './universe-return-evidence'
 import demoCalendar from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-calendar.csv?raw'
 import demoPrices from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-prices.csv?raw'
+import demoWithdrawalPrices from '../../../crates/core/tests/fixtures/synthetic-universe-close-withdrawals.csv?raw'
 import demoSplits from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-splits.csv?raw'
 import demoDividends from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-dividends.csv?raw'
 import demoWithholding from '../../../crates/core/tests/fixtures/synthetic-universe-net-total-return-dividends.csv?raw'
@@ -37,12 +38,14 @@ async function readSource(value: FormDataEntryValue | null, label: string, limit
 }
 
 function exportRanks(rows: ReturnRow[], settings: Settings, membershipSource: string, effective: string, known: string, net = false) {
+  const includeWithdrawal = rows.some(row => row.missingCloseWithdrawnAt !== undefined)
   const header = ['listing_id', 'instrument', 'membership_change_id', 'membership_effective_at', 'membership_observed_at',
     'baseline_at', 'effective_at', 'known_at', 'currency', 'rank', 'status', 'missing_close_at',
     ...(net ? ['missing_withholding_at', 'net_total_return_percent'] : ['gross_total_return_percent']),
     'linked_index', 'baseline_close', 'baseline_report_at', 'target_close', 'target_report_at', 'split_count',
     'dividend_count', 'latest_split_report_at', 'latest_dividend_report_at', 'membership_source', 'price_source',
-    'calendar_source', 'split_source', 'dividend_source']
+    'calendar_source', 'split_source', 'dividend_source',
+    ...(includeWithdrawal ? ['missing_close_withdrawn_at'] : [])]
   const sources = [membershipSource, settings.prices.source, settings.calendar.source,
     settings.splits?.source ?? '', settings.dividends?.source ?? ''].map(quoteText)
   const lines = rows.map(row => [
@@ -53,6 +56,7 @@ function exportRanks(rows: ReturnRow[], settings: Settings, membershipSource: st
     row.window ? fixed(row.window.percentTicks, 6) : '', row.window ? fixed(row.window.indexTicks, 12) : '',
     ...closeEvidence(row.baseline), ...closeEvidence(row.current), row.window?.splitCount ?? '', row.window?.dividendCount ?? '',
     optionalTime(row.window?.splitReportAt), optionalTime(row.window?.dividendReportAt), ...sources,
+    ...(includeWithdrawal ? [optionalTime(row.missingCloseWithdrawnAt)] : []),
   ].join(','))
   downloadFile(net ? 'universe-net-total-return-rankings.csv' : 'universe-total-return-rankings.csv', new Blob([[header.join(','), ...lines].join('\r\n') + '\r\n'],
     { type: 'text/csv;charset=utf-8' }))
@@ -70,7 +74,9 @@ function RankingTable({ rows, net = false }: { rows: ReturnRow[]; net?: boolean 
         return <tr key={row.listingId}>
           <td>{row.rank ?? 'Unranked'}</td><th scope="row">{row.listingId}</th><td>{row.instrument}</td>
           <td>{row.window ? fixed(row.window.percentTicks, 6) + '%' : 'Unavailable'}</td>
-          <td>{status}{gap !== null && <> · <time dateTime={utc(gap)}>{utc(gap)}</time></>}</td>
+          <td>{status}{gap !== null && <> · <time dateTime={utc(gap)}>{utc(gap)}</time></>}
+            {row.missingCloseWithdrawnAt !== undefined && <> · Withdrawn <time dateTime={utc(row.missingCloseWithdrawnAt)}>{utc(row.missingCloseWithdrawnAt)}</time></>}
+          </td>
         </tr>
       })}</tbody>
     </table>
@@ -131,6 +137,15 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
     })
   }
 
+  function loadWithdrawalDemo() {
+    setError('')
+    setApplied({
+      membership, currency: 'USD', baselineAt: initialBaseline, redistribute: true,
+      prices: { csv: demoWithdrawalPrices, source: 'Synthetic close withdrawal reports' },
+      calendar: { csv: demoCalendar, source: 'Synthetic calendar' },
+    })
+  }
+
   return <details className="replay-panel" onToggle={event => {
     const expanded = event.currentTarget.open
     setOpen(expanded)
@@ -139,8 +154,11 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
     <summary>Gross total-return ranking</summary>
     {open && <>
       <p>Rank members at the replay cutoff using every scheduled close from the baseline. Splits change the share count and gross dividends are reinvested at the applicable close.</p>
-      {demo && <button className="outline" type="button" disabled={busy} onClick={() =>
-        loadDemo({ csv: demoDividends, source: 'Synthetic dividend reports' })}>Load total-return ranking demo</button>}
+      {demo && <div className="replay-controls">
+        <button className="outline" type="button" disabled={busy} onClick={() =>
+          loadDemo({ csv: demoDividends, source: 'Synthetic dividend reports' })}>Load total-return ranking demo</button>
+        <button className="outline" type="button" disabled={busy} onClick={loadWithdrawalDemo}>Load linked close withdrawal demo</button>
+      </div>}
       <form className="universe-query" onSubmit={async event => {
         event.preventDefault()
         const form = new FormData(event.currentTarget)

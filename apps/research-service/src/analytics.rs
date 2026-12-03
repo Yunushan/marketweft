@@ -712,6 +712,7 @@ impl From<&UniverseTotalReturnRow<'_>> for UniverseTotalReturnRankRow {
             rank: row.rank.map(|rank| rank as u32),
             status: row.status.as_str().to_owned(),
             missing_close_at: row.missing_close_at,
+            missing_close_withdrawn_at: row.missing_close_withdrawn_at,
             missing_withholding_at: row.missing_withholding_at,
             baseline: close(row.baseline),
             current: close(row.current),
