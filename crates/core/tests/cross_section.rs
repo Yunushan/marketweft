@@ -106,6 +106,85 @@ fn inserts_a_first_time_late_split_before_preserved_fills_and_paid_distributions
 }
 
 #[test]
+fn reconciles_delayed_execution_and_pre_split_dividend_entitlement() {
+    use marketweft_core::CrossSectionTotalReturnSources;
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-prices.csv"),
+    )
+    .unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-delayed-liquidity.csv"),
+    )
+    .unwrap();
+    let start = universe.checkpoints()[0];
+    let reports = include_str!("fixtures/synthetic-cross-section-return-late-split.csv");
+    let dividends = concat!(
+        include_str!("fixtures/synthetic-cross-section-return-dividends.csv"),
+        "A,DEMO:ALFA,A-PRE,2025-06-02T14:01:30Z,2025-06-02T14:01:55Z,2025-06-02T14:02:30Z,2025-06-02T14:02:31Z,USD,1,0\n"
+    );
+    let run = |offset| {
+        prices.cross_section_total_return_with_settlements(
+            &liquidity,
+            CrossSectionConfig {
+                known_at: start + offset,
+                through_at: start + 240,
+                ..settings(start, 4)
+            },
+            CrossSectionTotalReturnSources {
+                calendar_csv: include_str!("fixtures/synthetic-cross-section-return-calendar.csv"),
+                splits_csv: Some(reports),
+                dividends_csv: Some(dividends),
+                currency: "USD",
+                lookback_sessions: 1,
+                net: true,
+            },
+            Some(include_str!(
+                "fixtures/synthetic-cross-section-split-rescheduled-settlements.csv"
+            )),
+        )
+    };
+
+    let before = run(247).unwrap().replay;
+    assert!(before.positions.is_empty());
+    assert_eq!(before.cash, 724_566_667);
+    assert!(before.events.iter().any(|row| {
+        row.event.observed_at == start + 120
+            && matches!(row.event.action, PaperAction::Fill { price_at, shares: 1, .. } if price_at == start + 110)
+            && row.receipt.rejection.is_none()
+    }));
+
+    let late = run(248).unwrap().replay;
+    assert_eq!(&late.events[..before.events.len()], before.events);
+    assert_eq!(late.decisions, before.decisions);
+    assert_eq!(late.split_postings[0].posting.shares_before, 4);
+    assert_eq!(late.split_postings[1].posting.shares_before, 10);
+    assert_eq!(late.split_postings[1].posting.fraction_cost, 35_241_666);
+    assert_eq!(
+        (late.positions[0].shares, late.positions[0].cost),
+        (3, 317_175_001)
+    );
+    assert_eq!(
+        late.dividend_postings[late.dividend_postings.len() - 2..]
+            .iter()
+            .map(|row| row.cash_delta)
+            .collect::<Vec<_>>(),
+        [2_000_000, 1_000_000]
+    );
+    assert_eq!(late.cash, 717_233_333);
+    assert_eq!(late.equity, Some(1_287_233_333));
+
+    let withdrawn = run(252).unwrap().replay;
+    assert!(withdrawn.positions.is_empty());
+    // Withdrawing the split does not change the execution time used for the earlier dividend.
+    assert_eq!(withdrawn.cash, before.cash + SCALE as i128);
+    assert_eq!(withdrawn.equity, Some(withdrawn.cash));
+    assert_eq!(run(247).unwrap().replay, before);
+}
+
+#[test]
 fn moves_a_posted_split_to_the_other_side_of_a_frozen_sale() {
     use marketweft_core::CrossSectionTotalReturnSources;
     let universe = parse_universe(MEMBERSHIP).unwrap();

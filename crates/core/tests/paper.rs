@@ -876,7 +876,7 @@ fn moves_a_split_atomically_when_an_intermediate_withdrawal_would_oversell() {
 }
 
 #[test]
-fn a_delayed_fill_straddling_the_replacement_boundary_requires_reconciliation() {
+fn a_delayed_buy_stays_before_a_replacement_even_after_a_post_split_buy_is_observed() {
     use marketweft_core::ShareRatio;
     let mut account = PaperAccount::new(config()).unwrap();
     let instrument = Instrument::new("DEMO", "AAA").unwrap();
@@ -887,30 +887,35 @@ fn a_delayed_fill_straddling_the_replacement_boundary_requires_reconciliation() 
     };
     apply(
         &mut account,
-        event("BUY", at, order("BUY", "AAA", PaperSide::Buy, 1, 10)),
+        event("BUY", at, order("BUY", "AAA", PaperSide::Buy, 2, 40)),
     );
     apply(
         &mut account,
-        event("DELAYED", at + 3, fill("BUY", "Q1", at + 1, 1, 10)),
+        event("POST-BOUNDARY", at + 3, fill("BUY", "Q2", at + 3, 1, 40)),
+    );
+    apply(
+        &mut account,
+        event("DELAYED", at + 4, fill("BUY", "Q1", at + 1, 1, 10)),
     );
     apply(
         &mut account,
         event(
             "POST",
-            at + 4,
+            at + 5,
             PaperAction::Split {
                 instrument: instrument.clone(),
                 source_id: "S1".into(),
-                effective_at: at + 4,
+                effective_at: at + 5,
                 ratio,
             },
         ),
     );
-    rejected(
+    let prefix = account.history().to_vec();
+    let revised = apply(
         &mut account,
         event(
             "MOVE",
-            at + 5,
+            at + 6,
             PaperAction::MoveSplit {
                 instrument,
                 source_id: "S1".into(),
@@ -918,26 +923,45 @@ fn a_delayed_fill_straddling_the_replacement_boundary_requires_reconciliation() 
                 ratio,
             },
         ),
-        PaperRejection::SplitAfterExecution,
     );
-    assert_eq!(account.positions()["DEMO:AAA"].shares, 2);
+    assert_eq!(revised.rejection, None);
+    assert_eq!(&account.history()[..prefix.len()], prefix);
+    let posting = account.split_postings().next().unwrap();
     assert_eq!(
-        account.split_postings().next().unwrap().effective_at,
-        at + 4
+        (
+            posting.effective_at,
+            posting.shares_before,
+            posting.cost_after
+        ),
+        (at + 2, 1, 10_100_000)
     );
-    rejected(
+    assert_eq!(
+        account.positions()["DEMO:AAA"],
+        PaperPosition {
+            shares: 3,
+            cost: 52_200_000
+        }
+    );
+    let inserted = apply(
         &mut account,
         event(
             "LATE",
-            at + 6,
+            at + 7,
             PaperAction::LateSplit {
                 instrument: Instrument::new("DEMO", "AAA").unwrap(),
                 source_id: "S0".into(),
-                effective_at: at + 2,
+                effective_at: at + 3,
                 ratio,
             },
         ),
-        PaperRejection::SplitAfterExecution,
     );
-    assert_eq!(account.split_postings().count(), 1);
+    assert_eq!(inserted.rejection, None);
+    assert_eq!(
+        account.positions()["DEMO:AAA"],
+        PaperPosition {
+            shares: 5,
+            cost: 52_200_000
+        }
+    );
+    assert_eq!(account.cash(), 947_800_000);
 }

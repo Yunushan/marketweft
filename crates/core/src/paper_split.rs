@@ -20,6 +20,15 @@ struct SplitStage<'a> {
     previous: Option<&'a SplitPosting>,
 }
 
+pub(crate) struct SplitBasisFill {
+    pub(crate) event_index: usize,
+    pub(crate) price_at: i64,
+    pub(crate) observed_at: i64,
+    pub(crate) side: Side,
+    pub(crate) shares: u64,
+    cash_delta: i128,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SplitPosting {
     pub instrument: Instrument,
@@ -82,6 +91,60 @@ impl PaperAccount {
             .collect();
         postings.sort_unstable_by_key(|row| row.effective_at);
         postings
+    }
+
+    pub(crate) fn split_basis_seed(
+        &self,
+        instrument: &Instrument,
+        from: i64,
+    ) -> Option<&SplitPosting> {
+        self.split_postings
+            .values()
+            .filter(|row| &row.instrument == instrument && row.effective_at < from)
+            .max_by_key(|row| row.effective_at)
+    }
+
+    pub(crate) fn split_basis_fills(
+        &self,
+        instrument: &Instrument,
+        from: i64,
+    ) -> Vec<SplitBasisFill> {
+        let first = self
+            .history
+            .partition_point(|(event, _)| event.observed_at < from);
+        let mut fills: Vec<_> = self
+            .history
+            .iter()
+            .enumerate()
+            .skip(first)
+            .filter_map(|(event_index, (event, receipt))| {
+                let Action::Fill {
+                    order_id,
+                    shares,
+                    price_at,
+                    ..
+                } = &event.action
+                else {
+                    return None;
+                };
+                if receipt.rejection.is_some() || *price_at < from {
+                    return None;
+                }
+                let order = &self.orders[order_id];
+                (&order.instrument == instrument).then_some(SplitBasisFill {
+                    event_index,
+                    price_at: *price_at,
+                    observed_at: event.observed_at,
+                    side: order.side,
+                    shares: *shares,
+                    cash_delta: receipt.cash_delta,
+                })
+            })
+            .collect();
+        // Known fills retain their accepted receipts. Inventory is rebuilt in execution time,
+        // using acceptance order only to break ties at the same price timestamp.
+        fills.sort_unstable_by_key(|fill| (fill.price_at, fill.event_index));
+        fills
     }
 
     pub(super) fn post_split(
@@ -241,22 +304,6 @@ impl PaperAccount {
         {
             return Err(Rejection::InvalidSplit);
         }
-        // A delayed quote that straddles the new boundary does not establish a consistent
-        // split unit for the frozen execution sequence.
-        if self
-            .history
-            .iter()
-            .rev()
-            .take_while(|(event, _)| event.observed_at >= effective_at)
-            .any(|(event, receipt)| {
-                receipt.rejection.is_none()
-                    && matches!(&event.action, Action::Fill {
-                    order_id, price_at, ..
-                } if *price_at < effective_at && self.orders[order_id].instrument == *instrument)
-            })
-        {
-            return Err(Rejection::SplitAfterExecution);
-        }
         self.reconcile_split(event, instrument, amendment)
     }
 
@@ -354,28 +401,25 @@ impl PaperAccount {
         {
             return Err(Rejection::InvalidSplit);
         }
-        let (from, mut position) =
-            if let Some(first) = active.first().filter(|row| row.effective_at == update.from) {
-                (
-                    first.effective_at,
-                    Position {
-                        shares: first.shares_before,
-                        cost: first.cost_after + first.fraction_cost,
-                    },
-                )
-            } else if let Some(prior) = self
-                .split_postings
-                .values()
-                .filter(|row| &row.instrument == instrument && row.effective_at < update.from)
-                .max_by_key(|row| row.effective_at)
-            {
-                (prior.effective_at, prior.whole_position())
-            } else {
-                (i64::MIN, Position::default())
-            };
-        let first = self
+        if self
             .history
-            .partition_point(|(event, _)| event.observed_at < from);
+            .iter()
+            .rev()
+            .take_while(|(event, _)| event.observed_at >= update.from)
+            .any(|(event, receipt)| {
+                receipt.rejection.is_none()
+                    && matches!(&event.action, Action::CorporatePosition {
+                    instrument: changed, ..
+                } if changed == instrument)
+            })
+        {
+            return Err(Rejection::SplitAfterExecution);
+        }
+        let (from, mut position) = self
+            .split_basis_seed(instrument, update.from)
+            .map_or((i64::MIN, Position::default()), |prior| {
+                (prior.effective_at, prior.whole_position())
+            });
         let mut replacements = BTreeMap::new();
         let mut stages = stages.into_iter().peekable();
         let mut apply_stage = |stage: SplitStage<'_>, position: &mut Position| {
@@ -399,43 +443,19 @@ impl PaperAccount {
             replacements.insert(posting.source_id.clone(), posting);
             Ok::<_, Rejection>(())
         };
-        for (event, receipt) in &self.history[first..] {
-            while let Some(stage) = stages.next_if(|stage| stage.effective_at <= event.observed_at)
-            {
+        for fill in self.split_basis_fills(instrument, from) {
+            while let Some(stage) = stages.next_if(|stage| stage.effective_at <= fill.price_at) {
                 apply_stage(stage, &mut position)?;
             }
-            if receipt.rejection.is_some() {
-                continue;
-            }
-            match &event.action {
-                Action::Fill {
-                    order_id,
-                    shares,
-                    price_at,
-                    ..
-                } => {
-                    let order = &self.orders[order_id];
-                    if &order.instrument != instrument || *price_at < from {
-                        continue;
+            match fill.side {
+                Side::Buy => {
+                    position.shares += fill.shares;
+                    if position.shares > MAX_SHARES {
+                        return Err(Rejection::PositionLimit);
                     }
-                    match order.side {
-                        Side::Buy => {
-                            position.shares += shares;
-                            if position.shares > MAX_SHARES {
-                                return Err(Rejection::PositionLimit);
-                            }
-                            position.cost -= receipt.cash_delta;
-                        }
-                        Side::Sell => position = position.after_sale(*shares)?,
-                    }
+                    position.cost -= fill.cash_delta;
                 }
-                Action::CorporatePosition {
-                    instrument: changed,
-                    ..
-                } if changed == instrument && event.observed_at >= update.from => {
-                    return Err(Rejection::SplitAfterExecution);
-                }
-                _ => {}
+                Side::Sell => position = position.after_sale(fill.shares)?,
             }
         }
         for stage in stages {

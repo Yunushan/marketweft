@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.412.0 · Delayed strategy fills across splits
+
+- Native replay checks out-of-order observations across a moved split, a fill priced exactly at a late split, and a previously paid dividend whose ex-date falls between execution and observation. It verifies original receipts, recalculated basis and cash, cancellation, and cutoff rewind.
+- TypeScript and offline Chromium replay the delayed liquidity fixture, including revised whole-share and fractional basis, cash-in-lieu reversals and replay at the earlier cutoff. The portable archive includes the delayed liquidity fixture.
+
 ## 0.411.0 · First-time late strategy split reports
 
 - Native replay verifies insertion of a previously unknown split before accepted buys and a sale, including a fill exactly at the effective time. It checks adjusted whole-share and fractional basis through a later split, reversal and restoration of the paid claim, and the dividend adjustment. Boundary ambiguity and insufficient historical shares stay explicit.

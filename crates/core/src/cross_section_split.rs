@@ -347,7 +347,7 @@ impl<'a> SplitReplay<'a> {
         let receipt = replay.record(listing, at, action)?;
         if let Some(rejection) = receipt.rejection {
             let reason = if rejection == crate::PaperRejection::SplitAfterExecution {
-                "reconcile fills that straddle the split boundary or corporate position changes"
+                "reconcile corporate position changes across the split boundary"
             } else if rejection == crate::PaperRejection::InsufficientShares {
                 "reconcile a recorded sale that exceeds the revised whole-share holdings"
             } else if amended_from.is_some() {
@@ -361,9 +361,8 @@ impl<'a> SplitReplay<'a> {
             ));
         }
         replay.pending.remove(listing);
-        if let Some(from) = amended_from {
-            replay.restate_split_holdings(listing, from);
-        }
+        let entitlement_from =
+            amended_from.map(|from| replay.restate_split_holdings(listing, from));
         if let Some(settlements) = settlements {
             for posting in &previous {
                 settlements.record_split_reversal(replay, listing, posting);
@@ -378,7 +377,7 @@ impl<'a> SplitReplay<'a> {
                 settlements.reconcile(replay, listing, &posting.source_id, at)?;
             }
         }
-        Ok(amended_from
+        Ok(entitlement_from
             .or_else(|| (at > row.effective_at).then_some(row.effective_at))
             .map(|from| (listing, from)))
     }

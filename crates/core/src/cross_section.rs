@@ -403,58 +403,60 @@ impl Replay<'_> {
         Ok(receipt)
     }
 
-    fn restate_split_holdings(&mut self, listing: &str, from: i64) {
+    fn restate_split_holdings(&mut self, listing: &str, from: i64) -> i64 {
         let Some(holdings) = &mut self.holdings else {
-            return;
+            return from;
         };
+        let instrument = &self.aliases[listing];
         let history = holdings.entry(listing.to_owned()).or_default();
-        history.split_off(&from);
-        let mut shares = history
-            .range(..from)
-            .next_back()
-            .map_or(0, |(_, row)| row.shares);
+        let seed = self.ledger.split_basis_seed(instrument, from);
+        let start = seed.map_or(i64::MIN, |posting| posting.effective_at);
+        let mut shares = seed.map_or(0, |posting| posting.shares_after as u32);
+        let mut obsolete = history.split_off(&start);
+        if seed.is_some() {
+            let event_index = obsolete
+                .remove(&start)
+                .map_or(self.events.len() - 1, |row| row.event_index);
+            history.insert(
+                start,
+                PaperPositionObservation {
+                    shares,
+                    event_index,
+                    post_split_shares: Some(shares),
+                },
+            );
+        }
         let mut splits = self
             .ledger
-            .split_postings_from(&self.aliases[listing], from)
+            .split_postings_from(instrument, from)
             .into_iter()
             .peekable();
-        let first = self
-            .events
-            .partition_point(|row| row.event.observed_at < from);
-        let mut fills = self
-            .events
+        let fills = self.ledger.split_basis_fills(instrument, start);
+        let entitlement_from = fills
             .iter()
-            .enumerate()
-            .skip(first)
-            .filter(|(_, row)| row.listing_id == listing && row.receipt.rejection.is_none())
-            .filter_map(|(index, row)| match row.event.action {
-                PaperAction::Fill { shares, .. } => Some((
-                    row.event.observed_at,
-                    index,
-                    row.side.expect("accepted fill has a side"),
-                    shares as u32,
-                )),
-                _ => None,
-            })
-            .peekable();
+            .find(|fill| fill.price_at < fill.observed_at)
+            .map_or(from, |fill| from.min(fill.price_at));
+        let mut fills = fills.into_iter().peekable();
         loop {
             let (at, event_index, post_split_shares) = if let Some(split) =
                 splits.next_if(|split| {
                     fills
                         .peek()
-                        .is_none_or(|(at, ..)| split.effective_at <= *at)
+                        .is_none_or(|fill| split.effective_at <= fill.price_at)
                 }) {
                 shares = split.shares_after as u32;
                 (split.effective_at, self.events.len() - 1, Some(shares))
-            } else if let Some((at, index, side, quantity)) = fills.next() {
-                match side {
-                    PaperSide::Buy => shares += quantity,
-                    PaperSide::Sell => shares -= quantity,
+            } else if let Some(fill) = fills.next() {
+                match fill.side {
+                    PaperSide::Buy => shares += fill.shares as u32,
+                    PaperSide::Sell => shares -= fill.shares as u32,
                 }
                 (
-                    at,
-                    index,
-                    history.get(&at).and_then(|row| row.post_split_shares),
+                    fill.price_at,
+                    fill.event_index,
+                    history
+                        .get(&fill.price_at)
+                        .and_then(|row| row.post_split_shares),
                 )
             } else {
                 break;
@@ -469,6 +471,7 @@ impl Replay<'_> {
             );
         }
         debug_assert_eq!(u64::from(shares), self.shares(listing));
+        entitlement_from
     }
 
     fn fill(&mut self, quote: &crate::ReplayLiquidity, participation: u16) -> Result<(), String> {

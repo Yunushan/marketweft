@@ -2084,3 +2084,45 @@ test('a first-time late split preserves the accepted buy and sale and recalculat
   assert.equal(run('04:12').cash, before.cash)
   assert.deepEqual(run('04:07'), before)
 })
+
+test('a delayed fill keeps its execution time and receipt across a newly reported split', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, calendarCsv, dividendsCsv, splitsCsv, settlementsCsv] = await Promise.all([
+    'listing-risk-membership', 'cross-section-split-prices', 'cross-section-split-delayed-liquidity',
+    'cross-section-return-calendar', 'cross-section-return-dividends',
+    'cross-section-return-late-split', 'cross-section-split-rescheduled-settlements',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = known => engine.crossSectionTotalReturnReplay(
+    membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
+    { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, settlementsCsv, net: true, lookbackSessions: 1 },
+  )
+  const before = run('04:07')
+  const delayed = before.receipts.find(row => row.kind === 'fill' && row.observedAt === Date.parse(at('02:00')) / 1000)
+  assert.equal(delayed.priceAt, Date.parse(at('01:50')) / 1000)
+  assert.equal(delayed.shares, 1n)
+  assert.equal(delayed.price, 62_000_000n)
+  assert.equal(before.cash, 721_566_667n)
+
+  const late = run('04:08')
+  assert.deepEqual(late.receipts.slice(0, before.receipts.length), before.receipts)
+  assert.deepEqual(late.decisions, before.decisions)
+  assert.equal(late.splitPostings[0].sharesBefore, 4n)
+  assert.equal(late.splitPostings[1].sharesBefore, 10n)
+  assert.equal(late.splitPostings[1].fractionCost, 35_241_666n)
+  assert.equal(late.positions[0].shares, 3n)
+  assert.equal(late.positions[0].cost, 317_175_001n)
+  assert.equal(late.dividendPostings.at(-1).cashDelta, 2_000_000n)
+  assert.deepEqual(late.fractionMovements.map(row => row.cashDelta), [
+    20_666_667n, -20_666_667n, 10_333_333n,
+  ])
+  assert.equal(late.cash, 713_233_333n)
+  assert.equal(late.equity, 1_283_233_333n)
+  assert.equal(run('04:12').cash, before.cash)
+  assert.deepEqual(run('04:07'), before)
+})

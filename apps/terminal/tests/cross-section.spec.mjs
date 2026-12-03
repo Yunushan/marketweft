@@ -442,4 +442,26 @@ test('offline strategy cash-in-lieu posts observed payment revisions and rewinds
   await expect(positions).toHaveCount(0)
   await at('05')
   expect(await csv()).toBe(beforeFirstReport)
+
+  const delayedLiquidity = await readFile(new URL(
+    '../../../crates/core/tests/fixtures/synthetic-cross-section-split-delayed-liquidity.csv',
+    import.meta.url))
+  await replay.getByLabel('Execution liquidity CSV').setInputFiles({
+    name: 'delayed-liquidity.csv', mimeType: 'text/csv', buffer: delayedLiquidity
+  })
+  await replay.getByRole('button', { name: 'Run ranking replay' }).click()
+  await expect(cash).toHaveText('721.566667')
+  await expect(positions).toHaveCount(0)
+  const beforeDelayedRebase = await csv()
+  await at('08')
+  await expect(cash).toHaveText('713.233333')
+  await expect(marked).toHaveText('1283.233333')
+  await expect(positions.getByRole('row', { name: /A 3/ })).toContainText('317.175001')
+  await expect(postings.getByRole('row', { name: /A-REVERSE/ })).toContainText('35.241666')
+  await expect(movements.getByRole('row', { name: /CIL-PAY.*-20\.666667/ })).toHaveCount(1)
+  await at('12')
+  await expect(cash).toHaveText('721.566667')
+  await expect(positions).toHaveCount(0)
+  await at('05')
+  expect(await csv()).toBe(beforeDelayedRebase)
 })
