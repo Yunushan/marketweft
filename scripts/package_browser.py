@@ -133,6 +133,10 @@ Open Price observation history and load the price observation demo. On June 3,
 the series close arrives at 14:01:40 UTC. Active return moves from 0.25 to 1.25
 percentage points at 14:01:50, becomes unavailable at 14:02:00, then returns
 at 0.75 at 14:02:10. Both provider CSVs are included for manual import.
+In the net demo, load the same price observation example. The series close
+arrives with withholding unknown. On June 4 at 14:00:15 UTC the active return
+is 0.9 percentage points. The benchmark's withholding report restores the
+active return to 0.5 percentage points at 14:02 UTC.
 Import weekday-bars.csv with automated use and redistribution granted, then
 replay it with weekday-sessions.csv and a 60-second interval. Open Session
 returns by weekday. The March 10 shortened close adds 30 percent at 13:31:30

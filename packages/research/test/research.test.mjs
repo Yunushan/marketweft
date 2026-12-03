@@ -685,6 +685,32 @@ test('the public research SDK compares a raw history with a corrected provider c
   assert.deepEqual(engine.observedSessionTotalReturns(calendar, 60, at('14:02:00'), 'USD', primary)[1], withdrawn.series);
 });
 
+test('observed net session returns retain corrected prices, withholding gaps and mixed-source evidence', async () => {
+  const ref = name => readFile(new URL(`../../../crates/core/tests/fixtures/synthetic-${name}.csv`, import.meta.url), 'utf8');
+  const [calendar, raw, seriesCsv, benchmarkCsv, splitsCsv, dividendsCsv, benchmarkCash] = await Promise.all([
+    'total-return-sessions', 'total-return-bars', 'total-return-provider-series', 'total-return-provider-benchmark',
+    'total-return-splits', 'session-net-total-return-dividends', 'session-net-total-return-benchmark-dividends',
+  ].map(ref));
+  const engine = await createResearchEngine(wasm);
+  const series = { instrument: 'DEMO:TOTAL', prices: { kind: 'provider', csv: seriesCsv }, splitsCsv, dividendsCsv };
+  const benchmark = { instrument: 'DEMO:BENCHMARK', prices: { kind: 'provider', csv: benchmarkCsv }, dividendsCsv: benchmarkCash };
+  const at = cutoff => Date.parse('2025-06-' + cutoff + 'Z') / 1000;
+  const run = (cutoff, primary = series) => engine.compareObservedSessionNetTotalReturns(calendar, 60, at(cutoff), 'USD', primary, benchmark);
+  const first = run('03T14:01:40');
+  assert.deepEqual([first[1].series.status, first[1].series.current.ticks, first[1].activePercent],
+    ['missing-withholding', 49000000n, null]);
+  assert.equal(run('03T14:01:50')[1].series.current.ticks, 49500000n);
+  assert.equal(run('03T14:02:00')[1].benchmark.currentPriceObservation.action, 'withdraw');
+  assert.equal(run('04T14:00:15')[1].activePercent, 900000n);
+  assert.equal(run('04T14:01:00')[1].benchmark.status, 'missing-withholding');
+  const recovered = run('04T14:02:00');
+  assert.equal(recovered[1].activePercent, 500000n);
+  assert.deepEqual(engine.observedSessionNetTotalReturns(calendar, 60, at('04T14:02:00'), 'USD', series)[1], recovered[1].series);
+  const mixed = run('04T14:00:15', { ...series, prices: { kind: 'raw', bars: engine.parseBars(raw) } })[1];
+  assert.deepEqual([mixed.series.currentPriceObservation, mixed.activePercent], [null, -100000n]);
+  assert.deepEqual(run('03T14:01:40'), first);
+});
+
 test('session weekday returns retain DST, missing final bars and venue trading dates', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-weekday-' + name + '.csv', import.meta.url), 'utf8')
   const [calendar, source] = await Promise.all([fixture('sessions'), fixture('bars')])

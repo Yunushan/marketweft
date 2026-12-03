@@ -155,6 +155,10 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                     service.clone(),
                 )
                 .route_service(
+                    "/marketweft.research.v1.Research/GetObservedSessionNetTotalReturns",
+                    service.clone(),
+                )
+                .route_service(
                     "/marketweft.research.v1.Research/GetSessionWeekdayReturns",
                     service.clone(),
                 )
@@ -478,6 +482,17 @@ impl Research for LocalResearch {
         request: GrpcRequest<ObservedSessionTotalReturnsQuery>,
     ) -> Result<GrpcResponse<ObservedSessionTotalReturnsPage>, Status> {
         unary(request, analytics::evaluate_observed_session_total_returns).await
+    }
+
+    async fn get_observed_session_net_total_returns(
+        &self,
+        request: GrpcRequest<ObservedSessionTotalReturnsQuery>,
+    ) -> Result<GrpcResponse<ObservedSessionTotalReturnsPage>, Status> {
+        unary(
+            request,
+            analytics::evaluate_observed_session_net_total_returns,
+        )
+        .await
     }
 
     async fn get_listing_downside_risk(

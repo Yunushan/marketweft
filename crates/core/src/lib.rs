@@ -319,8 +319,9 @@ pub use sector_total_return::{
 };
 pub use session_relative_volume::{session_relative_volume, SessionRelativeVolumePoint};
 pub use session_total_return::{
-    compare_observed_session_total_returns, compare_session_net_total_returns,
-    compare_session_total_returns, observed_session_total_returns, session_net_total_returns,
+    compare_observed_session_net_total_returns, compare_observed_session_total_returns,
+    compare_session_net_total_returns, compare_session_total_returns,
+    observed_session_net_total_returns, observed_session_total_returns, session_net_total_returns,
     session_total_returns, LinkedReturnWindow, ObservedSessionTotalReturn,
     ObservedSessionTotalReturnComparison, ObservedSessionTotalReturnSeries,
     SessionCloseObservation, SessionTotalReturn, SessionTotalReturnComparison,

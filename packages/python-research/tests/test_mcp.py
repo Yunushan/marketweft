@@ -80,7 +80,8 @@ class McpTest(unittest.TestCase):
                           mcp.RECORDED_TRADE_MARKOUTS_TOOL_NAME, mcp.SESSION_WEEKDAY_RETURNS_TOOL_NAME,
                           mcp.SESSION_TOTAL_RETURN_TOOL_NAME, mcp.SESSION_NET_TOTAL_RETURN_TOOL_NAME, mcp.TOTAL_RETURN_COMPARISON_TOOL_NAME,
                           mcp.NET_TOTAL_RETURN_COMPARISON_TOOL_NAME,
-                          mcp.OBSERVED_TOTAL_RETURN_TOOL_NAME, mcp.BREADTH_SERIES_TOOL_NAME,
+                          mcp.OBSERVED_TOTAL_RETURN_TOOL_NAME, mcp.OBSERVED_NET_TOTAL_RETURN_TOOL_NAME,
+                          mcp.BREADTH_SERIES_TOOL_NAME,
                           mcp.RECORDED_PRICE_PROFILE_TOOL_NAME, mcp.RETURN_DISTRIBUTION_TOOL_NAME,
                           mcp.CANDLE_PATTERN_TOOL_NAME, mcp.SECTOR_HEATMAP_TOOL_NAME])
         self.assertTrue(tools[0]["annotations"]["readOnlyHint"])

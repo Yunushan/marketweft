@@ -20,6 +20,7 @@ export type {
   SessionTotalReturn, NetSessionTotalReturn, SessionTotalReturnComparison, NetSessionTotalReturnComparison,
   SessionTotalReturnLeg, SessionTotalReturnSources,
   ObservedSessionTotalReturn, ObservedSessionTotalReturnComparison, ObservedSessionTotalReturnLeg,
+  ObservedSessionNetTotalReturn, ObservedSessionNetTotalReturnComparison,
   SessionCloseObservation, SessionTotalReturnPriceSource,
   RegressionPredictionErrorBand,
   AnnualReturnPoint, MonthlySeasonality, SeasonalReturnBox, DrawdownEpisode, DrawdownEpisodeClose, DrawdownEpisodes, LagReturn, NormalQq, NormalQqPoint, QuadraticRegressionChannel, RegressionChannel, RegressionMeanErrorBand, ReturnDistribution, ReturnDistributionBin, ReturnDistributionObservation, ReturnEcdf, ReturnEcdfStep, ReturnLag, ReturnLagCorrelation, ReturnLagPoint, SessionRelativeVolumePoint, SessionReturnClose, SessionReturnPoint, SessionWeekday, SessionWeekdayReturns,
@@ -143,6 +144,8 @@ export interface MarketResearch {
   compareSessionNetTotalReturns: MarketCore['compareSessionNetTotalReturns']
   observedSessionTotalReturns: MarketCore['observedSessionTotalReturns']
   compareObservedSessionTotalReturns: MarketCore['compareObservedSessionTotalReturns']
+  observedSessionNetTotalReturns: MarketCore['observedSessionNetTotalReturns']
+  compareObservedSessionNetTotalReturns: MarketCore['compareObservedSessionNetTotalReturns']
   sessionWeekdayReturns: MarketCore['sessionWeekdayReturns']
   sessionRelativeVolume: MarketCore['sessionRelativeVolume']
   observedTimeUnderwater: MarketCore['observedTimeUnderwater']
@@ -263,6 +266,8 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     compareSessionNetTotalReturns: core.compareSessionNetTotalReturns,
     observedSessionTotalReturns: core.observedSessionTotalReturns,
     compareObservedSessionTotalReturns: core.compareObservedSessionTotalReturns,
+    observedSessionNetTotalReturns: core.observedSessionNetTotalReturns,
+    compareObservedSessionNetTotalReturns: core.compareObservedSessionNetTotalReturns,
     sessionWeekdayReturns: core.sessionWeekdayReturns,
     sessionRelativeVolume: core.sessionRelativeVolume,
     observedTimeUnderwater: core.observedTimeUnderwater,

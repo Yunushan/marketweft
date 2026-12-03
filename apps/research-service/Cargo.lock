@@ -745,14 +745,14 @@ dependencies = [
 
 [[package]]
 name = "marketweft-core"
-version = "0.231.0"
+version = "0.232.0"
 dependencies = [
  "wasmi",
 ]
 
 [[package]]
 name = "marketweft-research-service"
-version = "0.61.0"
+version = "0.62.0"
 dependencies = [
  "axum",
  "axum-server",

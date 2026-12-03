@@ -115,6 +115,8 @@ Use `engine.compare_session_net_total_returns` with the same inputs to subtract 
 
 Pass an `ObservedSessionTotalReturnLeg` to `engine.observed_session_total_returns`. Each leg takes `price_kind="provider"` for the provider observation format or `price_kind="raw"` for raw OHLCV. Pass an optional benchmark leg to calculate active return at the shared cutoff.
 
+Use `engine.observed_session_net_total_returns` with the same arguments for net returns. The result retains provider corrections and withdrawals and each leg's withholding status. [Net replay and fixture](../../docs/historical-replay.md#net-returns-with-price-observations)
+
 ```python
 from marketweft_research import ObservedSessionTotalReturnLeg
 

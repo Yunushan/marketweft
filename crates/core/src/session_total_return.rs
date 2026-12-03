@@ -321,12 +321,28 @@ pub fn observed_session_total_returns(
     prices: SessionTotalReturnPriceSource<'_>,
     query: SessionTotalReturnQuery<'_>,
 ) -> Result<Vec<ObservedSessionTotalReturn>, String> {
-    Ok(
-        observe_total_returns(sessions, prices, query, ReturnCashBasis::Gross)?
-            .into_iter()
-            .map(|result| result.observed)
-            .collect(),
-    )
+    observed_session_total_returns_at_basis(sessions, prices, query, ReturnCashBasis::Gross)
+}
+
+/// Replay net session returns and preserve the provider reports for each close.
+pub fn observed_session_net_total_returns(
+    sessions: &[Session],
+    prices: SessionTotalReturnPriceSource<'_>,
+    query: SessionTotalReturnQuery<'_>,
+) -> Result<Vec<ObservedSessionTotalReturn>, String> {
+    observed_session_total_returns_at_basis(sessions, prices, query, ReturnCashBasis::ReportedNet)
+}
+
+pub(crate) fn observed_session_total_returns_at_basis(
+    sessions: &[Session],
+    prices: SessionTotalReturnPriceSource<'_>,
+    query: SessionTotalReturnQuery<'_>,
+    basis: ReturnCashBasis,
+) -> Result<Vec<ObservedSessionTotalReturn>, String> {
+    Ok(observe_total_returns(sessions, prices, query, basis)?
+        .into_iter()
+        .map(|result| result.observed)
+        .collect())
 }
 
 /// Compare two histories in the same quote currency and on the same session calendar.
@@ -414,6 +430,26 @@ pub fn compare_observed_session_total_returns(
         series,
         benchmark,
         ReturnCashBasis::Gross,
+    )
+}
+
+/// Compare net returns with each leg's own observed prices and withholding.
+pub fn compare_observed_session_net_total_returns(
+    sessions: &[Session],
+    interval_seconds: u32,
+    known_through: i64,
+    currency: &str,
+    series: ObservedSessionTotalReturnSeries<'_>,
+    benchmark: ObservedSessionTotalReturnSeries<'_>,
+) -> Result<Vec<ObservedSessionTotalReturnComparison>, String> {
+    compare_observed_session_total_returns_at_basis(
+        sessions,
+        interval_seconds,
+        known_through,
+        currency,
+        series,
+        benchmark,
+        ReturnCashBasis::ReportedNet,
     )
 }
 

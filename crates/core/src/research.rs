@@ -537,7 +537,27 @@ fn write_total_return_active(result: &mut String, active: Option<i128>) {
 
 /// Replay one or two bounded raw or provider price histories at the same observation cutoff.
 pub fn observed_session_total_returns_request(bytes: &[u8]) -> Result<String, String> {
-    const TAG: &str = "marketweft-observed-session-total-returns";
+    observed_returns_request(
+        bytes,
+        "marketweft-observed-session-total-returns",
+        ReturnCashBasis::Gross,
+    )
+}
+
+/// Replay one or two observed price histories using reported withholding.
+pub fn observed_session_net_total_returns_request(bytes: &[u8]) -> Result<String, String> {
+    observed_returns_request(
+        bytes,
+        "marketweft-observed-session-net-total-returns",
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn observed_returns_request(
+    bytes: &[u8],
+    protocol: &str,
+    basis: ReturnCashBasis,
+) -> Result<String, String> {
     if bytes.len() > MAX_OBSERVED_SESSION_TOTAL_RETURN_BYTES {
         return Err("Observed total-return request exceeds its byte limit.".into());
     }
@@ -546,9 +566,12 @@ pub fn observed_session_total_returns_request(bytes: &[u8]) -> Result<String, St
         .split_once('\n')
         .ok_or("Missing observed total-return request header.")?;
     let fields: Vec<_> = header.splitn(17, '\t').collect();
-    let [TAG, "1", calendar_bytes, interval, known, currency, legs @ ..] = fields.as_slice() else {
+    let [tag, "1", calendar_bytes, interval, known, currency, legs @ ..] = fields.as_slice() else {
         return Err("Invalid observed total-return protocol or version.".into());
     };
+    if *tag != protocol {
+        return Err("Invalid observed total-return protocol or version.".into());
+    }
     let (series_fields, benchmark_fields) = match legs.len() {
         5 => (legs, None),
         10 => (&legs[..5], Some(&legs[5..])),
@@ -569,16 +592,17 @@ pub fn observed_session_total_returns_request(bytes: &[u8]) -> Result<String, St
     let sessions = crate::parse_sessions(calendar)?;
     let (series_id, series) = (&series.instrument, series.as_series());
     if let Some(benchmark) = benchmark {
-        let rows = crate::compare_observed_session_total_returns(
+        let rows = crate::session_total_return::compare_observed_session_total_returns_at_basis(
             &sessions,
             interval,
             known,
             currency,
             series,
             benchmark.as_series(),
+            basis,
         )?;
         let mut result = format!(
-            "{TAG}\t{PROTOCOL_VERSION}\t{}\nS\t{series_id}\t{}\t{currency}\t{interval}\t{known}\n",
+            "{protocol}\t{PROTOCOL_VERSION}\t{}\nS\t{series_id}\t{}\t{currency}\t{interval}\t{known}\n",
             rows.len(),
             benchmark.instrument,
         );
@@ -589,7 +613,7 @@ pub fn observed_session_total_returns_request(bytes: &[u8]) -> Result<String, St
         }
         return Ok(result);
     }
-    let rows = crate::observed_session_total_returns(
+    let rows = crate::session_total_return::observed_session_total_returns_at_basis(
         &sessions,
         series.prices,
         crate::SessionTotalReturnQuery {
@@ -600,9 +624,10 @@ pub fn observed_session_total_returns_request(bytes: &[u8]) -> Result<String, St
             splits_csv: series.splits_csv,
             dividends_csv: series.dividends_csv,
         },
+        basis,
     )?;
     let mut result = format!(
-        "{TAG}\t{PROTOCOL_VERSION}\t{}\nS\t{series_id}\t\t{currency}\t{interval}\t{known}\n",
+        "{protocol}\t{PROTOCOL_VERSION}\t{}\nS\t{series_id}\t\t{currency}\t{interval}\t{known}\n",
         rows.len(),
     );
     for row in rows {

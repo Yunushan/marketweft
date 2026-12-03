@@ -99,6 +99,7 @@ _SESSION_NET_TOTAL_RETURN_PROTOCOL = "marketweft-session-net-total-returns"
 _SESSION_TOTAL_RETURN_COMPARISON_PROTOCOL = "marketweft-session-total-return-comparison"
 _SESSION_NET_TOTAL_RETURN_COMPARISON_PROTOCOL = "marketweft-session-net-total-return-comparison"
 _OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL = "marketweft-observed-session-total-returns"
+_OBSERVED_SESSION_NET_TOTAL_RETURN_PROTOCOL = "marketweft-observed-session-net-total-returns"
 _TOTAL_RETURN_STATUSES = (
     "baseline", "complete", "missing-close", "missing-prior",
     "nonpositive-close", "nonpositive-prior", "currency-mismatch",
@@ -1797,10 +1798,11 @@ def _price_observation(fields: list[str], cutoff: int) -> SessionCloseObservatio
 
 def _observed_total_return_points(
     returns: list[str], evidence: list[str], cutoff: int, interval: int, price_kind: str,
+    *, reported_net: bool,
 ) -> tuple[ObservedSessionTotalReturnPoint, ...]:
     result = []
     previous = None
-    for point, line in zip(_session_total_return_points(returns, cutoff), evidence):
+    for point, line in zip(_session_total_return_points(returns, cutoff, reported_net=reported_net), evidence):
         fields = line.split("\t")
         if len(fields) != 7 or fields[0] != "P":
             raise ResearchError("Invalid total-return price evidence row.")
@@ -1821,9 +1823,10 @@ def _observed_total_return_points(
 
 def _observed_total_returns(
     output: bytes, series: ObservedSessionTotalReturnLeg, benchmark: ObservedSessionTotalReturnLeg | None,
-    currency: str, cutoff: int, interval: int,
+    currency: str, cutoff: int, interval: int, *, reported_net: bool,
 ) -> ObservedSessionTotalReturnSnapshot | ObservedSessionTotalReturnComparisonSnapshot:
-    count, lines = _response(output, _OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL)
+    protocol = _OBSERVED_SESSION_NET_TOTAL_RETURN_PROTOCOL if reported_net else _OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL
+    count, lines = _response(output, protocol)
     count = _whole(count)
     stride = 2 if benchmark is None else 5
     if not 0 <= count <= _MAX_WEEKDAY_SESSIONS or len(lines) != count * stride + 1:
@@ -1831,10 +1834,12 @@ def _observed_total_returns(
     benchmark_id = benchmark.instrument if benchmark is not None else ""
     if lines[0].split("\t") != ["S", series.instrument, benchmark_id, currency, str(interval), str(cutoff)]:
         raise ResearchError("Observed total-return settings differ from the request.")
-    primary = _observed_total_return_points(lines[1::stride], lines[2::stride], cutoff, interval, series.price_kind)
+    primary = _observed_total_return_points(lines[1::stride], lines[2::stride], cutoff, interval, series.price_kind,
+                                            reported_net=reported_net)
     if benchmark is None:
         return ObservedSessionTotalReturnSnapshot(series.instrument, currency, interval, cutoff, primary)
-    reference = _observed_total_return_points(lines[3::stride], lines[4::stride], cutoff, interval, benchmark.price_kind)
+    reference = _observed_total_return_points(lines[3::stride], lines[4::stride], cutoff, interval, benchmark.price_kind,
+                                              reported_net=reported_net)
     rows = tuple(
         ObservedSessionTotalReturnComparisonPoint(left, right, _active_total_return(left, right, line))
         for left, right, line in zip(primary, reference, lines[5::stride])
@@ -3705,13 +3710,32 @@ class ResearchEngine:
         benchmark: ObservedSessionTotalReturnLeg | None = None,
     ) -> ObservedSessionTotalReturnSnapshot | ObservedSessionTotalReturnComparisonSnapshot:
         """Replay raw or provider price histories and retain each known final-bar report."""
+        return self._observed_session_returns(calendar_csv, series, benchmark, currency, interval_seconds, known_at,
+                                              reported_net=False)
+
+    def observed_session_net_total_returns(
+        self, calendar_csv: str, *, series: ObservedSessionTotalReturnLeg,
+        currency: str, interval_seconds: int, known_at: str,
+        benchmark: ObservedSessionTotalReturnLeg | None = None,
+    ) -> ObservedSessionTotalReturnSnapshot | ObservedSessionTotalReturnComparisonSnapshot:
+        """Replay net returns with the latest price and withholding evidence known at the cutoff."""
+        return self._observed_session_returns(calendar_csv, series, benchmark, currency, interval_seconds, known_at,
+                                              reported_net=True)
+
+    def _observed_session_returns(
+        self, calendar_csv: str, series: ObservedSessionTotalReturnLeg,
+        benchmark: ObservedSessionTotalReturnLeg | None, currency: str, interval_seconds: int,
+        known_at: str, *, reported_net: bool,
+    ) -> ObservedSessionTotalReturnSnapshot | ObservedSessionTotalReturnComparisonSnapshot:
         if not isinstance(calendar_csv, str):
             raise TypeError("Supply the session calendar CSV contents as text.")
         cutoff = _total_return_cutoff(currency, interval_seconds, known_at)
         calendar = calendar_csv.encode("utf-8")
         if len(calendar) > _MAX_SESSION_CALENDAR_BYTES:
             raise ValueError("Use up to 1 MiB of session calendar CSV.")
-        fields = [_OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL, "1", str(len(calendar)), str(interval_seconds), known_at, currency]
+        protocol = _OBSERVED_SESSION_NET_TOTAL_RETURN_PROTOCOL if reported_net else _OBSERVED_SESSION_TOTAL_RETURN_PROTOCOL
+        command = "observed-session-net-total-returns" if reported_net else "observed-session-total-returns"
+        fields = [protocol, "1", str(len(calendar)), str(interval_seconds), known_at, currency]
         payload = [calendar]
         legs = (series,) if benchmark is None else (series, benchmark)
         for leg in legs:
@@ -3721,8 +3745,9 @@ class ResearchEngine:
         if benchmark is not None and series.instrument == benchmark.instrument:
             raise ValueError("Choose two different instruments for the total-return comparison.")
         header = "\t".join(fields).encode("ascii")
-        output = self._invoke(b"".join((header, b"\n", *payload)), "observed-session-total-returns")
-        return _observed_total_returns(output, series, benchmark, currency, cutoff, interval_seconds)
+        output = self._invoke(b"".join((header, b"\n", *payload)), command)
+        return _observed_total_returns(output, series, benchmark, currency, cutoff, interval_seconds,
+                                       reported_net=reported_net)
 
     def session_weekday_returns(
         self, calendar_csv: str, bars_csv: str, *, interval_seconds: int, known_at: str,

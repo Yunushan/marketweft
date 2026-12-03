@@ -211,6 +211,8 @@ Use `engine.observedSessionTotalReturns(calendarCsv, intervalSeconds, knownAt, c
 
 `knownAt` is inclusive and uses integer UTC seconds. Each row preserves the scheduled close. `priorPriceObservation` and `currentPriceObservation` carry the bar time, provider observation time and `upsert` or `withdraw` action. Raw prices and unreported provider bars have null observation evidence. With withdrawn evidence, the close and its dependent return are unavailable. A provider CSV accepts up to 8 MiB. [Replay cutoffs and fixture](../../docs/historical-replay.md#price-observation-history-for-total-returns)
 
+Use `observedSessionNetTotalReturns` or `compareObservedSessionNetTotalReturns` with the same arguments to include reported withholding. Net results preserve provider price observations and show `missing-withholding` when a positive distribution lacks a reported withholding amount. [Example and cutoff rules](../../docs/historical-replay.md#net-returns-with-price-observations)
+
 ## Gross sector heatmap comparison
 
 Call `compareSectorTotalReturnHeatmaps(membershipCsv, pricesCsv, sectorsCsv, query, before, after)` to return two gross sector snapshots with exact rank, weight and corporate-report evidence. Both snapshots share the baseline, currency, calendar and action reports. The `before` and `after` arguments each take `effective` and `known` UTC strings. The report contains the original typed snapshots in the same order as the supplied cutoffs. [Comparison contract](../../docs/sector-heatmap.md#compare-two-gross-sector-heatmaps).

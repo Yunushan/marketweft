@@ -279,9 +279,9 @@ test('an imported benchmark requires its own calculation and redistribution righ
   await expect(panel.getByRole('button', { name: 'Download benchmark comparison CSV', exact: true })).toBeDisabled()
 })
 
-async function openPriceObservations(page) {
+async function openPriceObservations(page, net = false) {
   await page.getByRole('button', { name: 'Historical replay', exact: true }).click()
-  await page.getByRole('button', { name: 'Start total-return demo', exact: true }).click()
+  await page.getByRole('button', { name: net ? 'Start net total-return demo' : 'Start total-return demo', exact: true }).click()
   await openTotalReturns(page)
   const summary = page.locator('summary').filter({ hasText: /^Price observation history$/ })
   await summary.click()
@@ -326,6 +326,49 @@ test('offline total returns use provider price arrivals, corrections, withdrawal
   await rewind('14:02:10')
   await expect(cells.nth(4)).toHaveText('0.75 pp')
   await rewind('14:01:40')
+  expect(await download()).toBe(original)
+})
+
+test('offline net price replay preserves close and withholding evidence through revisions and rewind', async ({ page, context }) => {
+  await startOffline(page, context)
+  const panel = await openPriceObservations(page, true)
+  await panel.getByRole('button', { name: 'Load price observation demo', exact: true }).click()
+  const table = panel.getByRole('table', { name: 'Net total returns from price observations', exact: true })
+  const cells = table.getByRole('row', { name: /^2025-06-03/ }).getByRole('cell')
+  const seek = async cutoff => {
+    await panel.getByRole('textbox', { name: 'Price observation cutoff (UTC)', exact: true }).fill('2025-06-' + cutoff + 'Z')
+    await panel.getByRole('button', { name: 'Apply observation cutoff', exact: true }).click()
+  }
+  const download = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      panel.getByRole('button', { name: 'Download net price observation return CSV', exact: true }).click(),
+    ])
+    expect(file.suggestedFilename()).toBe('session-net-total-return-price-observations.csv')
+    return readFile(await file.path(), 'utf8')
+  }
+  await expect(cells.nth(2)).toHaveText('Missing final bar')
+  await seek('03T14:01:40')
+  await expect(cells.nth(2)).toHaveText('Missing reported withholding')
+  const original = await download()
+  await seek('03T14:01:50')
+  await expect(cells.nth(1)).toHaveText('Reported 2025-06-03T14:01:50Z')
+  await seek('03T14:02:00')
+  await expect(cells.nth(4)).toHaveText('Withdrawn 2025-06-03T14:02:00Z')
+  await expect(cells.nth(5)).toHaveText('Missing final bar')
+  await seek('03T14:02:10')
+  await expect(cells.nth(3)).toHaveText('1.1%')
+  await seek('04T14:00:15')
+  await expect(cells.nth(6)).toHaveText('0.9 pp')
+  await seek('04T14:01:00')
+  await expect(cells.nth(5)).toHaveText('Missing reported withholding')
+  await expect(cells.nth(6)).toHaveText('Unavailable')
+  await seek('04T14:02:00')
+  await expect(cells.nth(6)).toHaveText('0.5 pp')
+  const [header, , row] = (await download()).trimEnd().split('\r\n').map(line => line.split(','))
+  expect(row[header.indexOf('series_current_price_report_at_utc')]).toBe('2025-06-03T14:01:50Z')
+  expect(row[header.indexOf('benchmark_net_cash_per_prior_share')]).toBe('2')
+  await seek('03T14:01:40')
   expect(await download()).toBe(original)
 })
 

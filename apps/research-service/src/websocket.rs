@@ -409,6 +409,21 @@ pub(crate) async fn observed_session_total_returns(
     .await
 }
 
+pub(crate) async fn observed_session_net_total_returns(
+    State(state): State<Arc<Server>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    upgrade(
+        state,
+        &headers,
+        ws,
+        Scope::Screen,
+        analytics::observed_session_net_total_returns,
+    )
+    .await
+}
+
 pub(crate) async fn listing_downside_risk(
     State(state): State<Arc<Server>>,
     headers: HeaderMap,

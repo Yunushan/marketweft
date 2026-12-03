@@ -454,14 +454,22 @@ export type SessionCloseObservation = {
   action: 'upsert' | 'withdraw';
 };
 
-export type ObservedSessionTotalReturn = SessionTotalReturn & {
+type SessionReturnObservations = {
   priorPriceObservation: SessionCloseObservation | null;
   currentPriceObservation: SessionCloseObservation | null;
 };
 
+export type ObservedSessionTotalReturn = SessionTotalReturn & SessionReturnObservations;
+export type ObservedSessionNetTotalReturn = NetSessionTotalReturn & SessionReturnObservations;
+
 export type ObservedSessionTotalReturnComparison = SessionTotalReturnComparison & {
   series: ObservedSessionTotalReturn;
   benchmark: ObservedSessionTotalReturn;
+};
+
+export type ObservedSessionNetTotalReturnComparison = NetSessionTotalReturnComparison & {
+  series: ObservedSessionNetTotalReturn;
+  benchmark: ObservedSessionNetTotalReturn;
 };
 
 export interface SessionWeekdayReturns {
@@ -1927,6 +1935,10 @@ export interface MarketCore {
     series: ObservedSessionTotalReturnLeg): ObservedSessionTotalReturn[];
   compareObservedSessionTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
     series: ObservedSessionTotalReturnLeg, benchmark: ObservedSessionTotalReturnLeg): ObservedSessionTotalReturnComparison[];
+  observedSessionNetTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
+    series: ObservedSessionTotalReturnLeg): ObservedSessionNetTotalReturn[];
+  compareObservedSessionNetTotalReturns(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
+    series: ObservedSessionTotalReturnLeg, benchmark: ObservedSessionTotalReturnLeg): ObservedSessionNetTotalReturnComparison[];
   sessionWeekdayReturns(calendar: string, intervalSeconds: number, bars: readonly Bar[], knownAt: number): SessionWeekdayReturns;
   sessionRelativeVolume(calendar: string, intervalSeconds: number, bars: readonly Bar[],
     lookbackSessions: number, knownAt: number): SessionRelativeVolumePoint[];
@@ -2203,6 +2215,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_compare_session_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number): number;
   mw_compare_session_net_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number): number;
   mw_observed_session_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number,
+    providerLegs: number): number;
+  mw_observed_session_net_total_returns(calendarBytes: number, intervalSeconds: number, seriesBytes: number,
     providerLegs: number): number;
   mw_session_weekday_returns(calendarBytes: number, intervalSeconds: number): number;
   mw_session_relative_volume(calendarBytes: number, intervalSeconds: number, lookbackSessions: number): number;
@@ -3148,7 +3162,7 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     });
   }
 
-  function readObservedTotalReturn(out: DataView, offset: number): ObservedSessionTotalReturn {
+  function readReturnObservations(out: DataView, offset: number): SessionReturnObservations {
     const evidence = (position: number): SessionCloseObservation | null => {
       const action = out.getUint8(position + 16);
       if (action === 0) return null;
@@ -3160,10 +3174,44 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       };
     };
     return {
-      ...readSessionTotalReturn(out, offset),
       priorPriceObservation: evidence(offset + TOTAL_RETURN_ROW_BYTES),
       currentPriceObservation: evidence(offset + TOTAL_RETURN_ROW_BYTES + 17),
     };
+  }
+
+  function readObservedTotalReturn(out: DataView, offset: number): ObservedSessionTotalReturn {
+    return { ...readSessionTotalReturn(out, offset), ...readReturnObservations(out, offset) };
+  }
+
+  function readObservedNetTotalReturn(out: DataView, offset: number): ObservedSessionNetTotalReturn {
+    return { ...readSessionTotalReturn(out, offset, true), ...readReturnObservations(out, offset) };
+  }
+
+  function observedReturnOutput(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
+    legs: readonly ObservedSessionTotalReturnLeg[], evaluate: MarketExports['mw_observed_session_total_returns'],
+    rowSize: number) {
+    const { calendarBytes, seriesBytes, providerLegs } =
+      putTotalReturnLegs(calendar, intervalSeconds, knownAt, currency, legs);
+    const out = output(evaluate(calendarBytes, intervalSeconds, seriesBytes, providerLegs));
+    if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
+      throw new Error('Invalid observed session total-return response size.');
+    }
+    return out;
+  }
+
+  function readObservedReturnComparison<T extends ObservedSessionNetTotalReturn>(
+    out: DataView, read: (out: DataView, offset: number) => T,
+  ) {
+    const rowSize = 2 * OBSERVED_TOTAL_RETURN_ROW_BYTES + 16;
+    return Array.from({ length: out.byteLength / rowSize }, (_, index) => {
+      const offset = rowSize * index;
+      const active = signed128(out, offset + 2 * OBSERVED_TOTAL_RETURN_ROW_BYTES);
+      return {
+        series: read(out, offset),
+        benchmark: read(out, offset + OBSERVED_TOTAL_RETURN_ROW_BYTES),
+        activePercent: active === -(1n << 127n) ? null : active,
+      };
+    });
   }
 
   function putTotalReturnLegs(calendar: string, intervalSeconds: number, knownAt: number, currency: string,
@@ -4679,32 +4727,26 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         api.mw_compare_session_net_total_returns, (out, offset) => readSessionTotalReturn(out, offset, true));
     },
     observedSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series) {
-      const { calendarBytes, seriesBytes, providerLegs } =
-        putTotalReturnLegs(calendar, intervalSeconds, knownAt, currency, [series]);
-      const out = output(api.mw_observed_session_total_returns(calendarBytes, intervalSeconds, seriesBytes, providerLegs));
       const rowSize = OBSERVED_TOTAL_RETURN_ROW_BYTES;
-      if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
-        throw new Error('Invalid observed session total-return response size.');
-      }
+      const out = observedReturnOutput(calendar, intervalSeconds, knownAt, currency, [series],
+        api.mw_observed_session_total_returns, rowSize);
       return Array.from({ length: out.byteLength / rowSize }, (_, index) => readObservedTotalReturn(out, rowSize * index));
     },
     compareObservedSessionTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark) {
-      const { calendarBytes, seriesBytes, providerLegs } =
-        putTotalReturnLegs(calendar, intervalSeconds, knownAt, currency, [series, benchmark]);
-      const out = output(api.mw_observed_session_total_returns(calendarBytes, intervalSeconds, seriesBytes, providerLegs));
-      const rowSize = 2 * OBSERVED_TOTAL_RETURN_ROW_BYTES + 16;
-      if (out.byteLength % rowSize || out.byteLength / rowSize > 10_000) {
-        throw new Error('Invalid observed benchmark total-return response size.');
-      }
-      return Array.from({ length: out.byteLength / rowSize }, (_, index) => {
-        const offset = rowSize * index;
-        const active = signed128(out, offset + 2 * OBSERVED_TOTAL_RETURN_ROW_BYTES);
-        return {
-          series: readObservedTotalReturn(out, offset),
-          benchmark: readObservedTotalReturn(out, offset + OBSERVED_TOTAL_RETURN_ROW_BYTES),
-          activePercent: active === -(1n << 127n) ? null : active,
-        };
-      });
+      const out = observedReturnOutput(calendar, intervalSeconds, knownAt, currency, [series, benchmark],
+        api.mw_observed_session_total_returns, 2 * OBSERVED_TOTAL_RETURN_ROW_BYTES + 16);
+      return readObservedReturnComparison(out, readObservedTotalReturn);
+    },
+    observedSessionNetTotalReturns(calendar, intervalSeconds, knownAt, currency, series) {
+      const rowSize = OBSERVED_TOTAL_RETURN_ROW_BYTES;
+      const out = observedReturnOutput(calendar, intervalSeconds, knownAt, currency, [series],
+        api.mw_observed_session_net_total_returns, rowSize);
+      return Array.from({ length: out.byteLength / rowSize }, (_, index) => readObservedNetTotalReturn(out, rowSize * index));
+    },
+    compareObservedSessionNetTotalReturns(calendar, intervalSeconds, knownAt, currency, series, benchmark) {
+      const out = observedReturnOutput(calendar, intervalSeconds, knownAt, currency, [series, benchmark],
+        api.mw_observed_session_net_total_returns, 2 * OBSERVED_TOTAL_RETURN_ROW_BYTES + 16);
+      return readObservedReturnComparison(out, readObservedNetTotalReturn);
     },
     sessionWeekdayReturns(calendar, intervalSeconds, bars, knownAt) {
       const encoded = replayCalendar(calendar, intervalSeconds, bars.length);

@@ -272,6 +272,12 @@ Connect to `/v1/session-total-returns/observed/stream` and send the same request
 
 Each leg has a `total_return` object with its scheduled close and exact values. The nested close's `observed_at` is the scheduled closing time. Each `prior_price_observation` and `current_price_observation` carries the effective bar time, provider report time, and `upsert` or `withdraw` action. A withdrawn final bar has observation evidence and a null close. Raw histories have null provider evidence. When both returns are available, `active_percent` is their exact difference rounded once and encoded as a signed decimal string in millionths of a percentage point. Missing returns and single-history queries give a null active return. [Cutoffs and test fixtures](historical-replay.md#price-observation-history-for-total-returns)
 
+## Observed net session total returns
+
+Send a screen-scoped `POST /v1/session-net-total-returns/observed` with the same fields and limits as [observed price histories](#observed-price-histories-for-session-total-returns). Connect to `/v1/session-net-total-returns/observed/stream` for resumable WebSocket pages. The unary gRPC method is `marketweft.research.v1.Research/GetObservedSessionNetTotalReturns` and accepts `ObservedSessionTotalReturnsQuery`.
+
+Each leg preserves the exact provider evidence and uses net cash per prior share. A reported close can coexist with `missing-withholding`. A withdrawn close preserves its observation event and makes the dependent return unavailable. Supply the original cutoff and inputs with `next_offset` to resume. [Replay and fixtures](historical-replay.md#net-returns-with-price-observations) · [Read-only MCP](local-mcp-research.md#observed-net-session-total-returns)
+
 ## Session returns by weekday
 
 Send `POST /v1/session-weekday-returns` with a screen-scoped bearer credential. Supply `calendar_csv`, `bars_csv`, `interval_seconds` and `known_at` as an exact UTC timestamp. The authorized calendar and raw OHLCV inputs are limited to 1 MiB and 8 MiB respectively. The default page holds 200 completed sessions and the maximum is 1,000.

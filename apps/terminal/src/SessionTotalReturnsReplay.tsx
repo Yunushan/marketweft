@@ -5,7 +5,7 @@ import { quoteText } from './chart-export'
 import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import type {
-  Bar, MarketCore, ObservedSessionTotalReturn, ObservedSessionTotalReturnLeg, SessionCloseObservation,
+  Bar, MarketCore, ObservedSessionNetTotalReturn, ObservedSessionTotalReturnLeg, SessionCloseObservation,
   NetSessionTotalReturn, SessionTotalReturnLeg,
 } from './market-core'
 import { utc } from './workspace'
@@ -149,7 +149,7 @@ export function SessionTotalReturnsReplay({
         core={core} calendar={calendar} interval={interval} cutoff={cutoff} currency={currency}
         primary={{ instrument: series, bars, splitsCsv, dividendsCsv }} primaryRights={sourceRights}
         histories={histories} demoBenchmark={demoBenchmark} />}
-      {!net && currency && <ObservedTotalReturnReplay
+      {currency && <ObservedTotalReturnReplay net={net}
         key={currency}
         core={core} calendar={calendar} interval={interval} cutoff={cutoff} currency={currency}
         primary={{ instrument: series, bars: allBars, splitsCsv, dividendsCsv }}
@@ -175,7 +175,7 @@ async function providerPriceFile(core: MarketCore, input: FormDataEntryValue | n
 const observationColumns = ['prior_price_bar_at_utc', 'prior_price_report_at_utc', 'prior_price_action',
   'current_price_bar_at_utc', 'current_price_report_at_utc', 'current_price_action']
 
-function observedEvidence(row: ObservedSessionTotalReturn) {
+function observedEvidence(row: ObservedSessionNetTotalReturn) {
   return [...returnEvidence(row), ...[row.priorPriceObservation, row.currentPriceObservation].flatMap(report =>
     [time(report?.barAt), time(report?.observedAt), report?.action ?? ''])]
 }
@@ -187,7 +187,7 @@ function PriceReport({ report, provider }: { report: SessionCloseObservation | n
 }
 
 function ObservedTotalReturnReplay({
-  core, calendar, interval, cutoff, currency, primary, primaryRights, demoBenchmark,
+  core, calendar, interval, cutoff, currency, primary, primaryRights, demoBenchmark, net,
 }: {
   core: MarketCore
   calendar: string
@@ -197,6 +197,7 @@ function ObservedTotalReturnReplay({
   primary: SessionTotalReturnLeg
   primaryRights?: SourceRights
   demoBenchmark?: SessionTotalReturnLeg
+  net: boolean
 }) {
   const [inputs, setInputs] = useState<{ series: ObservedReplayLeg; benchmark?: ObservedReplayLeg }>()
   const [draft, setDraft] = useState<string>()
@@ -214,14 +215,16 @@ function ObservedTotalReturnReplay({
     const { series, benchmark } = inputs
     try {
       if (benchmark) {
-        return { rows: core.compareObservedSessionTotalReturns(calendar, interval, knownAt, currency, series.leg, benchmark.leg) }
+        const compare = net ? core.compareObservedSessionNetTotalReturns : core.compareObservedSessionTotalReturns
+        return { rows: compare(calendar, interval, knownAt, currency, series.leg, benchmark.leg) }
       }
-      return { rows: core.observedSessionTotalReturns(calendar, interval, knownAt, currency, series.leg)
+      const replay = net ? core.observedSessionNetTotalReturns : core.observedSessionTotalReturns
+      return { rows: replay(calendar, interval, knownAt, currency, series.leg)
         .map(row => ({ series: row, benchmark: null, activePercent: null })) }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not replay the price observations.' }
     }
-  }, [inputs, knownAt, useRaw, rawAllowed, core, calendar, interval, currency])
+  }, [inputs, knownAt, useRaw, rawAllowed, core, calendar, interval, currency, net])
 
   function applyCutoff(value: string) {
     const seconds = Date.parse(value) / 1000
@@ -309,25 +312,29 @@ function ObservedTotalReturnReplay({
         {' · '}{result.rows.length} completed sessions through {utc(knownAt)}.</p>
       {result.rows.length > 25 && <p>Showing the latest 25 completed sessions.</p>}
       {result.rows.length > 0 && <div className="replay-table-scroll">
-        <table className="universe-table" aria-label="Total returns from price observations">
+        <table className="universe-table" aria-label={net ? 'Net total returns from price observations' : 'Total returns from price observations'}>
           <thead><tr><th scope="col">Trading date</th><th scope="col">Series return</th><th scope="col">Series close report</th>
+            {net && <th scope="col">Series evidence</th>}
             {inputs.benchmark && <><th scope="col">Benchmark return</th><th scope="col">Benchmark close report</th>
+              {net && <th scope="col">Benchmark evidence</th>}
               <th scope="col">Active return</th></>}
           </tr></thead>
           <tbody>{result.rows.slice(-25).reverse().map(({ series, benchmark, activePercent }) => <tr key={series.closedAt}>
             <th scope="row">{tradingDate(series.tradingDate)}</th><td>{available(series.percent, '%')}</td>
             <td><PriceReport report={series.currentPriceObservation} provider={inputs.series.provider} /></td>
+            {net && <td>{statusNames[series.status]}</td>}
             {benchmark && <><td>{available(benchmark.percent, '%')}</td>
               <td><PriceReport report={benchmark.currentPriceObservation} provider={inputs.benchmark?.provider} /></td>
+              {net && <td>{statusNames[benchmark.status]}</td>}
               <td>{available(activePercent, ' pp')}</td></>}
           </tr>)}</tbody>
         </table>
       </div>}
       <button type="button" className="outline" disabled={!canExport} onClick={() => {
         if (!canExport) return
-        const columns = [...returnColumns, ...observationColumns]
+        const columns = [...(net ? netReturnColumns : returnColumns), ...observationColumns]
         const benchmark = inputs.benchmark
-        downloadReport('session-total-return-price-observations.csv',
+        downloadReport(net ? 'session-net-total-return-price-observations.csv' : 'session-total-return-price-observations.csv',
           ['series', 'series_provider', 'currency', 'interval_seconds', 'known_through_utc', 'trading_date', 'session_closed_at_utc',
             ...columns.map(column => 'series_' + column),
             ...(benchmark ? ['benchmark', 'benchmark_provider', 'active_return_percentage_points', ...columns.map(column => 'benchmark_' + column)] : [])],
@@ -335,7 +342,7 @@ function ObservedTotalReturnReplay({
             utc(knownAt), tradingDate(row.series.tradingDate), utc(row.series.closedAt), ...observedEvidence(row.series),
             ...(benchmark && row.benchmark ? [quoteText(benchmark.leg.instrument), benchmark.provider ?? '',
               numeric(row.activePercent), ...observedEvidence(row.benchmark)] : [])]))
-      }}>Download price observation return CSV</button>
+      }}>{net ? 'Download net price observation return CSV' : 'Download price observation return CSV'}</button>
       {!canExport && <p role="status">CSV export requires redistribution permission for every selected price source.</p>}
     </>}
   </details>

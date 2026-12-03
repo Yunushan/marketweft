@@ -1680,6 +1680,30 @@ pub(crate) fn evaluate_observed_session_total_returns(
     query: ObservedSessionTotalReturnsQuery,
     emit: &mut dyn FnMut(ObservedSessionTotalReturnsPage) -> bool,
 ) -> Result<(), ApiError> {
+    evaluate_observed_session_returns(query, emit, false)
+}
+
+pub(crate) fn observed_session_net_total_returns(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_observed_session_net_total_returns(request(bytes)?, &mut |page| {
+        emit(ResearchPage::ObservedSessionTotalReturns(page))
+    })
+}
+
+pub(crate) fn evaluate_observed_session_net_total_returns(
+    query: ObservedSessionTotalReturnsQuery,
+    emit: &mut dyn FnMut(ObservedSessionTotalReturnsPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_observed_session_returns(query, emit, true)
+}
+
+fn evaluate_observed_session_returns(
+    query: ObservedSessionTotalReturnsQuery,
+    emit: &mut dyn FnMut(ObservedSessionTotalReturnsPage) -> bool,
+    reported_net: bool,
+) -> Result<(), ApiError> {
     let (offset, limit) = pagination(query.offset, query.limit, MAX_REPLAY_SESSIONS)?;
     let known = total_return_cutoff(&query.known_at)?;
     let series = query.series.as_ref().ok_or_else(|| {
@@ -1694,7 +1718,12 @@ pub(crate) fn evaluate_observed_session_total_returns(
     let sessions = parse_sessions(&query.calendar_csv).map_err(analytical_error)?;
     let primary = series.as_series();
     let report: Vec<_> = if let Some(benchmark) = &benchmark {
-        marketweft_core::compare_observed_session_total_returns(
+        let compare = if reported_net {
+            marketweft_core::compare_observed_session_net_total_returns
+        } else {
+            marketweft_core::compare_observed_session_total_returns
+        };
+        compare(
             &sessions,
             query.interval_seconds,
             known,
@@ -1707,7 +1736,12 @@ pub(crate) fn evaluate_observed_session_total_returns(
         .map(|row| (row.series, Some(row.benchmark), row.active_percent))
         .collect()
     } else {
-        marketweft_core::observed_session_total_returns(
+        let replay = if reported_net {
+            marketweft_core::observed_session_net_total_returns
+        } else {
+            marketweft_core::observed_session_total_returns
+        };
+        replay(
             &sessions,
             primary.prices,
             SessionTotalReturnQuery {

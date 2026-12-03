@@ -6168,6 +6168,38 @@ pub extern "C" fn mw_observed_session_total_returns(
     series_bytes: usize,
     provider_legs: u32,
 ) -> u32 {
+    observed_returns(
+        calendar_bytes,
+        interval,
+        series_bytes,
+        provider_legs,
+        ReturnCashBasis::Gross,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_observed_session_net_total_returns(
+    calendar_bytes: usize,
+    interval: u32,
+    series_bytes: usize,
+    provider_legs: u32,
+) -> u32 {
+    observed_returns(
+        calendar_bytes,
+        interval,
+        series_bytes,
+        provider_legs,
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn observed_returns(
+    calendar_bytes: usize,
+    interval: u32,
+    series_bytes: usize,
+    provider_legs: u32,
+    basis: ReturnCashBasis,
+) -> u32 {
     process(|input| {
         let frame = decode_total_return_frame(input, calendar_bytes, series_bytes)?;
         if provider_legs > 3 || (frame.benchmark.is_empty() && provider_legs & 2 != 0) {
@@ -6176,7 +6208,7 @@ pub extern "C" fn mw_observed_session_total_returns(
         let series = decode_total_return_series(frame.series, provider_legs & 1 != 0)?;
         let series = series.as_series();
         if frame.benchmark.is_empty() {
-            let rows = crate::observed_session_total_returns(
+            let rows = crate::session_total_return::observed_session_total_returns_at_basis(
                 &frame.sessions,
                 series.prices,
                 crate::SessionTotalReturnQuery {
@@ -6187,6 +6219,7 @@ pub extern "C" fn mw_observed_session_total_returns(
                     splits_csv: series.splits_csv,
                     dividends_csv: series.dividends_csv,
                 },
+                basis,
             )?;
             let mut bytes = Vec::with_capacity(rows.len() * 183);
             for row in rows {
@@ -6195,13 +6228,14 @@ pub extern "C" fn mw_observed_session_total_returns(
             return Ok(bytes);
         }
         let benchmark = decode_total_return_series(frame.benchmark, provider_legs & 2 != 0)?;
-        let rows = crate::compare_observed_session_total_returns(
+        let rows = crate::session_total_return::compare_observed_session_total_returns_at_basis(
             &frame.sessions,
             interval,
             frame.known,
             frame.currency,
             series,
             benchmark.as_series(),
+            basis,
         )?;
         let mut bytes = Vec::with_capacity(rows.len() * 382);
         for row in rows {

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.392.0 · Net returns with price observations
+
+- Native and WebAssembly rows match across 20 requests with single, paired, and mixed price histories. Tests distinguish absent closes, corrections, withdrawals and missing withholding at the same cutoff.
+- The standalone browser archive restores net observation CSV bytes on rewind. Python, read-only MCP, scoped REST, resumed WebSocket and typed gRPC verify the price and withholding evidence across pages.
+
 ## 0.391.0 · Net benchmark comparison
 
 - Native and WebAssembly paired rows match across 17 requests. The fixture preserves independent withholding gaps, exact zero active return, signed changes, and missing closes without rewriting earlier cutoff evidence.

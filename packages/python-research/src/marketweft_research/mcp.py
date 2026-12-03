@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.41.0"
+SERVER_VERSION = "0.42.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -59,6 +59,7 @@ SESSION_NET_TOTAL_RETURN_TOOL_NAME = "session_net_total_returns"
 TOTAL_RETURN_COMPARISON_TOOL_NAME = "compare_session_total_returns"
 NET_TOTAL_RETURN_COMPARISON_TOOL_NAME = "compare_session_net_total_returns"
 OBSERVED_TOTAL_RETURN_TOOL_NAME = "observed_session_total_returns"
+OBSERVED_NET_TOTAL_RETURN_TOOL_NAME = "observed_session_net_total_returns"
 SESSION_WEEKDAY_RETURNS_TOOL_NAME = "session_weekday_returns"
 PORTFOLIO_FX_TOOL_NAME = "portfolio_fx_as_of"
 EQUITY_CONCENTRATION_TOOL_NAME = "equity_concentration_as_of"
@@ -1440,6 +1441,24 @@ OBSERVED_TOTAL_RETURN_TOOL = {
     "outputSchema": OBSERVED_TOTAL_RETURN_OUTPUT,
 }
 
+_OBSERVED_NET_TOTAL_RETURN_ROW = {
+    **_OBSERVED_TOTAL_RETURN_ROW,
+    "status": _NET_TOTAL_RETURN_ROW_OUTPUT["properties"]["status"],
+}
+OBSERVED_NET_TOTAL_RETURN_TOOL = {
+    **OBSERVED_TOTAL_RETURN_TOOL,
+    "name": OBSERVED_NET_TOTAL_RETURN_TOOL_NAME,
+    "description": "Replay net returns from authorized price and withholding reports, preserving corrections and withdrawals.",
+    "outputSchema": _object_schema({
+        **OBSERVED_TOTAL_RETURN_OUTPUT["properties"],
+        "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _object_schema({
+            "series": _object_schema(_OBSERVED_NET_TOTAL_RETURN_ROW),
+            "benchmark": _object_schema(_OBSERVED_NET_TOTAL_RETURN_ROW, nullable=True),
+            "active_percent": _OPTIONAL_TICKS_SCHEMA,
+        })},
+    }),
+}
+
 
 class RequestError(Exception):
     def __init__(self, code: int, message: str):
@@ -1663,7 +1682,7 @@ class ResearchServer:
                               DIVIDEND_LEDGER_TOOL, SESSION_RELATIVE_VOLUME_TOOL, RECORDED_TRADE_MARKOUTS_TOOL,
                               SESSION_WEEKDAY_RETURNS_TOOL, SESSION_TOTAL_RETURN_TOOL, SESSION_NET_TOTAL_RETURN_TOOL,
                               TOTAL_RETURN_COMPARISON_TOOL, NET_TOTAL_RETURN_COMPARISON_TOOL,
-                              OBSERVED_TOTAL_RETURN_TOOL,
+                              OBSERVED_TOTAL_RETURN_TOOL, OBSERVED_NET_TOTAL_RETURN_TOOL,
                               BREADTH_SERIES_TOOL, RECORDED_PRICE_PROFILE_TOOL, RETURN_DISTRIBUTION_TOOL,
                               CANDLE_PATTERN_TOOL, SECTOR_HEATMAP_TOOL]}
         if method == "tools/call":
@@ -1717,8 +1736,8 @@ class ResearchServer:
                 return self._compare_session_total_returns(
                     arguments, reported_net=name == NET_TOTAL_RETURN_COMPARISON_TOOL_NAME,
                 )
-            if name == OBSERVED_TOTAL_RETURN_TOOL_NAME:
-                return self._observed_session_total_returns(arguments)
+            if name in (OBSERVED_TOTAL_RETURN_TOOL_NAME, OBSERVED_NET_TOTAL_RETURN_TOOL_NAME):
+                return self._observed_session_total_returns(arguments, reported_net=name == OBSERVED_NET_TOTAL_RETURN_TOOL_NAME)
             if name == SESSION_WEEKDAY_RETURNS_TOOL_NAME:
                 return self._session_weekday_returns(arguments)
             if name == RECORDED_PRICE_PROFILE_TOOL_NAME:
@@ -2122,7 +2141,7 @@ class ResearchServer:
             "offset": offset, "next_offset": end if end < len(report.sessions) else None, "rows": rows,
         })
 
-    def _observed_session_total_returns(self, arguments) -> dict:
+    def _observed_session_total_returns(self, arguments, *, reported_net: bool) -> dict:
         schema = OBSERVED_TOTAL_RETURN_INPUT
         if (not isinstance(arguments, dict) or set(arguments) - schema["properties"].keys()
                 or set(schema["required"]) - arguments.keys()):
@@ -2144,8 +2163,10 @@ class ResearchServer:
         interval = _integer(arguments, "interval_seconds", 0, 1, 86_400)
         offset = _integer(arguments, "offset", 0, 0, 10_000)
         limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        replay = (self._engine.observed_session_net_total_returns if reported_net
+                  else self._engine.observed_session_total_returns)
         try:
-            report = self._engine.observed_session_total_returns(**fields, **legs, interval_seconds=interval)
+            report = replay(**fields, **legs, interval_seconds=interval)
         except (ResearchError, ValueError) as error:
             return {"content": _text(str(error)), "isError": True}
         page = report.sessions[offset:offset + limit]

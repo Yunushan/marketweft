@@ -112,6 +112,57 @@ class SessionTotalReturnTests(unittest.TestCase):
                          (5_000_000, "missing-prior", None))
         self.assertEqual(self.comparison(cutoff), original)
 
+    def test_observed_net_sdk_and_mcp_replay_price_and_withholding_revisions(self):
+        common = dict(calendar_csv=CALENDAR, currency="USD", interval_seconds=60)
+        series = dict(instrument="DEMO:TOTAL", price_kind="provider", prices_csv=PRICE_SERIES,
+                      splits_csv=SPLITS, dividends_csv=NET_DIVIDENDS)
+        benchmark = dict(instrument="DEMO:BENCHMARK", price_kind="provider", prices_csv=PRICE_BENCHMARK,
+                         dividends_csv=NET_BENCHMARK)
+        arrival = "2025-06-03T14:01:40Z"
+        withdrawal = "2025-06-03T14:02:00Z"
+        gap = "2025-06-04T14:01:00Z"
+        recovered = "2025-06-04T14:02:00Z"
+
+        def replay(cutoff, paired=True):
+            return self.engine.observed_session_net_total_returns(
+                **common, known_at=cutoff, series=ObservedSessionTotalReturnLeg(**series),
+                benchmark=ObservedSessionTotalReturnLeg(**benchmark) if paired else None,
+            )
+
+        earlier = replay(arrival)
+        self.assertEqual((earlier.sessions[1].series.status, earlier.sessions[1].series.current.ticks),
+                         ("missing-withholding", 49_000_000))
+        self.assertEqual(replay(withdrawal).sessions[1].benchmark.current_price_observation.action, "withdraw")
+        self.assertEqual(replay(gap).sessions[1].benchmark.status, "missing-withholding")
+        final = replay(recovered)
+        self.assertEqual(final.sessions[1].active_percent, 500_000)
+        self.assertEqual(replay(recovered, paired=False).sessions[1], final.sessions[1].series)
+        self.assertEqual(replay(arrival), earlier)
+
+        def call(request_id, cutoff, offset=0):
+            return rpc("tools/call", request_id, {"name": "observed_session_net_total_returns", "arguments":
+                       dict(common, series=series, benchmark=benchmark, known_at=cutoff, offset=offset, limit=2)})
+
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", 0, INITIALIZE), rpc("notifications/initialized"), rpc("tools/list", 1),
+                       call(2, arrival), call(3, withdrawal), call(4, recovered), call(5, recovered, 2), call(6, arrival)),
+            timeout=15, capture_output=True, check=True,
+        )
+        self.assertEqual(process.stderr, b"")
+        replies = [json.loads(line)["result"] for line in process.stdout.splitlines()]
+        tool = next(tool for tool in replies[1]["tools"] if tool["name"] == "observed_session_net_total_returns")
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
+        pages = [reply["structuredContent"] for reply in replies[2:]]
+        for reply, page in zip(replies[2:], pages):
+            self.assertEqual(json.loads(reply["content"][0]["text"]), page)
+        self.assertEqual(pages[0]["rows"][1]["series"]["status"], "missing-withholding")
+        self.assertEqual(pages[1]["rows"][1]["benchmark"]["current_price_observation"]["action"], "withdraw")
+        self.assertEqual(pages[2]["rows"][1]["active_percent"], "500000")
+        self.assertEqual(pages[2]["next_offset"], 2)
+        self.assertEqual(pages[3]["rows"][0]["series"]["prior_price_observation"]["action"], "upsert")
+        self.assertEqual(pages[4], pages[0])
+
     def test_net_benchmark_sdk_and_mcp_keep_two_independent_withholding_histories(self):
         inputs = dict(calendar_csv=CALENDAR, currency="USD", interval_seconds=60)
         series = dict(instrument="DEMO:TOTAL", bars_csv=BARS, splits_csv=SPLITS, dividends_csv=NET_DIVIDENDS)

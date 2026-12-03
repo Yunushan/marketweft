@@ -151,6 +151,10 @@ The response preserves scheduled closes and both provider timestamps. Each `prio
 
 The default page contains 200 rows and the maximum is 1,000. Reuse the same inputs and cutoff with `next_offset`. The existing 16 MiB MCP frame limit applies to both histories together. [Replay example](historical-replay.md#price-observation-history-for-total-returns) · [Native wire protocol](historical-replay.md#native-price-observation-replay) · [Scoped REST, WebSocket and gRPC](local-rest-research.md#observed-price-histories-for-session-total-returns)
 
+## Observed net session total returns
+
+Call the read-only `observed_session_net_total_returns` tool with the same fields and paging limits as [price observations for total returns](#price-observations-for-total-returns). Each leg uses its own withholding reports and preserves its scheduled close and provider observation. A positive dividend with unavailable withholding produces `missing-withholding`, and a withdrawn close preserves its provider report with unavailable price and return. The active return is null when either return is unavailable or only one leg is supplied. [Replay and fixtures](historical-replay.md#net-returns-with-price-observations) · [Scoped APIs](local-rest-research.md#observed-net-session-total-returns)
+
 ## Session returns by weekday
 
 Call the read-only `session_weekday_returns` tool with authorized `calendar_csv`, raw `bars_csv`, `interval_seconds` and an exact UTC `known_at`. Optional `offset` and `limit` page the completed session rows. The default is 200 rows and the maximum is 1,000. Reuse the same inputs with the returned `next_offset`.
