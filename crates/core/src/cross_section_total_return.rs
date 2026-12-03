@@ -30,6 +30,19 @@ impl<'a> PriceBook<'a> {
         config: CrossSectionConfig,
         sources: CrossSectionTotalReturnSources<'_>,
     ) -> Result<CrossSectionTotalReturnReport<'a>, String> {
+        self.cross_section_total_return_with_settlements(liquidity, config, sources, None)
+    }
+
+    pub fn cross_section_total_return_with_settlements(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        sources: CrossSectionTotalReturnSources<'_>,
+        settlements: Option<&str>,
+    ) -> Result<CrossSectionTotalReturnReport<'a>, String> {
+        if settlements.is_some() && sources.splits_csv.is_none() {
+            return Err("Supply split reports when providing cash-in-lieu reports.".into());
+        }
         config.validate_order_settings()?;
         let decisions = self.total_return_ranking_history(UniverseReturnHistoryQuery {
             calendar_csv: sources.calendar_csv,
@@ -45,7 +58,13 @@ impl<'a> PriceBook<'a> {
         })?;
         let splits = sources
             .splits_csv
-            .map(|csv| SplitReports::parse(self, csv))
+            .map(|csv| {
+                let reports = SplitReports::parse(self, csv)?;
+                match settlements {
+                    Some(csv) => reports.with_settlements(sources.currency, csv),
+                    None => Ok(reports),
+                }
+            })
             .transpose()?;
         let corporate = sources
             .dividends_csv

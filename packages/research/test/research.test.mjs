@@ -1837,3 +1837,43 @@ test('total-return paper replay keeps calendar signals, raw quotes, and observed
   const ambiguous = splitsCsv.replaceAll('14:01:59Z,', '14:02:00Z,')
   assert.throws(() => run('04:00', false, ambiguous), /falls exactly at a scheduled decision close/)
 })
+
+test('strategy cash-in-lieu reconciles revised reports in both split-aware replay modes', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, splits, splitsCsv, calendarCsv, dividendsCsv, settlementsCsv] = await Promise.all([
+    'listing-risk-membership', 'cross-section-split-prices', 'cross-section-split-liquidity', 'cross-section-split-reports',
+    'cross-section-return-splits', 'cross-section-return-calendar', 'cross-section-return-dividends', 'cross-section-split-settlements',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = known => engine.crossSectionTotalReturnReplay(
+    membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
+    { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, settlementsCsv, net: true, lookbackSessions: 1 },
+  )
+  const pending = run('04:04')
+  assert.equal(pending.fractionMovements, undefined)
+  assert.equal(pending.equity, null)
+  const paid = run('04:05')
+  assert.equal(paid.equity, 963_833_333n)
+  assert.equal(paid.fractionMovements[0].payAt, Date.parse(at('04:00')) / 1000)
+  assert.equal(paid.fractionMovements[0].reportObservedAt, Date.parse(at('04:05')) / 1000)
+  const reopened = run('04:31')
+  assert.equal(reopened.cash, pending.cash)
+  assert.equal(reopened.equity, null)
+  assert.equal(reopened.fractionMovements.at(-1).reportCurrency, 'EUR')
+  assert.equal(reopened.fractionMovements.at(-1).cashAfter, null)
+  const zero = run('04:40')
+  assert.deepEqual(zero.fractionMovements.map(row => [row.reportId, row.cashDelta, row.cashAfter]), [
+    ['CIL-PAY', 10_333_333n, 10_333_333n], ['CIL-REVISE', 4_666_667n, 15_000_000n],
+    ['CIL-FOREIGN', -15_000_000n, null], ['CIL-ZERO', 0n, 0n],
+  ])
+  assert.deepEqual(run('04:05'), paid)
+  const price = engine.crossSectionSplitReplay(membership, prices, liquidity, splits,
+    at('01:00'), at('04:00'), at('04:05'), config, { currency: 'USD', csv: settlementsCsv })
+  assert.equal(price.cash, 772_833_333n)
+  assert.equal(price.fractionMovements[0].denominator, 3)
+})

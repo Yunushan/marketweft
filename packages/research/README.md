@@ -264,3 +264,7 @@ Call `crossSectionSplitReplay` with membership, raw closes, recorded liquidity, 
 ## Total-return paper strategies
 
 Call `crossSectionTotalReturnReplay` with membership, raw closes, recorded liquidity, cutoffs, position and order settings, and the calendar and action sources. The lookback is in sessions. The result contains `returnSelections` with linked-rank evidence, as well as raw receipts, split postings and observed dividend cash. [Total-return paper strategies](../../docs/cross-sectional-paper.md#total-return-paper-strategies).
+
+## Strategy cash-in-lieu
+
+Pass `{ currency, csv }` as the final optional argument to `crossSectionSplitReplay`, or pass `settlementsCsv` in the sources for `crossSectionTotalReturnReplay`. The result includes `fractionMovements` with exact cash deltas and the source and receipt evidence when a settlement changes the account. [Input format and demo](../../docs/cross-sectional-paper.md#strategy-cash-in-lieu).

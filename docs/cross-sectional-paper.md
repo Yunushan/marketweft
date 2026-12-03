@@ -57,7 +57,7 @@ Choose **Split-adjusted price return** in **Cross-sectional paper replay**. Supp
 
 An action posts at the later of its effective time and observation time. A revision or cancellation observed by activation supersedes earlier terms. Before processing liquidity at that same observation, the ledger cancels the pre-split working order, releases its reserves and rescales the held shares. The postings export gives separate report observation, effective and ledger posting times. A split report dated before the simulation window can affect ranking baselines across its effective time. The account starts flat at the first decision.
 
-A material change observed after posting, or a late split with accepted execution at or after its effective time, requires reconciliation. The requested replay stops at that observation with the action and listing identified. Earlier cutoffs remain reproducible. An unsettled fractional claim leaves ending equity unavailable while cash, receipts, whole-share marks and cost remain visible. Use the session calendar for the [gross and reported-net strategy modes](#total-return-paper-strategies). Automatic fractional settlement and other corporate distributions in this mode are tracked separately.
+A material change observed after posting, or a late split with accepted execution at or after its effective time, requires reconciliation. The requested replay stops at that observation with the action and listing identified. Earlier cutoffs remain reproducible. An unsettled fractional claim leaves ending equity unavailable while cash, receipts, whole-share marks and cost remain visible. Use the session calendar for the [gross and reported-net strategy modes](#total-return-paper-strategies). Use a [cash-in-lieu report](#strategy-cash-in-lieu) to settle a fractional claim. Other corporate distributions in this mode are tracked separately.
 
 ### Verify the split strategy demo
 
@@ -74,7 +74,7 @@ Choose **Gross total return** or **Reported-net total return** in **Paper rankin
 
 The ranking links exact closes across the lookback and includes reported splits and eligible gross or net dividends. Reinvestment is part of the ranking index. The account holds simulated positions, executes orders at raw quotes and posts actual reported dividend terms for eligible shares. Both ranking modes apply the same cash accounting rules. Cash reported at a dividend ex-time that coincides with a split uses the post-split share count. For reported-net strategies or reports with a withholding column, a due payment with unknown withholding defers a new cash movement and leaves equity incomplete until a report resolves it. Any previously observed payment remains recorded until an updated amount can be reconciled. The gross input format supplies gross cash when there is no withholding column.
 
-Use a calendar and raw data that agree on the side of each split. The linked window uses the final interval's price. When a posting falls exactly at a decision close, replay requires the source boundary to be resolved before using that close for both ranking and orders. Other corporate distributions and automatic settlement of split fractions remain separate. The download includes the selected link evidence, source labels, cutoffs, orders and receipts. The dividend movements and split postings also have ledger exports.
+Use a calendar and raw data that agree on the side of each split. The linked window uses the final interval's price. When a posting falls exactly at a decision close, replay requires the source boundary to be resolved before using that close for both ranking and orders. Use a [cash-in-lieu report](#strategy-cash-in-lieu) to settle a split fraction. Other corporate distributions remain separate. The download includes the selected link evidence, source labels, cutoffs, orders and receipts. The dividend movements and split postings also have ledger exports.
 
 ### Verify the total-return strategy demo
 
@@ -84,3 +84,18 @@ Use **Start split strategy demo** and choose a total-return signal, then **Use s
 - At 14:03 there is no scheduled decision. Cash is 762.5 while the dividend withholding is still unknown.
 - At 14:03:15 the report supplies gross cash of 8 and withholding of 7 for the four entitled shares. Cash reaches 763.5.
 - At 14:04 reported net selects A and gross selects B. Both accounts report the same cash. The reverse split leaves a fractional claim. Rewind the reported-net strategy to 14:03 to reproduce the earlier export.
+
+## Strategy cash-in-lieu
+
+In a split-adjusted price-return or total-return strategy, attach a **Cash-in-lieu reports CSV** alongside the split reports. Use the paper account currency for split-price replay or the strategy currency for total-return replay. The report joins by stable listing ID and split action ID. Legacy split files use `S-<effective UTC Unix second>` as the generated split ID.
+
+```csv
+listing_id,split_id,report_id,observed_at,action,pay_at,currency,amount_per_share
+A,A-REVERSE,CIL-PAY,2025-06-02T14:04:05Z,pay,2025-06-02T14:04:00Z,USD,31
+```
+
+- A `pay` report supplies the amount per whole post-split share in its reported currency. Replay multiplies it by the entitled fraction and rounds once to six decimal places. Payment is eligible once the report is observed, its pay time is within the effective horizon and the ledger has posted the split.
+- Later versions supersede earlier reports by observation time. A repricing posts the difference and preserves realized basis. A later foreign-currency report, withdrawn report or postponed pay date reverses any previous payment and restores the fractional basis. Pending claims keep equity incomplete. A `withdraw` row leaves payment fields blank. Zero is an explicit settlement.
+- The movement export records the source reports, report observation, payment and posting times, currencies, fraction, cash change and realized change. Post-effective corrections to the split ratio itself still require reconciliation.
+
+Use the [total-return strategy demo](#verify-the-total-return-strategy-demo), choose **Use sample cash-in-lieu reports** and keep the effective cutoff at 14:04. At 14:04:04 the one-third claim is pending and cash is 763.5. At 14:04:05 a 31-per-share payment adds 10.333333. At 14:04:10 a revision adds 4.666667. At 14:04:20 a foreign-currency report reverses 15 and reopens the claim. At 14:04:40 a reported zero closes it and marked equity is 953.5. Rewind to 14:04:05 to reproduce the first movement download.

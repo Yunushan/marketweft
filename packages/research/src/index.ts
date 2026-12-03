@@ -4,7 +4,7 @@ import type { Bar, EquityConcentration, EquityTargetDrift, FormulaFunction, Form
 export type {
   AmericanCashImpliedPrice, AmericanCashPrice, AmericanImplied, BacktestConfig, Bar, CandlePatternHit, CandlePatternSet, CandleRange, CloseForecastErrors, CloseOrderStatistics, CloseRegressionDiagnostics, DepthLevel, DepthStamp, DepthStatus, DepthSweep,
   DigitalCloseFilters, DividendEvent, DividendMovement, GapAndBody,
-  CrossSectionTotalReturnSources, CrossSectionTotalReturnReport, CrossSectionTotalReturnSelection,
+  CrossSectionFractionMovement, CrossSectionSplitSettlements, CrossSectionTotalReturnSources, CrossSectionTotalReturnReport, CrossSectionTotalReturnSelection,
   CrossSectionActions, CrossSectionConfig, CrossSectionDividendPosting, CrossSectionReport,
   CrossSectionValuationReport, CrossSectionValuationSelection, CrossSectionValuationSources, CrossSectionValuationScore, CrossSectionWalkConfig, CrossSectionFold, CrossSectionScore,
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,

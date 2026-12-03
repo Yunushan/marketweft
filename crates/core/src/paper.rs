@@ -67,6 +67,13 @@ pub enum Action {
         effective_at: i64,
         cash: i128,
     },
+    ReviseSplitFractionSettlement {
+        instrument: Instrument,
+        split_id: String,
+        source_id: String,
+        effective_at: i64,
+        cash: Option<i128>,
+    },
     Halt,
 }
 
@@ -344,7 +351,20 @@ impl PaperAccount {
                 instrument,
                 split_id,
                 source_id,
-                (*effective_at, *cash),
+                (*effective_at, Some(*cash), false),
+            ),
+            Action::ReviseSplitFractionSettlement {
+                instrument,
+                split_id,
+                source_id,
+                effective_at,
+                cash,
+            } => self.settle_split(
+                event,
+                instrument,
+                split_id,
+                source_id,
+                (*effective_at, *cash, true),
             ),
             Action::CorporateCash { source_id, amount } => {
                 if !valid_id(source_id)

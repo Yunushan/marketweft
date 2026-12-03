@@ -35,6 +35,15 @@ impl PaperAccount {
         self.split_postings.values()
     }
 
+    pub(crate) fn split_posting(
+        &self,
+        instrument: &Instrument,
+        source_id: &str,
+    ) -> Option<&SplitPosting> {
+        self.split_postings
+            .get(&(instrument.to_string(), source_id.to_owned()))
+    }
+
     pub(super) fn post_split(
         &mut self,
         event: &PaperEvent,
@@ -145,7 +154,7 @@ impl PaperAccount {
         instrument: &Instrument,
         split_id: &str,
         source_id: &str,
-        (effective_at, cash): (i64, i128),
+        (effective_at, cash, revise): (i64, Option<i128>, bool),
     ) -> Result<PaperReceipt, Rejection> {
         let reject = Rejection::InvalidSplitSettlement;
         let posting = self
@@ -156,17 +165,28 @@ impl PaperAccount {
             || !valid_second(effective_at)
             || !valid_second(event.observed_at)
             || !(posting.effective_at..=event.observed_at).contains(&effective_at)
-            || !(0..=MAX_CASH_TICKS).contains(&cash)
+            || cash.is_some_and(|amount| !(0..=MAX_CASH_TICKS).contains(&amount))
             || posting.fraction_numerator == 0
-            || posting.settlement.is_some()
+            || posting.settlement.is_some() != revise
+            || (!revise && cash.is_none())
         {
             return Err(reject);
         }
-        let realized_delta = cash - posting.fraction_cost;
-        self.inventory_cost -= posting.fraction_cost;
-        self.cash += cash;
+        let old_cash = posting
+            .settlement
+            .as_ref()
+            .map_or(0, |payment| payment.cash);
+        let cash_delta = cash.unwrap_or(0) - old_cash;
+        let basis_delta = match (revise, cash.is_some()) {
+            (false, true) => -posting.fraction_cost,
+            (true, false) => posting.fraction_cost,
+            _ => 0,
+        };
+        let realized_delta = cash_delta + basis_delta;
+        self.inventory_cost += basis_delta;
+        self.cash += cash_delta;
         self.realized += realized_delta;
-        posting.settlement = Some(SplitSettlement {
+        posting.settlement = cash.map(|cash| SplitSettlement {
             source_id: source_id.to_owned(),
             receipt_id: event.id.clone(),
             effective_at,
@@ -174,7 +194,7 @@ impl PaperAccount {
             cash,
         });
         Ok(PaperReceipt {
-            cash_delta: cash,
+            cash_delta,
             realized_delta,
             ..PaperReceipt::accepted()
         })

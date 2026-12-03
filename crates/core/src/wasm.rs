@@ -2072,6 +2072,29 @@ pub extern "C" fn mw_cross_section_total_return_replay(
     lookback_sessions: usize,
     net: u32,
 ) -> u32 {
+    mw_cross_section_total_return_with_settlements(
+        membership_bytes,
+        price_bytes,
+        calendar_bytes,
+        split_bytes,
+        dividend_bytes,
+        0,
+        lookback_sessions,
+        net,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_cross_section_total_return_with_settlements(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    dividend_bytes: usize,
+    settlement_bytes: usize,
+    lookback_sessions: usize,
+    net: u32,
+) -> u32 {
     process(|input| {
         if net > 1 {
             return Err("Choose gross or reported-net total returns.".into());
@@ -2082,7 +2105,12 @@ pub extern "C" fn mw_cross_section_total_return_replay(
             price_bytes,
             None,
             CrossSectionOutput::TotalReturn {
-                lengths: [calendar_bytes, split_bytes, dividend_bytes],
+                lengths: [
+                    calendar_bytes,
+                    split_bytes,
+                    dividend_bytes,
+                    settlement_bytes,
+                ],
                 lookback_sessions,
                 net: net == 1,
             },
@@ -2090,13 +2118,32 @@ pub extern "C" fn mw_cross_section_total_return_replay(
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_cross_section_split_settlements(
+    membership_bytes: usize,
+    price_bytes: usize,
+    split_bytes: usize,
+    settlement_bytes: usize,
+) -> u32 {
+    process(|input| {
+        cross_section_input(
+            input,
+            membership_bytes,
+            price_bytes,
+            None,
+            CrossSectionOutput::SplitSettlements(split_bytes, settlement_bytes),
+        )
+    })
+}
+
 enum CrossSectionOutput {
     TotalReturn {
-        lengths: [usize; 3],
+        lengths: [usize; 4],
         lookback_sessions: usize,
         net: bool,
     },
     Splits(usize),
+    SplitSettlements(usize, usize),
     Valuation([usize; 3], bool),
     Replay,
     Walk,
@@ -2117,13 +2164,16 @@ fn cross_section_input(
     let csvs = fields
         .next()
         .ok_or("Supply membership, price and liquidity reports.")?;
-    let (currency, csvs) =
-        if reports.is_some() || matches!(mode, CrossSectionOutput::TotalReturn { .. }) {
-            csvs.split_once('\n')
-                .ok_or("Supply the paper account currency.")?
-        } else {
-            ("", csvs)
-        };
+    let (currency, csvs) = if reports.is_some()
+        || matches!(
+            mode,
+            CrossSectionOutput::TotalReturn { .. } | CrossSectionOutput::SplitSettlements(..)
+        ) {
+        csvs.split_once('\n')
+            .ok_or("Supply the paper account currency.")?
+    } else {
+        ("", csvs)
+    };
     let (fold_settings, csvs) = if matches!(mode, CrossSectionOutput::Walk) {
         let (settings, csvs) = csvs
             .split_once('\n')
@@ -2167,7 +2217,7 @@ fn cross_section_input(
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
     if let CrossSectionOutput::TotalReturn {
-        lengths: [calendar, splits, dividends],
+        lengths: [calendar, splits, dividends, settlements],
         lookback_sessions,
         net,
     } = mode
@@ -2179,11 +2229,14 @@ fn cross_section_input(
         let (splits, rest) = rest
             .split_at_checked(splits)
             .ok_or("Invalid paper split boundary.")?;
-        let (dividends, liquidity) = rest
+        let (dividends, rest) = rest
             .split_at_checked(dividends)
             .ok_or("Invalid dividend report boundary.")?;
+        let (settlements, liquidity) = rest
+            .split_at_checked(settlements)
+            .ok_or("Invalid split settlement report boundary.")?;
         let tape = crate::LiquidityTape::parse(&universe, liquidity)?;
-        let result = book.cross_section_total_return_replay(
+        let result = book.cross_section_total_return_with_settlements(
             &tape,
             query,
             crate::CrossSectionTotalReturnSources {
@@ -2194,6 +2247,7 @@ fn cross_section_input(
                 splits_csv: (!splits.is_empty()).then_some(splits),
                 dividends_csv: (!dividends.is_empty()).then_some(dividends),
             },
+            (!settlements.is_empty()).then_some(settlements),
         )?;
         let basis = if net {
             ReturnCashBasis::ReportedNet
@@ -2208,6 +2262,18 @@ fn cross_section_input(
             }
         }
         return Ok(text.into_bytes());
+    }
+    if let CrossSectionOutput::SplitSettlements(split_bytes, settlement_bytes) = mode {
+        let (splits, rest) = rest
+            .split_at_checked(split_bytes)
+            .ok_or("Invalid paper split report boundary.")?;
+        let (settlements, liquidity) = rest
+            .split_at_checked(settlement_bytes)
+            .ok_or("Invalid split settlement report boundary.")?;
+        let tape = crate::LiquidityTape::parse(&universe, liquidity)?;
+        return book
+            .cross_section_with_split_settlements(&tape, query, splits, currency, settlements)
+            .map(|report| encode_cross_section(report).into_bytes());
     }
     if let CrossSectionOutput::Splits(split_bytes) = mode {
         let (splits, liquidity) = rest
@@ -2512,6 +2578,28 @@ fn encode_cross_section(report: crate::CrossSectionReport) -> String {
     }
     if report.unresolved_dividends > 0 {
         writeln!(&mut text, "U\t{}", report.unresolved_dividends).unwrap();
+    }
+    for row in report.fraction_movements {
+        writeln!(
+            &mut text,
+            "J\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            row.listing_id,
+            row.split_id,
+            row.report_id,
+            row.receipt_id,
+            row.report_observed_at,
+            row.posted_at,
+            optional_number(row.pay_at),
+            row.report_currency.as_deref().unwrap_or_default(),
+            row.account_currency,
+            optional_number(row.amount_per_share),
+            row.fraction_numerator,
+            row.fraction_denominator,
+            row.cash_delta,
+            row.realized_delta,
+            optional_number(row.cash_after)
+        )
+        .unwrap();
     }
     for row in report.split_postings {
         write!(
@@ -3204,6 +3292,18 @@ fn paper_event_fields(action: &PaperAction) -> PaperEventFields<'_> {
         } => (
             "",
             "settle-split-fraction",
+            source_id,
+            Some(*effective_at),
+            None,
+            None,
+        ),
+        PaperAction::ReviseSplitFractionSettlement {
+            source_id,
+            effective_at,
+            ..
+        } => (
+            "",
+            "revise-split-fraction",
             source_id,
             Some(*effective_at),
             None,

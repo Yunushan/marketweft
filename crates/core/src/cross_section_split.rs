@@ -1,3 +1,4 @@
+use super::settlement::SettlementReports;
 use super::{CrossSectionConfig, CrossSectionReport, RankingDecision, Replay};
 use crate::{
     actions::{Ratio, SPLIT_HEADER, SPLIT_REVISIONS_HEADER},
@@ -16,7 +17,10 @@ pub struct CrossSectionSplitPosting {
     pub report_observed_at: i64,
 }
 
-pub(super) struct SplitReports(BTreeMap<String, SplitRevisionBook>);
+pub(super) struct SplitReports {
+    by_listing: BTreeMap<String, SplitRevisionBook>,
+    pub(super) settlements: Option<SettlementReports>,
+}
 
 impl SplitReports {
     pub(super) fn parse(prices: &PriceBook<'_>, csv: &str) -> Result<Self, String> {
@@ -54,11 +58,25 @@ impl SplitReports {
             Ok((id.to_owned(), book))
         })
         .collect::<Result<_, _>>()
-        .map(Self)
+        .map(|by_listing| Self {
+            by_listing,
+            settlements: None,
+        })
+    }
+
+    pub(super) fn with_settlements(mut self, currency: &str, csv: &str) -> Result<Self, String> {
+        self.settlements = Some(SettlementReports::parse(&self, currency, csv)?);
+        Ok(self)
+    }
+
+    pub(super) fn contains_action(&self, listing: &str, split: &str) -> bool {
+        self.by_listing
+            .get(listing)
+            .is_some_and(|book| book.records().iter().any(|row| row.action_id == split))
     }
 
     pub(super) fn observed_at(&self, listing: &str, posting: &PaperSplitPosting) -> i64 {
-        self.0[listing]
+        self.by_listing[listing]
             .records()
             .iter()
             .rev()
@@ -94,7 +112,7 @@ impl SplitReports {
                 numerator: end.ticks as u128,
                 denominator: start.ticks as u128,
             };
-            if let Some(book) = self.0.get(id) {
+            if let Some(book) = self.by_listing.get(id) {
                 for split in book
                     .known_effective(at)
                     .into_iter()
@@ -137,7 +155,7 @@ pub(super) struct SplitReplay<'a>(Peekable<vec::IntoIter<ScheduledSplit<'a>>>);
 impl<'a> SplitReplay<'a> {
     pub(super) fn new(reports: &'a SplitReports, config: CrossSectionConfig) -> Self {
         let mut scheduled = Vec::new();
-        for (listing, book) in &reports.0 {
+        for (listing, book) in &reports.by_listing {
             for revisions in book.records().chunk_by(|a, b| a.action_id == b.action_id) {
                 for (index, row) in revisions.iter().enumerate() {
                     let at = row.observed_at.max(row.effective_at);
@@ -187,7 +205,10 @@ impl<'a> SplitReplay<'a> {
         self.0.peek().map(|entry| entry.at)
     }
 
-    pub(super) fn advance(&mut self, replay: &mut Replay<'_>) -> Result<(), String> {
+    pub(super) fn advance(
+        &mut self,
+        replay: &mut Replay<'_>,
+    ) -> Result<(&'a str, &'a str), String> {
         let ScheduledSplit {
             at,
             listing,
@@ -240,7 +261,7 @@ impl<'a> SplitReplay<'a> {
             ));
         }
         replay.pending.remove(listing);
-        Ok(())
+        Ok((listing, &row.action_id))
     }
 }
 
@@ -263,13 +284,35 @@ impl PriceBook<'_> {
         config: CrossSectionConfig,
         splits: &str,
     ) -> Result<CrossSectionReport, String> {
-        let count = config.decisions()?;
         let reports = SplitReports::parse(self, splits)?;
+        self.cross_section_split_reports(liquidity, config, &reports)
+    }
+
+    /// Price-return strategy with reported cash-in-lieu for split fractions.
+    pub fn cross_section_with_split_settlements(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        splits: &str,
+        currency: &str,
+        settlements: &str,
+    ) -> Result<CrossSectionReport, String> {
+        let reports = SplitReports::parse(self, splits)?.with_settlements(currency, settlements)?;
+        self.cross_section_split_reports(liquidity, config, &reports)
+    }
+
+    fn cross_section_split_reports(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        reports: &SplitReports,
+    ) -> Result<CrossSectionReport, String> {
+        let count = config.decisions()?;
         self.run_ranked_cross_section(
             liquidity,
             config,
             None,
-            Some(&reports),
+            Some(reports),
             config.decision_times(count),
             |at| reports.rank(self, at, config),
         )

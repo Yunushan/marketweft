@@ -1051,3 +1051,112 @@ fn total_return_strategy_links_sessions_but_accounts_for_cash_when_observed() {
     assert_eq!(same_ex.replay.dividend_postings[0].entitled_shares, 6);
     assert_eq!(same_ex.replay.dividend_postings[0].cash_delta, 1_500_000);
 }
+
+#[test]
+fn observed_cash_in_lieu_revises_then_reopens_fractional_basis() {
+    use marketweft_core::CrossSectionTotalReturnSources;
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-prices.csv"),
+    )
+    .unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-liquidity.csv"),
+    )
+    .unwrap();
+    let settlements = include_str!("fixtures/synthetic-cross-section-split-settlements.csv");
+    let start = universe.checkpoints()[0];
+    let run = |known: i64, through: i64, cash_reports| {
+        prices
+            .cross_section_total_return_with_settlements(
+                &liquidity,
+                CrossSectionConfig {
+                    known_at: start + known,
+                    through_at: start + through,
+                    ..settings(start, 4)
+                },
+                CrossSectionTotalReturnSources {
+                    calendar_csv: include_str!(
+                        "fixtures/synthetic-cross-section-return-calendar.csv"
+                    ),
+                    currency: "USD",
+                    lookback_sessions: 1,
+                    net: true,
+                    splits_csv: Some(include_str!(
+                        "fixtures/synthetic-cross-section-return-splits.csv"
+                    )),
+                    dividends_csv: Some(include_str!(
+                        "fixtures/synthetic-cross-section-return-dividends.csv"
+                    )),
+                },
+                cash_reports,
+            )
+            .unwrap()
+            .replay
+    };
+    let pending = run(244, 240, Some(settlements));
+    assert_eq!(pending.cash, 763_500_000);
+    assert_eq!(pending.equity, None);
+    assert!(pending.fraction_movements.is_empty());
+    let paid = run(245, 240, Some(settlements));
+    assert_eq!(paid.cash, 773_833_333);
+    assert_eq!(paid.equity, Some(963_833_333));
+    assert_eq!(paid.fraction_movements[0].cash_delta, 10_333_333);
+    assert_eq!(paid.fraction_movements[0].report_observed_at, start + 245);
+    let basis = paid.split_postings[1].posting.fraction_cost;
+    assert_eq!(
+        paid.fraction_movements[0].realized_delta,
+        10_333_333 - basis
+    );
+
+    let revised = run(250, 240, Some(settlements));
+    assert_eq!(revised.cash, 778_500_000);
+    assert_eq!(revised.fraction_movements[1].cash_delta, 4_666_667);
+    assert_eq!(revised.fraction_movements[1].realized_delta, 4_666_667);
+    let reopened = run(271, 240, Some(settlements));
+    assert_eq!(reopened.cash, pending.cash);
+    assert_eq!(reopened.equity, None);
+    assert_eq!(reopened.fraction_movements.len(), 3);
+    assert_eq!(reopened.fraction_movements[2].cash_delta, -15_000_000);
+    assert_eq!(
+        reopened.fraction_movements[2].realized_delta,
+        basis - 15_000_000
+    );
+    assert!(reopened.split_postings[1].posting.settlement.is_none());
+    let zero = run(280, 240, Some(settlements));
+    assert_eq!(zero.equity, Some(953_500_000));
+    assert_eq!(zero.fraction_movements[3].cash_after, Some(0));
+    assert_eq!(zero.fraction_movements[3].realized_delta, -basis);
+    assert_eq!(zero.decisions, pending.decisions);
+    assert_eq!(run(244, 240, Some(settlements)), pending);
+    assert!(run(280, 120, Some(settlements))
+        .fraction_movements
+        .is_empty());
+
+    let price = prices
+        .cross_section_with_split_settlements(
+            &liquidity,
+            CrossSectionConfig {
+                known_at: start + 245,
+                through_at: start + 240,
+                ..settings(start, 4)
+            },
+            include_str!("fixtures/synthetic-cross-section-split-reports.csv"),
+            "USD",
+            settlements,
+        )
+        .unwrap();
+    assert_eq!(price.fraction_movements[0].cash_delta, 10_333_333);
+    assert_eq!(price.cash, 772_833_333);
+
+    let prepaid = format!(
+        "{}\nA,A-REVERSE,CIL-PRE,2025-06-02T14:03:30Z,pay,2025-06-02T14:04:00Z,USD,31\n",
+        settlements.lines().next().unwrap()
+    );
+    assert!(run(239, 240, Some(&prepaid)).fraction_movements.is_empty());
+    let due = run(240, 240, Some(&prepaid));
+    assert_eq!(due.fraction_movements[0].posted_at, start + 240);
+    assert_eq!(due.fraction_movements[0].report_observed_at, start + 210);
+}

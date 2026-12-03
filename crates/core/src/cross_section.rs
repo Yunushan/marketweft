@@ -44,6 +44,11 @@ use split::{SplitReplay, SplitReports};
 mod total_return;
 pub use total_return::{CrossSectionTotalReturnReport, CrossSectionTotalReturnSources};
 
+#[path = "cross_section_split_settlement.rs"]
+mod settlement;
+pub use settlement::CrossSectionFractionMovement;
+use settlement::SettlementReplay;
+
 const BPS: i128 = 10_000;
 const MAX_DECISIONS: i64 = 512;
 
@@ -299,6 +304,7 @@ pub struct CrossSectionReport {
     pub delisting_postings: Vec<CrossSectionDelistingPosting>,
     pub successor_claims: Vec<CrossSectionSuccessorClaim>,
     pub split_postings: Vec<CrossSectionSplitPosting>,
+    pub fraction_movements: Vec<CrossSectionFractionMovement>,
     pub unresolved_dividends: usize,
 }
 
@@ -353,6 +359,7 @@ impl Replay<'_> {
             | PaperAction::CorporatePosition { .. }
             | PaperAction::Split { .. }
             | PaperAction::SettleSplitFraction { .. }
+            | PaperAction::ReviseSplitFractionSettlement { .. }
             | PaperAction::Halt => None,
         };
         if let Some(holdings) = self.holdings.as_mut().filter(|_| {
@@ -853,6 +860,9 @@ impl PriceBook<'_> {
             })
             .transpose()?;
         let mut split_replay = splits.map(|reports| SplitReplay::new(reports, config));
+        let mut settlements = splits
+            .and_then(|reports| reports.settlements.as_ref())
+            .map(|reports| SettlementReplay::new(reports, config));
         let ledger =
             PaperAccount::new(config.paper).map_err(|_| "Invalid paper account settings.")?;
         let aliases = self
@@ -888,8 +898,10 @@ impl PriceBook<'_> {
                     capital_returns.as_mut().and_then(DividendReplay::next_time);
                 let delisting_time = delistings.as_mut().and_then(DelistingReplay::next_time);
                 let split_time = split_replay.as_mut().and_then(SplitReplay::next_time);
+                let payment_time = settlements.as_mut().and_then(SettlementReplay::next_time);
                 let Some(at) = [
                     split_time,
+                    payment_time,
                     quote_time,
                     dividend_time,
                     delisting_time,
@@ -904,7 +916,12 @@ impl PriceBook<'_> {
                     break;
                 }
                 if split_time == Some(at) {
-                    split_replay.as_mut().unwrap().advance(replay)?;
+                    let (listing, split) = split_replay.as_mut().unwrap().advance(replay)?;
+                    if let Some(settlements) = settlements.as_mut() {
+                        settlements.reconcile(replay, listing, split, at)?;
+                    }
+                } else if payment_time == Some(at) {
+                    settlements.as_mut().unwrap().advance(replay)?;
                 } else if delisting_time == Some(at) {
                     delistings
                         .as_mut()
@@ -1137,6 +1154,7 @@ impl PriceBook<'_> {
         let report = CrossSectionReport {
             config,
             split_postings,
+            fraction_movements: settlements.map_or_else(Vec::new, |replay| replay.movements),
             unresolved_dividends,
             decisions,
             events: replay.events,
