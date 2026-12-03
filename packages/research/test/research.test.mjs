@@ -1209,6 +1209,27 @@ test('function libraries stay scoped to each evaluation and engine', async () =>
   assert.throws(() => second.evaluateFormula('adjust(close)', bars, functionWith('price + high')), /explicit parameter/)
 })
 
+test('the TypeScript SDK preserves target and baseline withdrawal times at independent cutoffs', async () => {
+  const read = name => readFile(new URL(`../../../crates/core/tests/fixtures/synthetic-${name}.csv`, import.meta.url), 'utf8');
+  const [membership, prices] = await Promise.all(['universe', 'universe-close-withdrawals'].map(read));
+  const engine = await createResearchEngine(wasm);
+  const utc = time => '2025-06-02T' + time + 'Z';
+  const report = (time, effective = '14:10:00') =>
+    engine.universeScreenReport(membership, prices, utc('14:00:00'), utc(effective), utc(time));
+  const beta = snapshot => snapshot.rows.find(row => row.listingId === 'BETA-001');
+  const original = report('14:12:00');
+  assert.equal(beta(original).rank, 1);
+  assert.equal(beta(report('14:11:59')).currentWithdrawnAt, undefined);
+  const withdrawal = report('14:17:00');
+  assert.equal(withdrawal.breadth.missing, 1);
+  assert.deepEqual([beta(withdrawal).rank, beta(withdrawal).current, beta(withdrawal).currentWithdrawnAt],
+    [null, null, Date.parse(utc('14:17:00')) / 1000]);
+  assert.equal(beta(report('14:18:00')).returnUnits, 140000n);
+  assert.equal(beta(report('14:19:00')).baselineWithdrawnAt, Date.parse(utc('14:19:00')) / 1000);
+  assert.deepEqual(report('14:25:00', '14:20:00').rows.map(row => row.listingId), ['BETA-001']);
+  assert.deepEqual(report('14:12:00'), original);
+});
+
 test('the TypeScript SDK screens effective members at an independent known cutoff', async () => {
   const fixture = name => new URL('../../../crates/core/tests/fixtures/synthetic-universe' + name, import.meta.url)
   const [membership, prices, research] = await Promise.all([

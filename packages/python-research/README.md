@@ -52,6 +52,8 @@ The local MCP server exposes the same visible evidence in the read-only `macro_c
 
 Call `screen_universe` with membership and prices CSV strings and exact baseline, effective and known UTC times. Each result retains membership and close provenance, with `None` for unavailable closes, ranks and returns. [Universe screening](../../docs/research-universe-screen.md).
 
+For action-aware price CSVs, `baseline_withdrawn_at` and `current_withdrawn_at` carry the withdrawal's Unix second while the corresponding close is unavailable. [Close withdrawal example](../../docs/universe-screen.md#close-withdrawals)
+
 Use `compare_universe_ranks` with a shared baseline and separate effective and known cutoffs. The result retains exact membership and close evidence, with `None` for unavailable ranks, price observations and rank movement. [Rank comparison example](../../docs/research-universe-screen.md#compare-rank-snapshots).
 
 ## Sector heatmaps

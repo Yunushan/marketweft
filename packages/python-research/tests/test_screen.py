@@ -1,15 +1,21 @@
+from datetime import datetime
+import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
 from marketweft_research import MarketBreadth, ResearchEngine, ResearchError
+from test_mcp import INITIALIZE, rpc, wire
 
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = ROOT / "crates/core/tests/fixtures"
 MEMBERSHIP = (FIXTURES / "synthetic-universe.csv").read_text(encoding="utf-8")
 PRICES = (FIXTURES / "synthetic-universe-prices.csv").read_text(encoding="utf-8")
+WITHDRAWALS = (FIXTURES / "synthetic-universe-close-withdrawals.csv").read_text(encoding="utf-8")
 DEFAULT_BINARY = "marketweft-research.exe" if os.name == "nt" else "marketweft-research"
 EXECUTABLE = Path(os.environ.get("MARKETWEFT_RESEARCH_BIN", ROOT / "target/release" / DEFAULT_BINARY))
 
@@ -54,6 +60,49 @@ class ScreenTest(unittest.TestCase):
         self.assertIsNone(relisted.rows[0].baseline)
         self.assertEqual(relisted.rows[0].current.ticks, 75_000_000)
         self.assertEqual(self.query("14:10:00", "14:10:00"), added)
+
+    def test_withdrawal_timestamps_survive_native_and_read_only_mcp_replay(self):
+        def run(known):
+            return self.query("14:10:00", known, WITHDRAWALS)
+
+        def seconds(time):
+            return int(datetime.fromisoformat(utc(time)).timestamp())
+
+        original = run("14:12:00")
+        self.assertEqual(ranks(original.rows)[0], ("BETA-001", 1, 120_000))
+        withdrawn = run("14:17:00").rows[1]
+        self.assertEqual((withdrawn.current, withdrawn.rank, withdrawn.current_withdrawn_at),
+                         (None, None, seconds("14:17:00")))
+        self.assertEqual(run("14:18:00").rows[0].return_units, 140_000)
+        baseline = run("14:19:00").rows[1]
+        self.assertEqual((baseline.baseline, baseline.current.ticks, baseline.baseline_withdrawn_at),
+                         (None, 57_000_000, seconds("14:19:00")))
+        self.assertEqual(run("14:12:00"), original)
+
+        def call(id, known, offset=0):
+            return rpc("tools/call", id, {"name": "screen_universe_as_of", "arguments": {
+                "membership_csv": MEMBERSHIP, "prices_csv": WITHDRAWALS, "baseline_at": utc("14:00:00"),
+                "effective_at": utc("14:10:00"), "known_at": utc(known),
+                "offset": offset, "limit": 1, "include_breadth": True,
+            }})
+
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", 0, INITIALIZE), rpc("notifications/initialized"), call(1, "14:12:00"),
+                       call(2, "14:17:00"), call(3, "14:17:00", 1), call(4, "14:19:00", 1), call(5, "14:12:00")),
+            capture_output=True, timeout=15, check=True,
+        )
+        self.assertEqual(process.stderr, b"")
+        replies = [json.loads(line)["result"] for line in process.stdout.splitlines()]
+        pages = [reply["structuredContent"] for reply in replies[1:]]
+        for reply, page in zip(replies[1:], pages):
+            self.assertEqual(json.loads(reply["content"][0]["text"]), page)
+        self.assertEqual(pages[1]["next_offset"], 1)
+        self.assertEqual(pages[1]["breadth"]["missing"], 1)
+        self.assertEqual(pages[2]["rows"][0]["current_withdrawn_at"], seconds("14:17:00"))
+        self.assertEqual(pages[3]["rows"][0]["baseline_withdrawn_at"], seconds("14:19:00"))
+        self.assertNotIn("current_withdrawn_at", pages[0]["rows"][0])
+        self.assertEqual(pages[4], pages[0])
 
     def test_market_breadth_replays_late_observation_removal_and_exact_rewind(self):
         def report(effective, known, baseline="14:00:00"):

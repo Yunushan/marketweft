@@ -30,6 +30,21 @@ DEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:12:00Z,56
 - `price_at` identifies the close. `observed_at` is when that value was available and must be at or after `price_at`. Revise a close by adding a row for the same listing and price time with a later observation time. Duplicate listing, price and observation keys are errors.
 - Use the same currency and price basis for both endpoints of a listing. Feed any point-in-time adjustments as input revisions. The screen calculates price return and has no dividend cash flows, FX conversion or delisting proceeds.
 
+## Close withdrawals
+
+Choose **Load close withdrawal demo** in Universe screen. Use the existing membership file and keep the 14:00 UTC baseline. For the 14:10 UTC target, BETA-001 ranks first at 12% when its close arrives at 14:12. The correction at 14:16 moves it to second. At 14:17 the close is withdrawn, so BETA-001 stays in the results with its original baseline, a withdrawal timestamp, and no return or rank. Its 14:18 replacement restores first place at 14%. At 14:19, a withdrawal of the baseline leaves the target close visible and makes the ranking unavailable again. The baseline returns at 14:21. Rewinding restores the original listing, close and rank evidence. [Generated withdrawal fixture](../crates/core/tests/fixtures/synthetic-universe-close-withdrawals.csv)
+
+To import withdrawals, use the six-column price header with `action` before `close`.
+
+```csv
+universe,listing_id,price_at,observed_at,action,close
+DEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:12:00Z,upsert,56
+DEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:17:00Z,withdraw,
+DEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:18:00Z,upsert,57
+```
+
+An `upsert` requires a valid positive close. A `withdraw` requires an empty close. The latest visible report for the exact listing and price time controls the selected close. Breadth counts the affected listing as missing. A withdrawal at an interior close also interrupts gross and net linked returns. At effective 14:20, BETA-001's 14:23 withdrawal of the 14:10 close makes its linked return unavailable until the 14:24 replacement. [SDK and wire format](research-universe-screen.md#native-process-protocol) · [Scoped screen pages](local-rest-research.md#market-breadth-in-universe-pages)
+
 ## Ranking contract
 
 1. Select memberships effective at the target from revisions known at the inclusive observation cutoff. A new member can rank using its own pre-membership baseline if that close was known. A removed or delisted listing stays outside the screen.

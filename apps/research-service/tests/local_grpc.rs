@@ -465,6 +465,97 @@ async fn universe_breadth_preserves_signed_net_and_absent_exact_closes_in_grpc()
 }
 
 #[tokio::test]
+async fn withdrawn_rank_endpoint_matches_rest_and_resumed_websocket() {
+    let server = ResearchProcess::start(Settings::default());
+    let mut client = connect(&server).await;
+    let router = research_router(
+        "127.0.0.1:4174".parse().unwrap(),
+        Tokens::new(None, Some(SCREEN_TOKEN)).unwrap(),
+    )
+    .unwrap();
+    let mut body = json!({
+        "membership_csv": MEMBERSHIP,
+        "prices_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-universe-close-withdrawals.csv"),
+        "baseline_at": "2025-06-02T14:00:00Z",
+        "effective_at": "2025-06-02T14:10:00Z",
+        "known_at": "2025-06-02T14:17:00Z",
+        "limit": 1, "include_breadth": true,
+    });
+    let query: ScreenQuery = serde_json::from_value(body.clone()).unwrap();
+    let leading = client
+        .screen_universe(authorized(query, SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(leading.rows[0].listing_id, "ALFA-001");
+    body["offset"] = json!(leading.next_offset.unwrap());
+    let query: ScreenQuery = serde_json::from_value(body.clone()).unwrap();
+    let resumed = client
+        .screen_universe(authorized(query, SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(resumed.rows[0].listing_id, "BETA-001");
+    assert!(resumed.rows[0].current.is_none() && resumed.rows[0].rank.is_none());
+    assert_eq!(
+        resumed.rows[0].current_withdrawn_at,
+        marketweft_core::parse_exact_utc("2025-06-02T14:17:00Z")
+    );
+    assert_eq!(resumed.breadth.as_ref().unwrap().missing, 1);
+    let expected = serde_json::to_value(resumed).unwrap();
+
+    let response = router
+        .oneshot(
+            HttpRequest::post("/v1/universe/screen")
+                .header("host", "127.0.0.1:4174")
+                .header("authorization", format!("Bearer {SCREEN_TOKEN}"))
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), expected);
+    let mut stream_request = format!(
+        "{}/v1/universe/screen/stream",
+        server.origin.replace("http://", "ws://")
+    )
+    .into_client_request()
+    .unwrap();
+    stream_request.headers_mut().insert(
+        "authorization",
+        format!("Bearer {SCREEN_TOKEN}").parse().unwrap(),
+    );
+    let (mut stream, _) = connect_async(stream_request).await.unwrap();
+    stream
+        .send(Message::Text(body.to_string().into()))
+        .await
+        .unwrap();
+    let frame = timeout(IO_DEADLINE, stream.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(frame.to_text().unwrap()).unwrap(),
+        json!({"type":"page", "page":expected})
+    );
+    body["known_at"] = json!("2025-06-02T14:18:00Z");
+    body["offset"] = json!(0);
+    let query: ScreenQuery = serde_json::from_value(body).unwrap();
+    let restored = client
+        .screen_universe(authorized(query, SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(restored.rows[0].listing_id, "BETA-001");
+    assert_eq!(restored.rows[0].return_units.as_deref(), Some("140000"));
+    assert!(restored.rows[0].current_withdrawn_at.is_none());
+}
+
+#[tokio::test]
 async fn compares_ranks_with_protobuf_presence_and_rest_parity() {
     let server = ResearchProcess::start(Settings::default());
     let mut client = connect(&server).await;

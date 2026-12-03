@@ -8,6 +8,7 @@ const PRICES: &str = include_str!("fixtures/synthetic-universe-total-return-pric
 const CALENDAR: &str = include_str!("fixtures/synthetic-universe-total-return-calendar.csv");
 const SPLITS: &str = include_str!("fixtures/synthetic-universe-total-return-splits.csv");
 const DIVIDENDS: &str = include_str!("fixtures/synthetic-universe-total-return-dividends.csv");
+const WITHDRAWALS: &str = include_str!("fixtures/synthetic-universe-close-withdrawals.csv");
 
 fn at(time: &str) -> i64 {
     parse_exact_utc(&format!("2025-06-02T{time}Z")).unwrap()
@@ -84,6 +85,40 @@ fn removes_known_delistings_and_distinguishes_missing_intermediate_and_reused_ba
     assert_eq!(reused[0].listing.listing_id, "BETA-002");
     assert_eq!(reused[0].status, Status::MissingBaseline);
     assert_eq!(reused[0].current.unwrap().ticks, 75_000_000);
+}
+
+#[test]
+fn gross_and_net_windows_require_every_exact_close_after_a_withdrawal() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let book = PriceBook::parse(&universe, WITHDRAWALS).unwrap();
+    for net in [false, true] {
+        let run = |known| {
+            let settings = UniverseTotalReturnQuery {
+                splits_csv: None,
+                dividends_csv: None,
+                ..query("14:20:00", known)
+            };
+            if net {
+                book.net_total_return_screen(settings)
+            } else {
+                book.total_return_screen(settings)
+            }
+            .unwrap()
+            .into_iter()
+            .find(|row| row.listing.listing_id == "BETA-001")
+            .unwrap()
+        };
+        let first = run("14:22:59");
+        assert_eq!(first.status, Status::Complete);
+        assert_eq!(first.window.as_ref().unwrap().percent, 5_882_353);
+        let gap = run("14:23:00");
+        assert_eq!(gap.status, Status::MissingInterior);
+        assert_eq!(gap.missing_close_at, Some(at("14:10:00")));
+        assert!(gap.baseline.is_some() && gap.current.is_some());
+        assert_eq!((gap.rank, gap.window), (None, None));
+        assert_eq!(run("14:24:00"), first);
+        assert_eq!(run("14:22:59"), first);
+    }
 }
 
 #[test]

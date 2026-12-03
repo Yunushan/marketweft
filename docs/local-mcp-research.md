@@ -30,6 +30,8 @@ Call `market_breadth_series_as_of` with `membership_csv`, `prices_csv`, exact `f
 
 The read-only `screen_universe_as_of` tool accepts membership and price CSV contents and separate baseline, effective and known cutoffs. It returns the ordered members, selected close provenance and missing endpoints. Set `include_breadth` to `true` to include the same market breadth counts across all pages for those cutoffs. [Universe screening through the research interfaces](research-universe-screen.md).
 
+When a close is withdrawn, the screen row includes `baseline_withdrawn_at` or `current_withdrawn_at` in Unix seconds. The withdrawn endpoint remains unavailable until the replacement report becomes visible. Reuse the same CSVs and cutoffs when continuing the page. [Close withdrawals](universe-screen.md#close-withdrawals)
+
 Call `compare_universe_ranks_as_of` to compare two snapshots using a shared baseline and independent effective and known cutoffs. Each page retains membership and close evidence for both snapshots and gives rank movement when both ranks are available. [Rank comparison arguments and pagination](research-universe-screen.md#compare-rank-snapshots).
 
 The server negotiates protocol revision 2025-11-25 during initialization. A malformed RPC request returns a protocol error. A rejected tool query leaves the connection ready for another request. [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).

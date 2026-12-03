@@ -1,5 +1,5 @@
 use marketweft_core::{
-    parse_universe,
+    parse_exact_utc, parse_universe,
     research::{
         market_breadth_series_request, screen_universe_report_request, screen_universe_request,
     },
@@ -12,6 +12,7 @@ use std::{
 
 const MEMBERSHIP: &str = include_str!("fixtures/synthetic-universe.csv");
 const PRICES: &str = include_str!("fixtures/synthetic-universe-prices.csv");
+const WITHDRAWALS: &str = include_str!("fixtures/synthetic-universe-close-withdrawals.csv");
 const HEADER: &str = "universe,listing_id,price_at,observed_at,close";
 
 fn ranks<'a>(rows: &[ScreenRow<'a>]) -> Vec<(&'a str, Option<usize>, Option<i128>)> {
@@ -77,6 +78,70 @@ fn screen_tracks_membership_and_never_uses_a_close_before_observation() {
     assert_eq!(query(3000, 3000)[1].current, None);
     assert_eq!(query(600, 719), added);
     assert!(prices.screen(start + 1, start, start + 10_000).is_err());
+}
+
+#[test]
+fn exact_close_withdrawals_preserve_membership_breadth_and_rewind() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(&universe, WITHDRAWALS).unwrap();
+    let at = |value| parse_exact_utc(value).unwrap();
+    let base = at("2025-06-02T14:00:00Z");
+    let effective = at("2025-06-02T14:10:00Z");
+    let screen = |time| prices.screen(base, effective, at(time)).unwrap();
+    let original = screen("2025-06-02T14:12:00Z");
+    assert_eq!(ranks(&original)[0], ("BETA-001", Some(1), Some(120_000)));
+    let before = screen("2025-06-02T14:16:59Z");
+    assert_eq!(ranks(&before)[1], ("BETA-001", Some(2), Some(10_000)));
+    let withdrawn = screen("2025-06-02T14:17:00Z");
+    assert_eq!(ranks(&withdrawn)[1], ("BETA-001", None, None));
+    assert_eq!(withdrawn[1].current, None);
+    assert_eq!(withdrawn[1].baseline.unwrap().ticks, 50_000_000);
+    assert_eq!(
+        withdrawn[1].current_withdrawn_at,
+        Some(at("2025-06-02T14:17:00Z"))
+    );
+    let breadth = MarketBreadth::from_screen(&withdrawn);
+    assert_eq!((breadth.advancing, breadth.missing), (1, 1));
+    let replacement = screen("2025-06-02T14:18:00Z");
+    assert_eq!(ranks(&replacement)[0], ("BETA-001", Some(1), Some(140_000)));
+    assert_eq!(replacement[0].current_withdrawn_at, None);
+    let base_gap = screen("2025-06-02T14:19:00Z");
+    assert_eq!(
+        base_gap[1].baseline_withdrawn_at,
+        Some(at("2025-06-02T14:19:00Z"))
+    );
+    assert_eq!(base_gap[1].current.unwrap().ticks, 57_000_000);
+    let withdrew = at("2025-06-02T14:17:00Z");
+    let same_close = prices.screen(effective, effective, withdrew).unwrap();
+    assert_eq!(same_close[1].baseline_withdrawn_at, Some(withdrew));
+    assert_eq!(same_close[1].current_withdrawn_at, Some(withdrew));
+    let restored = screen("2025-06-02T14:21:00Z");
+    assert_eq!(ranks(&restored)[0], ("BETA-001", Some(1), Some(117_647)));
+    assert_eq!(screen("2025-06-02T14:12:00Z"), original);
+
+    let target = at("2025-06-02T14:20:00Z");
+    let before_removal = prices
+        .screen(base, target, at("2025-06-02T14:24:59Z"))
+        .unwrap();
+    let after_removal = prices
+        .screen(base, target, at("2025-06-02T14:25:00Z"))
+        .unwrap();
+    assert_eq!(before_removal.len(), 2);
+    assert_eq!(after_removal.len(), 1);
+    assert_eq!(after_removal[0].listing.listing_id, "BETA-001");
+}
+
+#[test]
+fn withdrawal_import_rejects_supplied_close_unknown_action_and_duplicate_reports() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    for (invalid, message) in [
+        (WITHDRAWALS.replace("withdraw,\n", "withdraw,1\n"), "Leave the close empty"),
+        (WITHDRAWALS.replace("withdraw,\n", "remove,\n"), "Use upsert or withdraw"),
+        (format!("{WITHDRAWALS}DEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:17:00Z,upsert,57\n"),
+         "Duplicate observation"),
+    ] {
+        assert!(PriceBook::parse(&universe, &invalid).unwrap_err().contains(message));
+    }
 }
 
 #[test]

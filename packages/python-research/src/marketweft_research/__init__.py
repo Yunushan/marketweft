@@ -281,6 +281,8 @@ class ScreenRow:
     return_units: int | None
     baseline: ScreenPrice | None
     current: ScreenPrice | None
+    baseline_withdrawn_at: int | None = None
+    current_withdrawn_at: int | None = None
 
 
 @dataclass(frozen=True)
@@ -2366,12 +2368,20 @@ def _screen_rows(universe: str, lines: list[str]) -> tuple[ScreenRow, ...]:
     rows = []
     for line in lines:
         fields = line.split("\t")
-        if len(fields) != 11:
+        if len(fields) not in (11, 13):
             raise ResearchError("Invalid universe screen response row.")
         listing, instrument, change, effective, observed, rank, units, *prices = fields
         if not _IDENTITY.fullmatch(listing) or not _IDENTITY.fullmatch(change):
             raise ResearchError("Invalid membership identity in universe screen response.")
-        baseline, current = _price(*prices[:2]), _price(*prices[2:])
+        baseline, current = _price(*prices[:2]), _price(*prices[2:4])
+        baseline_withdrawn = current_withdrawn = None
+        if len(prices) == 6:
+            if not any(prices[4:]) or (baseline is not None and prices[4]) or (current is not None and prices[5]):
+                raise ResearchError("Invalid close withdrawal in universe screen response.")
+            baseline_withdrawn, current_withdrawn = (_whole(value) if value else None for value in prices[4:])
+            if any(value is not None and not _MIN_UTC_SECOND <= value <= _MAX_UTC_SECOND
+                   for value in (baseline_withdrawn, current_withdrawn)):
+                raise ResearchError("Invalid withdrawal timestamp in universe screen response.")
         if (bool(rank) != bool(units) or bool(rank) != (baseline is not None and current is not None)
                 or (units and not _WIDE.fullmatch(units))):
             raise ResearchError("Inconsistent rank or close in universe screen response.")
@@ -2381,7 +2391,7 @@ def _screen_rows(universe: str, lines: list[str]) -> tuple[ScreenRow, ...]:
                 or return_units is not None and not -(1 << 127) <= return_units < (1 << 127)):
             raise ResearchError("Rank or return exceeds the universe screen range.")
         rows.append(ScreenRow(listing, instrument, change, _whole(effective), _whole(observed),
-                              rank_value, return_units, baseline, current))
+                              rank_value, return_units, baseline, current, baseline_withdrawn, current_withdrawn))
     return tuple(rows)
 
 

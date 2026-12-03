@@ -2324,6 +2324,8 @@ fn screen_row(row: &marketweft_core::ScreenRow<'_>) -> ScreenRow {
         return_units: row.return_units.map(|value| value.to_string()),
         baseline: close(row.baseline),
         current: close(row.current),
+        baseline_withdrawn_at: row.baseline_withdrawn_at,
+        current_withdrawn_at: row.current_withdrawn_at,
     }
 }
 

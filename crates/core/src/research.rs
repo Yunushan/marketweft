@@ -2074,6 +2074,7 @@ fn screen_request(bytes: &[u8], include_breadth: bool) -> Result<String, String>
                 output.push('\t');
             }
         }
+        crate::screen::write_screen_withdrawals(&mut output, &row);
         output.push('\n');
     }
     Ok(output)

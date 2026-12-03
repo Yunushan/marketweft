@@ -1500,6 +1500,7 @@ fn universe_screen(membership_bytes: usize, include_breadth: bool) -> u32 {
                     write!(&mut text, "{},{}", price.ticks, price.observed_at).unwrap();
                 }
             }
+            crate::screen::write_screen_withdrawals(&mut text, &row);
             text.push('\n');
         }
         Ok(text.into_bytes())

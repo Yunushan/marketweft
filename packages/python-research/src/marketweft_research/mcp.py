@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.42.0"
+SERVER_VERSION = "0.43.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -230,6 +230,10 @@ _SCREEN_ROW_PROPERTIES = {
     "baseline": _CLOSE_SCHEMA,
     "current": _CLOSE_SCHEMA,
 }
+_SCREEN_WITHDRAWAL_PROPERTIES = {
+    "baseline_withdrawn_at": {"type": "integer"},
+    "current_withdrawn_at": {"type": "integer"},
+}
 _SCREEN_PAGE_PROPERTIES = {
     "universe": {"type": "string"},
     "total_rows": {"type": "integer", "minimum": 0, "maximum": 5000},
@@ -239,7 +243,7 @@ _SCREEN_PAGE_PROPERTIES = {
         "type": "array", "maxItems": MAX_ROWS,
         "items": {
             "type": "object",
-            "properties": _SCREEN_ROW_PROPERTIES,
+            "properties": {**_SCREEN_ROW_PROPERTIES, **_SCREEN_WITHDRAWAL_PROPERTIES},
             "required": list(_SCREEN_ROW_PROPERTIES),
             "additionalProperties": False,
         },
@@ -2443,6 +2447,8 @@ class ResearchServer:
                     "return_units": None if row.return_units is None else str(row.return_units),
                     "baseline": _price(row.baseline),
                     "current": _price(row.current),
+                    **{field: value for field in _SCREEN_WITHDRAWAL_PROPERTIES
+                       if (value := getattr(row, field)) is not None},
                 }
                 for row in page
             ],

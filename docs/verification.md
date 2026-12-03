@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.393.0 · Universe close withdrawals
+
+- The offline screen verifies rank order before a withdrawal, while BETA-001 stays unranked, after the replacement, and after a known removal. Rewind restores the earlier close and rank. Gross and net linked ranks treat a withdrawn interior close as a gap until replacement.
+- Native and WebAssembly screen evidence agree across 16 cutoff requests. The Python SDK, read-only MCP, scoped REST, resumed WebSocket and typed gRPC preserve optional withdrawal timestamps and the same breadth counts.
+
 ## 0.392.0 · Net returns with price observations
 
 - Native and WebAssembly rows match across 20 requests with single, paired, and mixed price histories. Tests distinguish absent closes, corrections, withdrawals and missing withholding at the same cutoff.

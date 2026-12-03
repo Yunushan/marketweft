@@ -140,6 +140,8 @@ For the bundled June 2 fixture, an effective close of 14:10 UTC on both sides gi
 
 Pass `"include_breadth": true` to `POST /v1/universe/screen` or send it in the query to `/v1/universe/screen/stream`. In gRPC set `include_breadth` on `ScreenQuery` before calling `ScreenUniverse`. These calls use the existing screen scope and accept the same CSVs, baseline, effective time and inclusive knowledge cutoff.
 
+For prices supplied with close actions, a visible withdrawal appears on the affected screen row as `baseline_withdrawn_at` or `current_withdrawn_at` in Unix seconds. The corresponding close, rank and return are unavailable. The field is present only while the withdrawal is the latest report for its exact price time. [CSV and cutoff examples](universe-screen.md#close-withdrawals)
+
 Each returned page includes the same snapshot-wide `breadth` object with advancing, declining, unchanged, missing and signed net advance counts. In JSON `net_advances` is `null` when no listing has both exact closes. In gRPC it is absent in that case. To resume, reuse the same reports and cutoffs with the returned `next_offset` and keep `include_breadth` enabled. The field appears only when requested. [Market breadth calculations](universe-screen.md#market-breadth) · [MCP tool](research-universe-screen.md#mcp).
 
 ## Cumulative market breadth

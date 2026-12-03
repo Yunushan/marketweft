@@ -118,6 +118,8 @@ The Python client invokes `marketweft-research screen`. It sends a UTF-8 header 
 
 The response header contains the identifier, protocol and universe ID. Each following line contains the listing ID, instrument, membership change ID, membership effective and observed UTC seconds, optional rank and return units, and each endpoint’s optional close ticks and observed UTC seconds. Fields use tabs and missing numbers use empty fields. On failure, the executable exits with a diagnostic on standard error.
 
+A row with a withdrawal adds two trailing fields for the baseline and target withdrawal times in Unix seconds. The other field is empty if only one close was withdrawn. Rows without withdrawals retain eleven fields. TypeScript exposes `baselineWithdrawnAt` and `currentWithdrawnAt` when present. The Python screening methods use `baseline_withdrawn_at` and `current_withdrawn_at`, with `None` when unavailable. [Close withdrawal CSV and replay](universe-screen.md#close-withdrawals)
+
 ## Compare rank snapshots
 
 Use one baseline close time and supply independent effective and known UTC times for each snapshot. Each comparison row joins the listings that were active in either snapshot, ordered by stable listing ID. An effective membership change becomes visible only when its report is known. Returns use the exact closes available under that side’s known cutoff. A missing close stays empty. Rank movement is the before rank minus the after rank and is available when both ranks exist. [Offline comparison](universe-screen.md#compare-ranks-at-two-cutoffs).

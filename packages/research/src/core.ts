@@ -703,6 +703,8 @@ export interface ScreenRow {
   returnUnits: bigint | null;
   baseline: ScreenPrice | null;
   current: ScreenPrice | null;
+  baselineWithdrawnAt?: number;
+  currentWithdrawnAt?: number;
 }
 
 export type ScreenCutoff = { effective: string; known: string };
@@ -2528,10 +2530,12 @@ function decodeMarketBreadth([advancing, declining, unchanged, missing, net]: st
 function decodeScreenRows(text: string): ScreenRow[] {
   if (!text) return [];
   return text.slice(0, -1).split('\n').map(line => {
-    const [listingId, instrument, rank, change, baseline, current] = line.split('\t');
+    const [listingId, instrument, rank, change, baseline, current, baselineWithdrawal, currentWithdrawal] = line.split('\t');
     return { listingId, instrument, rank: rank === '' ? null : Number(rank),
       returnUnits: change === '' ? null : BigInt(change), baseline: decodeScreenPrice(baseline),
-      current: decodeScreenPrice(current) };
+      current: decodeScreenPrice(current),
+      ...(baselineWithdrawal ? { baselineWithdrawnAt: Number(baselineWithdrawal) } : {}),
+      ...(currentWithdrawal ? { currentWithdrawnAt: Number(currentWithdrawal) } : {}) };
   });
 }
 

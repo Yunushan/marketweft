@@ -29,6 +29,8 @@ pub use listing_risk::{
 const MAX_PRICE_ROWS: usize = 20_000;
 pub(crate) const MAX_PRICE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_BREADTH_POINTS: i64 = 1_000;
+const CLOSE_HEADER: &str = "universe,listing_id,price_at,observed_at,close";
+const CLOSE_ACTION_HEADER: &str = "universe,listing_id,price_at,observed_at,action,close";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PriceObservation {
@@ -40,17 +42,35 @@ pub struct PriceObservation {
 #[derive(Clone, Debug)]
 pub struct PriceBook<'a> {
     pub(crate) universe: &'a UniverseBook,
-    prices: BTreeMap<String, BTreeMap<i64, BTreeMap<i64, i64>>>,
+    prices: BTreeMap<String, BTreeMap<i64, CloseRevisions>>,
 }
+
+// A report without ticks withdraws the close at its exact price time.
+type CloseRevisions = BTreeMap<i64, Option<i64>>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScreenRow<'a> {
     pub listing: &'a UniverseChange,
     pub baseline: Option<PriceObservation>,
     pub current: Option<PriceObservation>,
+    pub baseline_withdrawn_at: Option<i64>,
+    pub current_withdrawn_at: Option<i64>,
     pub rank: Option<usize>,
     /// Price return in 0.0001 percentage-point units. Ranking uses the exact ratio.
     pub return_units: Option<i128>,
+}
+
+/// Append withdrawal timestamps for rows that have one, preserving the legacy row layout otherwise.
+pub(crate) fn write_screen_withdrawals(output: &mut String, row: &ScreenRow<'_>) {
+    use std::fmt::Write;
+    if row.baseline_withdrawn_at.is_some() || row.current_withdrawn_at.is_some() {
+        for second in [row.baseline_withdrawn_at, row.current_withdrawn_at] {
+            output.push('\t');
+            if let Some(second) = second {
+                write!(output, "{second}").unwrap();
+            }
+        }
+    }
 }
 
 /// Exact close direction among active listings in a point-in-time screen.
@@ -178,13 +198,15 @@ impl<'a> PriceBook<'a> {
             .lines()
             .enumerate()
             .filter(|(_, row)| !row.trim().is_empty());
-        if lines.next().map(|(_, row)| row.trim())
-            != Some("universe,listing_id,price_at,observed_at,close")
-        {
-            return Err(
-                "Expected price header universe,listing_id,price_at,observed_at,close.".into(),
-            );
-        }
+        let with_action = match lines.next().map(|(_, row)| row.trim()) {
+            Some(CLOSE_HEADER) => false,
+            Some(CLOSE_ACTION_HEADER) => true,
+            _ => {
+                return Err(format!(
+                    "Expected price header {CLOSE_HEADER} or {CLOSE_ACTION_HEADER}."
+                ))
+            }
+        };
 
         let listing_ids = universe.listing_ids();
         let mut book = Self {
@@ -197,10 +219,18 @@ impl<'a> PriceBook<'a> {
                 return Err(error("Supply at most 20,000 price reports."));
             }
             let fields: Vec<_> = row.split(',').map(str::trim).collect();
-            let [name, listing, at, observed, close] = fields.as_slice() else {
-                return Err(error("Expected exactly five fields."));
-            };
-            if *name != universe.name() {
+            let (name, listing, at, observed, action, close) =
+                match (with_action, fields.as_slice()) {
+                    (false, &[name, listing, at, observed, close]) => {
+                        (name, listing, at, observed, "upsert", close)
+                    }
+                    (true, &[name, listing, at, observed, action, close]) => {
+                        (name, listing, at, observed, action, close)
+                    }
+                    (true, _) => return Err(error("Expected exactly six fields.")),
+                    (false, _) => return Err(error("Expected exactly five fields.")),
+                };
+            if name != universe.name() {
                 return Err(error("Price and membership universe IDs must match."));
             }
             if !listing_ids.contains(listing) {
@@ -214,12 +244,17 @@ impl<'a> PriceBook<'a> {
             if observed_at < price_at {
                 return Err(error("A close cannot be observed before its price time."));
             }
-            let ticks = decimal(close)
-                .filter(|ticks| *ticks > 0)
-                .ok_or_else(|| error("Use a positive close with at most six decimal places."))?;
+            let ticks = match action {
+                "upsert" => Some(decimal(close).filter(|ticks| *ticks > 0).ok_or_else(|| {
+                    error("Use a positive close with at most six decimal places.")
+                })?),
+                "withdraw" if close.is_empty() => None,
+                "withdraw" => return Err(error("Leave the close empty for a withdrawal.")),
+                _ => return Err(error("Use upsert or withdraw for the close action.")),
+            };
             if book
                 .prices
-                .entry((*listing).into())
+                .entry(listing.into())
                 .or_default()
                 .entry(price_at)
                 .or_default()
@@ -240,13 +275,37 @@ impl<'a> PriceBook<'a> {
         price_at: i64,
         known_at: i64,
     ) -> Option<PriceObservation> {
+        self.close_evidence(listing_id, price_at, known_at).0
+    }
+
+    fn close_evidence(
+        &self,
+        listing_id: &str,
+        price_at: i64,
+        known_at: i64,
+    ) -> (Option<PriceObservation>, Option<i64>) {
+        match self.exact_report(listing_id, price_at, known_at) {
+            Some((observed_at, Some(ticks))) => {
+                (Some(PriceObservation { observed_at, ticks }), None)
+            }
+            Some((observed_at, None)) => (None, Some(observed_at)),
+            None => (None, None),
+        }
+    }
+
+    fn exact_report(
+        &self,
+        listing_id: &str,
+        price_at: i64,
+        known_at: i64,
+    ) -> Option<(i64, Option<i64>)> {
         let (&observed_at, &ticks) = self
             .prices
             .get(listing_id)?
             .get(&price_at)?
             .range(..=known_at)
             .next_back()?;
-        Some(PriceObservation { observed_at, ticks })
+        Some((observed_at, ticks))
     }
 
     /// Use members effective at the target and reports known by a shared observation cutoff.
@@ -265,11 +324,15 @@ impl<'a> PriceBook<'a> {
             if listing.action != UniverseAction::Add {
                 continue;
             }
-            let price = |at| self.exact_close(&listing.listing_id, at, known_at);
+            let price = |at| self.close_evidence(&listing.listing_id, at, known_at);
+            let (baseline, baseline_withdrawn_at) = price(baseline_at);
+            let (current, current_withdrawn_at) = price(effective_at);
             rows.push(ScreenRow {
                 listing,
-                baseline: price(baseline_at),
-                current: price(effective_at),
+                baseline,
+                current,
+                baseline_withdrawn_at,
+                current_withdrawn_at,
                 rank: None,
                 return_units: None,
             });

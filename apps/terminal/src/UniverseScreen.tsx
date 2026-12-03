@@ -11,13 +11,15 @@ import { JointScenarios } from './JointScenarios'
 import { PortfolioAllocation } from './PortfolioAllocation'
 import { UniverseTotalReturnScreen } from './UniverseTotalReturnScreen'
 import demoPrices from '../../../crates/core/tests/fixtures/synthetic-universe-prices.csv?raw'
+import demoWithdrawals from '../../../crates/core/tests/fixtures/synthetic-universe-close-withdrawals.csv?raw'
 
 const CrossSectionReplay = lazy(async () => {
   const module = await import('./CrossSectionReplay')
   return { default: module.CrossSectionReplay }
 })
 
-function PriceCell({ price }: { price: ScreenPrice | null }) {
+function PriceCell({ price, withdrawnAt }: { price: ScreenPrice | null; withdrawnAt?: number }) {
+  if (withdrawnAt !== undefined) return <>Withdrawn <time dateTime={utc(withdrawnAt)}>{utc(withdrawnAt)}</time></>
   return price === null ? 'Missing' : (
     <>
       {fixed(price.ticks, 6)}
@@ -64,9 +66,9 @@ export function UniverseScreen({
     setError('')
   }
 
-  function loadDemo() {
+  function loadDemo(withdrawals = false) {
     try {
-      attach(demoPrices, 'Synthetic close prices')
+      attach(withdrawals ? demoWithdrawals : demoPrices, withdrawals ? 'Synthetic close withdrawal reports' : 'Synthetic close prices')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load demo prices.')
     }
@@ -112,7 +114,10 @@ export function UniverseScreen({
           <p>Rank current members by price return between two exact UTC closes.</p>
         </div>
         {demo && (
-          <button className="outline" disabled={busy} onClick={loadDemo}>Load demo prices</button>
+          <div className="replay-controls">
+            <button className="outline" disabled={busy} onClick={() => loadDemo()}>Load demo prices</button>
+            <button className="outline" disabled={busy} onClick={() => loadDemo(true)}>Load close withdrawal demo</button>
+          </div>
         )}
       </div>
       <form className="universe-query" onSubmit={load}>
@@ -161,8 +166,8 @@ export function UniverseScreen({
                           <th scope="row">{row.listingId}</th>
                           <td>{row.instrument}</td>
                           <td>{row.returnUnits === null ? '—' : fixed(row.returnUnits, 4) + '%'}</td>
-                          <td><PriceCell price={row.baseline} /></td>
-                          <td><PriceCell price={row.current} /></td>
+                          <td><PriceCell price={row.baseline} withdrawnAt={row.baselineWithdrawnAt} /></td>
+                          <td><PriceCell price={row.current} withdrawnAt={row.currentWithdrawnAt} /></td>
                         </tr>
                       ))}
                     </tbody>

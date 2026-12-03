@@ -222,6 +222,10 @@ In Universe screen choose Load demo prices, or pair universe-membership.csv
 with universe-prices.csv. Keep the initial 14:00 UTC baseline. At 14:10
 BETA is unranked until its close is observed at 14:12 UTC. Market breadth
 shows one advance and one missing close before 14:12, then two advances.
+Choose Load close withdrawal demo, or use universe-close-withdrawals.csv.
+At effective 14:10 UTC, BETA's 14:17 withdrawal leaves the listing unranked.
+The 14:18 replacement returns it to first place. Rewind to recover the
+original close and rank.
 Expand Market breadth history and run the 300-second grid through 14:27.
 At known 14:11:59 the 14:10 cumulative reading is 2. At known 14:12 it is 3.
 Download the exact interval counts and rewind to reproduce the earlier CSV.
@@ -495,6 +499,7 @@ def main():
     files["portfolio-dividend-withholding.csv"] = (fixture / "synthetic-portfolio-dividend-withholding.csv").read_bytes()
     files["split-revisions.csv"] = (fixture / "synthetic-split-revisions.csv").read_bytes()
     files["universe-prices.csv"] = (fixture / "synthetic-universe-prices.csv").read_bytes()
+    files["universe-close-withdrawals.csv"] = (fixture / "synthetic-universe-close-withdrawals.csv").read_bytes()
     for kind in ("calendar", "prices", "splits", "dividends"):
         name = f"universe-total-return-{kind}.csv"
         files[name] = (fixture / f"synthetic-{name}").read_bytes()

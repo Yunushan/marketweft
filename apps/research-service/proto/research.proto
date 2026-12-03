@@ -907,6 +907,8 @@ message ScreenRow {
   optional string return_units = 7;
   Close baseline = 8;
   Close current = 9;
+  optional int64 baseline_withdrawn_at = 10;
+  optional int64 current_withdrawn_at = 11;
 }
 
 message ScreenBreadth {
