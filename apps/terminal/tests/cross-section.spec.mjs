@@ -250,6 +250,30 @@ test('offline total-return strategies separate gross and net selections from pai
   await run()
   await at(utc(3))
   expect(await csv()).toBe(before)
+
+  const reconciliation = await readFile(new URL(
+    '../../../crates/core/tests/fixtures/synthetic-cross-section-return-split-fill-reconciliation.csv',
+    import.meta.url))
+  await replay.getByLabel('Paper split reports CSV').setInputFiles({
+    name: 'split-fill-reconciliation.csv', mimeType: 'text/csv', buffer: reconciliation
+  })
+  await at('2025-06-02T14:03:29Z')
+  await run()
+  await expect(cash).toHaveText('763.5')
+  const beforeReconciliation = await csv()
+  await at('2025-06-02T14:03:30Z')
+  await expect(cash).toHaveText('764.25')
+  const positions = replay.getByRole('table', { name: 'Ending paper positions' })
+  await expect(positions.getByRole('row', { name: /A 7/ })).toContainText('280.622223')
+  const result = (await csv()).trimEnd().split('\r\n').map(line => line.split(','))
+  const columns = result.shift()
+  const amendment = result.find(row => row[columns.indexOf('action')] === 'correct-split')
+  expect(amendment[columns.indexOf('realized_change')]).toBe('40.088889')
+  await at('2025-06-02T14:03:40Z')
+  await expect(cash).toHaveText('762.75')
+  await expect(positions.getByRole('row', { name: /A 1/ })).toContainText('120.266667')
+  await at('2025-06-02T14:03:29Z')
+  expect(await csv()).toBe(beforeReconciliation)
 })
 
 test('offline strategy cash-in-lieu posts observed payment revisions and rewinds the movement export', async ({ page, context }) => {

@@ -248,7 +248,7 @@ impl<'a> SplitReplay<'a> {
         &mut self,
         replay: &mut Replay<'_>,
         settlements: Option<&mut super::settlement::SettlementReplay<'a>>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<(&'a str, i64)>, String> {
         let ScheduledSplit {
             at,
             listing,
@@ -284,21 +284,6 @@ impl<'a> SplitReplay<'a> {
         {
             return Err(format!("Listing {listing}: split {} requires reconciliation of fills or cash postings between its effective and observed times.", row.action_id));
         }
-        if let Some(previous) = &previous {
-            if replay
-                .events
-                .iter()
-                .rev()
-                .take_while(|event| event.event.observed_at >= previous.observed_at)
-                .any(|event| {
-                    event.listing_id == listing
-                        && event.receipt.rejection.is_none()
-                        && matches!(event.event.action, PaperAction::CorporateCash { .. })
-                })
-            {
-                return Err(format!("Listing {listing}: split {} changed after posting. Reconcile dependent corporate cash.", row.action_id));
-            }
-        }
         let action = match transition {
             SplitTransition::Correct => PaperAction::CorrectSplit {
                 instrument,
@@ -321,7 +306,9 @@ impl<'a> SplitReplay<'a> {
         let receipt = replay.record(listing, at, action)?;
         if let Some(rejection) = receipt.rejection {
             let reason = if rejection == crate::PaperRejection::SplitAfterExecution {
-                "reconcile fills or corporate position changes at or after its effective time"
+                "reconcile intervening fills, splits or corporate position changes"
+            } else if rejection == crate::PaperRejection::InsufficientShares {
+                "reconcile a recorded sale that exceeds the revised whole-share holdings"
             } else if amending {
                 "reconcile later splits or validate the amendment against the paper ledger"
             } else {
@@ -333,19 +320,18 @@ impl<'a> SplitReplay<'a> {
             ));
         }
         replay.pending.remove(listing);
+        if let Some(previous) = &previous {
+            replay.restate_split_holdings(listing, previous);
+        }
         if let Some(settlements) = settlements {
-            if let Some(previous) = previous {
-                settlements.record_split_reversal(
-                    replay,
-                    listing,
-                    &row.action_id,
-                    &previous,
-                    &receipt,
-                );
+            if let Some(previous) = &previous {
+                settlements.record_split_reversal(replay, listing, &row.action_id, previous);
             }
             settlements.reconcile(replay, listing, &row.action_id, at)?;
         }
-        Ok(())
+        Ok(previous
+            .map(|previous| (listing, previous.effective_at))
+            .or_else(|| (at > row.effective_at).then_some((listing, row.effective_at))))
     }
 }
 

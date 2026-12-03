@@ -101,6 +101,7 @@ pub struct DividendBook {
     withholding: BTreeMap<String, BTreeMap<i64, i64>>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct DividendSchedule<'a> {
     pub(crate) at: i64,
     pub(crate) kind: DividendKind,

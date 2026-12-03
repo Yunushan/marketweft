@@ -527,3 +527,88 @@ fn fully_fractional_position_retains_cost_until_reported_zero_settlement() {
     );
     assert_eq!(account.committed_cost(), 0);
 }
+
+#[test]
+fn corrects_settled_split_basis_through_a_recorded_buy_and_sale() {
+    use marketweft_core::ShareRatio;
+    let mut account = PaperAccount::new(config()).unwrap();
+    let instrument = Instrument::new("DEMO", "AAA").unwrap();
+    let at = 1_743_688_800;
+    let mut ledger_event = |id, offset, action| apply(&mut account, event(id, at + offset, action));
+    ledger_event("BUY", 0, order("BUY", "AAA", PaperSide::Buy, 4, 30));
+    ledger_event("BUY-FILL", 1, fill("BUY", "Q1", at + 1, 4, 30));
+    ledger_event(
+        "SPLIT",
+        2,
+        PaperAction::Split {
+            instrument: instrument.clone(),
+            source_id: "S1".into(),
+            effective_at: at + 2,
+            ratio: ShareRatio {
+                new_shares: 2,
+                old_shares: 3,
+            },
+        },
+    );
+    ledger_event(
+        "PAY",
+        3,
+        PaperAction::SettleSplitFraction {
+            instrument: instrument.clone(),
+            split_id: "S1".into(),
+            source_id: "PAY".into(),
+            effective_at: at + 3,
+            cash: amount(20),
+        },
+    );
+    ledger_event("MORE", 4, order("MORE", "AAA", PaperSide::Buy, 1, 40));
+    ledger_event("MORE-FILL", 5, fill("MORE", "Q2", at + 5, 1, 40));
+    ledger_event("SELL", 6, order("SELL", "AAA", PaperSide::Sell, 1, 50));
+    ledger_event("SELL-FILL", 7, fill("SELL", "Q3", at + 7, 1, 50));
+
+    let prior = account.history().to_vec();
+    assert_eq!(
+        account.positions()["DEMO:AAA"],
+        PaperPosition {
+            shares: 2,
+            cost: 89_266_667
+        }
+    );
+    let correction = event(
+        "CORRECTION",
+        at + 8,
+        PaperAction::CorrectSplit {
+            instrument,
+            source_id: "S1".into(),
+            effective_at: at + 2,
+            ratio: ShareRatio {
+                new_shares: 1,
+                old_shares: 2,
+            },
+        },
+    );
+    let receipt = apply(&mut account, correction.clone());
+    assert_eq!(
+        (
+            receipt.rejection,
+            receipt.cash_delta,
+            receipt.realized_delta
+        ),
+        (None, -20_000_000, 400_000)
+    );
+    assert_eq!(
+        account.positions()["DEMO:AAA"],
+        PaperPosition {
+            shares: 2,
+            cost: 109_666_667
+        }
+    );
+    assert_eq!(account.cash(), 883_400_000);
+    assert_eq!(account.realized(), -6_933_333);
+    assert_eq!(account.committed_cost(), 109_666_667);
+    assert_eq!(&account.history()[..prior.len()], prior);
+    assert_eq!(
+        account.apply(correction).unwrap(),
+        PaperApply::Duplicate(receipt)
+    );
+}

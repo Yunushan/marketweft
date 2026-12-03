@@ -31,6 +31,15 @@ pub struct SplitSettlement {
     pub cash: i128,
 }
 
+impl SplitPosting {
+    fn whole_position(&self) -> Position {
+        Position {
+            shares: self.shares_after,
+            cost: self.cost_after,
+        }
+    }
+}
+
 impl PaperAccount {
     pub fn split_postings(&self) -> impl Iterator<Item = &SplitPosting> {
         self.split_postings.values()
@@ -84,7 +93,7 @@ impl PaperAccount {
         let position = self.positions.get(&key).copied().unwrap_or_default();
         let posting =
             Self::build_split(event, instrument, source_id, effective_at, ratio, position)?;
-        self.install_split(key, posting);
+        self.install_split(key, posting.whole_position(), posting);
         Ok(PaperReceipt::accepted())
     }
 
@@ -109,25 +118,6 @@ impl PaperAccount {
         {
             return Err(reject);
         }
-        let posted_index = self.indices[&previous.receipt_id];
-        if self.history[posted_index + 1..]
-            .iter()
-            .any(|(event, receipt)| {
-                receipt.rejection.is_none()
-                    && match &event.action {
-                        Action::Fill { order_id, .. } => {
-                            self.orders[order_id].instrument == *instrument
-                        }
-                        Action::CorporatePosition {
-                            instrument: changed,
-                            ..
-                        } => changed == instrument,
-                        _ => false,
-                    }
-            })
-        {
-            return Err(Rejection::SplitAfterExecution);
-        }
         let basis = previous.cost_after + previous.fraction_cost;
         let original = Position {
             shares: previous.shares_before,
@@ -138,19 +128,32 @@ impl PaperAccount {
                 Self::build_split(event, instrument, source_id, effective_at, ratio, original)
             })
             .transpose()?;
-        let mut receipt = PaperReceipt::accepted();
-        if let Some(settlement) = &previous.settlement {
-            receipt.cash_delta = -settlement.cash;
-            receipt.realized_delta = previous.fraction_cost - settlement.cash;
-            self.inventory_cost += previous.fraction_cost;
-            self.cash += receipt.cash_delta;
-            self.realized += receipt.realized_delta;
-        }
+        let initial = replacement
+            .as_ref()
+            .map_or(original, SplitPosting::whole_position);
+        let amended = self.restate_split_fills(previous, initial)?;
+        let current = self.positions.get(&key).copied().unwrap_or_default();
+        let (old_fraction, cash_delta) = match &previous.settlement {
+            Some(settlement) => (0, -settlement.cash),
+            None => (previous.fraction_cost, 0),
+        };
+        let new_fraction = replacement
+            .as_ref()
+            .map_or(0, |posting| posting.fraction_cost);
+        let inventory_delta = amended.cost + new_fraction - current.cost - old_fraction;
+        let receipt = PaperReceipt {
+            cash_delta,
+            realized_delta: cash_delta + inventory_delta,
+            ..PaperReceipt::accepted()
+        };
+        self.inventory_cost += inventory_delta;
+        self.cash += receipt.cash_delta;
+        self.realized += receipt.realized_delta;
         if let Some(posting) = replacement {
-            self.install_split(key, posting);
+            self.install_split(key, amended, posting);
         } else {
             self.cancel_split_orders(&key, instrument);
-            self.set_split_position(&key, original);
+            self.set_split_position(&key, amended);
             self.split_postings.remove(&posting_key);
             if let Some(last) = self
                 .split_postings
@@ -165,6 +168,55 @@ impl PaperAccount {
             }
         }
         Ok(receipt)
+    }
+
+    fn restate_split_fills(
+        &self,
+        previous: &SplitPosting,
+        mut position: Position,
+    ) -> Result<Position, Rejection> {
+        let through = self.indices[&previous.receipt_id];
+        let first = self.history[..=through]
+            .iter()
+            .rposition(|(event, receipt)| {
+                receipt.rejection.is_none()
+                    && matches!(&event.action, Action::Split {
+                instrument, source_id, ..
+            } if instrument == &previous.instrument && source_id == &previous.source_id)
+            })
+            .expect("active split has an accepted original posting");
+        for (event, receipt) in &self.history[first + 1..] {
+            if receipt.rejection.is_some() {
+                continue;
+            }
+            match &event.action {
+                Action::Fill {
+                    order_id, shares, ..
+                } => {
+                    let order = &self.orders[order_id];
+                    if order.instrument != previous.instrument {
+                        continue;
+                    }
+                    match order.side {
+                        Side::Buy => {
+                            position.shares += shares;
+                            if position.shares > MAX_SHARES {
+                                return Err(Rejection::PositionLimit);
+                            }
+                            position.cost -= receipt.cash_delta;
+                        }
+                        Side::Sell => position = position.after_sale(*shares)?,
+                    }
+                }
+                Action::Split { instrument, .. } | Action::CorporatePosition { instrument, .. }
+                    if instrument == &previous.instrument =>
+                {
+                    return Err(Rejection::SplitAfterExecution);
+                }
+                _ => {}
+            }
+        }
+        Ok(position)
     }
 
     fn build_split(
@@ -208,15 +260,9 @@ impl PaperAccount {
         })
     }
 
-    fn install_split(&mut self, key: String, posting: SplitPosting) {
+    fn install_split(&mut self, key: String, position: Position, posting: SplitPosting) {
         self.cancel_split_orders(&key, &posting.instrument);
-        self.set_split_position(
-            &key,
-            Position {
-                shares: posting.shares_after,
-                cost: posting.cost_after,
-            },
-        );
+        self.set_split_position(&key, position);
         self.last_split_effective
             .insert(key.clone(), posting.effective_at);
         self.split_postings

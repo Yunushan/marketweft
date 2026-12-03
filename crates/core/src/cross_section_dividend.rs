@@ -43,6 +43,7 @@ pub(super) struct DividendReplay<'a> {
     unresolved: BTreeSet<(&'a str, &'a str)>,
     pub postings: Vec<CrossSectionDividendPosting>,
     schedule: Peekable<vec::IntoIter<(&'a str, DividendSchedule<'a>)>>,
+    active: BTreeMap<&'a str, BTreeMap<&'a str, DividendSchedule<'a>>>,
     paid: BTreeMap<(&'a str, &'a str), (&'a str, Payment)>,
 }
 
@@ -61,6 +62,7 @@ impl<'a> DividendReplay<'a> {
             unresolved: BTreeSet::new(),
             postings: Vec::new(),
             schedule: schedule.into_iter().peekable(),
+            active: BTreeMap::new(),
             paid: BTreeMap::new(),
         }
     }
@@ -78,7 +80,57 @@ impl<'a> DividendReplay<'a> {
         replay: &mut Replay<'_>,
         effective: i64,
     ) -> Result<(), String> {
-        let mut changes = self.next_postings(effective, replay.holdings.as_ref().unwrap());
+        let (listing, event) = self
+            .schedule
+            .next()
+            .expect("a dividend checkpoint is pending");
+        self.active
+            .entry(listing)
+            .or_default()
+            .insert(event.row.id.as_str(), event);
+        let changes = self.reconcile(
+            listing,
+            event,
+            event.at,
+            effective,
+            replay.holdings.as_ref().unwrap(),
+        );
+        self.post_changes(replay, changes)
+    }
+
+    pub(super) fn restate(
+        &mut self,
+        replay: &mut Replay<'_>,
+        listing: &str,
+        from: i64,
+        at: i64,
+        effective: i64,
+    ) -> Result<(), String> {
+        if let Some((&listing, reports)) = self.active.get_key_value(listing) {
+            let eligible = reports
+                .values()
+                .copied()
+                .filter(|event| (from..=effective.min(at)).contains(&event.row.ex_at))
+                .collect::<Vec<_>>();
+            for event in eligible {
+                let changes = self.reconcile(
+                    listing,
+                    event,
+                    at,
+                    effective,
+                    replay.holdings.as_ref().unwrap(),
+                );
+                self.post_changes(replay, changes)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn post_changes(
+        &mut self,
+        replay: &mut Replay<'_>,
+        mut changes: Vec<CrossSectionDividendPosting>,
+    ) -> Result<(), String> {
         for posting in &mut changes {
             if posting.currency == self.currency && posting.cash_delta != 0 {
                 posting.receipt_id = Some(replay.post_cash(
@@ -93,15 +145,14 @@ impl<'a> DividendReplay<'a> {
         Ok(())
     }
 
-    fn next_postings(
+    fn reconcile(
         &mut self,
+        listing: &'a str,
+        event: DividendSchedule<'a>,
+        at: i64,
         effective: i64,
         holdings: &PaperHoldings,
     ) -> Vec<CrossSectionDividendPosting> {
-        let (listing, event) = self
-            .schedule
-            .next()
-            .expect("a dividend checkpoint is pending");
         let report = event.row;
         let key = (listing, report.id.as_str());
         let entitled_shares = holdings
@@ -109,16 +160,16 @@ impl<'a> DividendReplay<'a> {
             .and_then(|history| {
                 history
                     .get(&report.ex_at)
-                    .filter(|observation| observation.after_split)
+                    .and_then(|observation| observation.post_split_shares)
                     .or_else(|| {
                         history
                             .range(..report.ex_at)
                             .next_back()
-                            .map(|(_, observation)| observation)
+                            .map(|(_, observation)| observation.shares)
                     })
             })
-            .map_or(0, |observation| u64::from(observation.shares));
-        let due = report.pay_at <= effective.min(event.at);
+            .map_or(0, u64::from);
+        let due = report.pay_at <= effective.min(at);
         if self.defer_unknown_withholding
             && due
             && entitled_shares > 0
@@ -148,7 +199,7 @@ impl<'a> DividendReplay<'a> {
         let posting = |currency: &str, delta: Payment| CrossSectionDividendPosting {
             listing_id: listing.to_owned(),
             dividend_id: report.id.clone(),
-            posted_at: event.at,
+            posted_at: at,
             observed_at: report.observed_at,
             ex_at: report.ex_at,
             pay_at: report.pay_at,

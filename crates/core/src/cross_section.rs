@@ -311,7 +311,7 @@ pub struct CrossSectionReport {
 struct PaperPositionObservation {
     shares: u32,
     event_index: usize,
-    after_split: bool,
+    post_split_shares: Option<u32>,
 }
 
 type PaperHoldings = BTreeMap<String, BTreeMap<i64, PaperPositionObservation>>;
@@ -371,33 +371,26 @@ impl Replay<'_> {
                     PaperAction::Fill { .. }
                         | PaperAction::CorporatePosition { .. }
                         | PaperAction::Split { .. }
-                        | PaperAction::CorrectSplit { .. }
-                        | PaperAction::WithdrawSplit { .. }
                 )
         }) {
             let history = holdings.entry(listing_id.to_owned()).or_default();
-            if let PaperAction::WithdrawSplit { effective_at, .. } = event.action {
-                history.remove(&effective_at);
-            } else {
-                let shares = self
-                    .ledger
-                    .positions()
-                    .get(&self.aliases[listing_id].to_string())
-                    .map_or(0, |position| position.shares as u32);
-                let (holding_at, after_split) = match event.action {
-                    PaperAction::Split { effective_at, .. }
-                    | PaperAction::CorrectSplit { effective_at, .. } => (effective_at, true),
-                    _ => (at, false),
-                };
-                history.insert(
-                    holding_at,
-                    PaperPositionObservation {
-                        shares,
-                        event_index: self.events.len(),
-                        after_split,
-                    },
-                );
-            }
+            let shares = self
+                .ledger
+                .positions()
+                .get(&self.aliases[listing_id].to_string())
+                .map_or(0, |position| position.shares as u32);
+            let (holding_at, post_split_shares) = match event.action {
+                PaperAction::Split { effective_at, .. } => (effective_at, Some(shares)),
+                _ => (at, history.get(&at).and_then(|row| row.post_split_shares)),
+            };
+            history.insert(
+                holding_at,
+                PaperPositionObservation {
+                    shares,
+                    event_index: self.events.len(),
+                    post_split_shares,
+                },
+            );
         }
         self.events.push(CrossSectionEvent {
             listing_id: listing_id.to_owned(),
@@ -406,6 +399,56 @@ impl Replay<'_> {
             receipt,
         });
         Ok(receipt)
+    }
+
+    fn restate_split_holdings(&mut self, listing: &str, previous: &crate::PaperSplitPosting) {
+        let Some(holdings) = &mut self.holdings else {
+            return;
+        };
+        let history = holdings.entry(listing.to_owned()).or_default();
+        history.remove(&previous.effective_at);
+        let mut shares = previous.shares_before as u32;
+        if let Some(replacement) = self
+            .ledger
+            .split_posting(&previous.instrument, &previous.source_id)
+        {
+            shares = replacement.shares_after as u32;
+            history.insert(
+                replacement.effective_at,
+                PaperPositionObservation {
+                    shares,
+                    event_index: self.events.len() - 1,
+                    post_split_shares: Some(shares),
+                },
+            );
+        }
+        let first = self
+            .events
+            .partition_point(|row| row.event.observed_at < previous.effective_at);
+        for (event_index, row) in self.events.iter().enumerate().skip(first) {
+            if row.listing_id != listing || row.receipt.rejection.is_some() {
+                continue;
+            }
+            if let PaperAction::Fill {
+                shares: quantity, ..
+            } = row.event.action
+            {
+                match row.side.expect("accepted fill has a side") {
+                    PaperSide::Buy => shares += quantity as u32,
+                    PaperSide::Sell => shares -= quantity as u32,
+                }
+                let at = row.event.observed_at;
+                let post_split_shares = history.get(&at).and_then(|row| row.post_split_shares);
+                history.insert(
+                    at,
+                    PaperPositionObservation {
+                        shares,
+                        event_index,
+                        post_split_shares,
+                    },
+                );
+            }
+        }
     }
 
     fn fill(&mut self, quote: &crate::ReplayLiquidity, participation: u16) -> Result<(), String> {
@@ -929,10 +972,15 @@ impl PriceBook<'_> {
                     break;
                 }
                 if split_time == Some(at) {
-                    split_replay
+                    let amendment = split_replay
                         .as_mut()
                         .unwrap()
                         .advance(replay, settlements.as_mut())?;
+                    if let Some((listing, from)) = amendment {
+                        if let Some(dividends) = dividends.as_mut() {
+                            dividends.restate(replay, listing, from, at, config.through_at)?;
+                        }
+                    }
                 } else if payment_time == Some(at) {
                     settlements.as_mut().unwrap().advance(replay)?;
                 } else if delisting_time == Some(at) {

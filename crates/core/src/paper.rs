@@ -169,6 +169,20 @@ pub struct Position {
     pub cost: i128,
 }
 
+impl Position {
+    fn after_sale(self, shares: u64) -> Result<Self, Rejection> {
+        if !(1..=self.shares).contains(&shares) {
+            return Err(Rejection::InsufficientShares);
+        }
+        // Round allocated basis down to a tick and keep the remainder in inventory.
+        let retired = self.cost * i128::from(shares) / i128::from(self.shares);
+        Ok(Self {
+            shares: self.shares - shares,
+            cost: self.cost - retired,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PaperReceipt {
     pub rejection: Option<Rejection>,
@@ -572,19 +586,15 @@ impl PaperAccount {
                 )
             }
             Side::Sell => {
-                // Round allocation down to a tick and retain the remainder in the open position.
-                let retired = position.cost * i128::from(shares) / i128::from(position.shares);
+                let remaining = position.after_sale(shares)?;
                 let cash_delta = principal - charge;
                 if self.available_cash() + cash_delta < 0 {
                     return Err(Rejection::CashLimit);
                 }
                 (
-                    Position {
-                        shares: position.shares - shares,
-                        cost: position.cost - retired,
-                    },
+                    remaining,
                     cash_delta,
-                    cash_delta - retired,
+                    cash_delta - (position.cost - remaining.cost),
                 )
             }
         };

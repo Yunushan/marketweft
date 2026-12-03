@@ -183,7 +183,6 @@ impl<'a> SettlementReplay<'a> {
         listing: &'a str,
         split: &'a str,
         previous: &crate::PaperSplitPosting,
-        receipt: &crate::PaperReceipt,
     ) {
         if let Some(payment) = &previous.settlement {
             let observed = self
@@ -213,8 +212,8 @@ impl<'a> SettlementReplay<'a> {
                 amount_per_share: Some(terms.amount),
                 fraction_numerator: previous.fraction_numerator,
                 fraction_denominator: previous.ratio.old_shares,
-                cash_delta: receipt.cash_delta,
-                realized_delta: receipt.realized_delta,
+                cash_delta: -payment.cash,
+                realized_delta: previous.fraction_cost - payment.cash,
                 cash_after: None,
             });
         }

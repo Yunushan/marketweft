@@ -104,7 +104,7 @@ Use the [total-return strategy demo](#verify-the-total-return-strategy-demo), ch
 
 Submit another revision with the same listing, action ID and effective time and a later observation. At that observation the ledger recomputes whole shares and the fractional basis from the original pre-split position. It cancels affected working orders, reverses any previous cash-in-lieu payment and reapplies the latest eligible terms to the corrected fraction. The movement CSV includes the original fraction on the reversal and the corrected fraction on the new payment. The paper receipt CSV identifies the correction as `correct-split`. Past rankings and fill receipts are preserved.
 
-A correction after an accepted fill, later split or dependent corporate posting for the same listing still requires reconciliation. Replay stops when it observes those revisions and identifies the action and listing. Earlier cutoffs remain reproducible.
+When the position has traded since the split, replay [revalues the remaining basis through the accepted fills](#strategy-split-revisions-after-fills). Later splits or non-dividend corporate position changes on the same listing still require reconciliation.
 
 In the reported-net demo with cash-in-lieu reports, upload [the split corrections CSV](../crates/core/tests/fixtures/synthetic-cross-section-return-split-corrections.csv) as **Paper split reports CSV**. The portable archive includes it as `cross-section-return-split-corrections.csv`. Keep the effective cutoff at 14:04 UTC on June 2, 2025.
 
@@ -118,8 +118,22 @@ Use a new revision with the same listing and split action ID. A `cancel` row wit
 
 A `withdraw-split` receipt restores the pre-split shares and basis, releases affected working orders and reverses any cash-in-lieu payment. If the revised split creates a fraction, it stays pending until an eligible payment report has a pay time at or after the new effective time. Reversals remain in the cash-in-lieu export after the old posting disappears from the active split ledger.
 
-An accepted fill, later split or dependent corporate posting can make a withdrawal or replacement require reconciliation. Replay identifies the affected action and listing while preserving results at earlier cutoffs. A later withdrawal also preserves checks for an earlier split that fell exactly on a scheduled decision close.
+An accepted fill may be carried through a withdrawal under the [rules for split revisions after fills](#strategy-split-revisions-after-fills). A newly effective replacement still requires reconciliation if backdating it would cross accepted fills or cash postings. A later withdrawal preserves checks for an earlier split that fell exactly on a scheduled decision close.
 
 Upload the [split revisions](../crates/core/tests/fixtures/synthetic-cross-section-return-split-withdrawals.csv) and [cash-in-lieu reports](../crates/core/tests/fixtures/synthetic-cross-section-split-rescheduled-settlements.csv) in the reported-net demo. Both files are in the portable archive. Keep the effective cutoff at 14:04 UTC on June 2, 2025. At knowledge 14:04:07 the original split and 10.333333 payment are visible. At 14:04:08 the revision restores four shares and cash of 763.5. Advancing knowledge without changing the effective cutoff leaves the rescheduled split outside the replay. Rewind to 14:04:07 to reproduce the earlier export.
 
 To see the rescheduled split, append a session from 14:04:30 to 14:05 with exact 14:05 closes of 190 for A and 102 for B, then set the effective cutoff to 14:05. At knowledge 14:04:25 the split posts and the one-third claim is pending. A newly observed report pays 15 at 14:04:30. Cancellation at 14:04:35 reverses that payment. Reinstatement at 14:04:40 posts it again.
+
+## Strategy split revisions after fills
+
+A ratio correction or withdrawal can apply after the account has traded the listing. Replay keeps each accepted fill's quantity, price, fee, cash and original receipt. It rebuilds the position from the original pre-split shares and basis, applies the revised split terms, and carries forward accepted buys and sales in their recorded units. Sales use the same average-cost allocation as ordinary fills. The correction or withdrawal receipt records the realized adjustment at observation.
+
+Replay also recomputes affected dividend entitlements. A previously recorded payment keeps its receipt. Any additional or reversed net cash appears as a new posting at the split revision's observation time, with the original dividend report and gross and withholding movements in the dividend journal. A cash-in-lieu reversal separately reports the fractional basis and cash attributable to that payment.
+
+If the revised position cannot cover an accepted sale, replay identifies the conflict at observation. Revisions that cross another split or non-dividend corporate position posting still require reconciliation. Prior cutoff results remain reproducible.
+
+In the reported-net demo, upload the [split revision fixture](../crates/core/tests/fixtures/synthetic-cross-section-return-split-fill-reconciliation.csv) as **Paper split reports CSV**. Keep the effective cutoff at 14:04 UTC on June 2, 2025. The portable archive includes the fixture as `cross-section-return-split-fill-reconciliation.csv`.
+
+- At knowledge 14:03:29, the sale of two shares is recorded, four shares remain with 240.533334 of basis, and cash is 763.5.
+- At 14:03:30, the 3-for-1 correction leaves seven shares with 280.622223 of basis. The correction records 40.088889 in adjusted realized gain and the dividend journal adds 0.75, bringing cash to 764.25.
+- At 14:03:35, a second ratio correction leaves ten shares and brings cash to 765. At 14:03:40, the cancellation leaves one share with 120.266667 of basis, and reverses 2.25 in dividend cash. Rewind to 14:03:29 to reproduce the original replay CSV.

@@ -1930,3 +1930,38 @@ test('withdrawn split postings reverse cash and honor an independent rescheduled
   assert.equal(run('04:40', '04:00').equity, 1_523_500_000n)
   assert.deepEqual(run('04:07'), before)
 })
+
+test('split amendments revalue basis and booked dividends while retaining original fills', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, calendarCsv, dividendsCsv, splitsCsv] = await Promise.all([
+    'listing-risk-membership', 'cross-section-split-prices', 'cross-section-split-liquidity',
+    'cross-section-return-calendar', 'cross-section-return-dividends', 'cross-section-return-split-fill-reconciliation',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = (known, splits = splitsCsv) => engine.crossSectionTotalReturnReplay(
+    membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
+    { currency: 'USD', calendarCsv, splitsCsv: splits, dividendsCsv, net: true, lookbackSessions: 1 },
+  )
+  const before = run('03:29')
+  const corrected = run('03:30')
+  assert.equal(corrected.positions[0].shares, 7n)
+  assert.equal(corrected.positions[0].cost, 280_622_223n)
+  assert.equal(corrected.cash, 764_250_000n)
+  assert.deepEqual(corrected.receipts.slice(0, before.receipts.length), before.receipts)
+  assert.equal(corrected.receipts.find(row => row.kind === 'correct-split').realizedDelta, 40_088_889n)
+  assert.equal(corrected.dividendPostings.at(-1).cashDelta, 750_000n)
+  assert.equal(run('03:35').positions[0].cost, 300_666_667n)
+  const withdrawn = run('03:40')
+  assert.equal(withdrawn.positions[0].shares, 1n)
+  assert.equal(withdrawn.positions[0].cost, 120_266_667n)
+  assert.equal(withdrawn.cash, 762_750_000n)
+  assert.equal(withdrawn.dividendPostings.at(-1).cashDelta, -2_250_000n)
+  assert.deepEqual(run('03:29'), before)
+  assert.throws(() => run('03:30', splitsCsv.replace('14:03:30Z,split,3,1', '14:03:30Z,split,1,2')),
+    /recorded sale that exceeds the revised whole-share holdings/)
+})
