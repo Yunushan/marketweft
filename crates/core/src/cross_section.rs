@@ -9,10 +9,12 @@ use crate::{
         PortfolioIncomeReports, SuccessorReports,
     },
     screen::rounded_div,
-    ChildShares, DelistingBook, DelistingState, LiquidityTape, PaperAccount, PaperAction,
-    PaperConfig, PaperEvent, PaperOrderStatus, PaperReceipt, PaperSide, PortfolioDividendState,
-    PriceBook, PriceObservation, SuccessorDeliveryPosting, SuccessorShareState,
-    SuccessorShareTerms, UniverseAction, MAX_TICKS,
+    universe_valuation::{screen_with_issuer_links, ValuationIssuerLinks},
+    ChildShares, DelistingBook, DelistingState, Filing, FinancialBook, LiquidityTape, MarketCap,
+    PaperAccount, PaperAction, PaperConfig, PaperEvent, PaperOrderStatus, PaperReceipt, PaperSide,
+    PortfolioDividendState, PriceBook, PriceObservation, SuccessorDeliveryPosting,
+    SuccessorShareState, SuccessorShareTerms, UniverseAction, ValuationScreenBasis,
+    ValuationScreenMetric, ValuationScreenQuery, MAX_TICKS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -51,13 +53,21 @@ pub struct CrossSectionConfig {
 
 impl CrossSectionConfig {
     fn decisions(self) -> Result<usize, String> {
+        let count = self.decision_slots()?;
+        if self.lookback_seconds == 0
+            || !valid_second(self.from_at - i64::from(self.lookback_seconds))
+        {
+            return Err("Use valid ordered UTC cutoffs and positive replay intervals.".into());
+        }
+        Ok(count)
+    }
+
+    fn decision_slots(self) -> Result<usize, String> {
         if ![self.from_at, self.through_at, self.known_at]
             .into_iter()
             .all(valid_second)
             || self.from_at > self.through_at
             || self.decision_seconds == 0
-            || self.lookback_seconds == 0
-            || !valid_second(self.from_at - i64::from(self.lookback_seconds))
         {
             return Err("Use valid ordered UTC cutoffs and positive replay intervals.".into());
         }
@@ -77,6 +87,40 @@ impl CrossSectionConfig {
         }
         Ok((span / step + 1) as usize)
     }
+}
+
+#[derive(Clone, Copy)]
+pub struct CrossSectionValuationSources<'a> {
+    pub financials: &'a FinancialBook,
+    pub issuer_links: &'a str,
+    pub metric: ValuationScreenMetric,
+    pub basis: ValuationScreenBasis,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CrossSectionDistributionSources<'a> {
+    pub actions: CrossSectionActionSources<'a>,
+    pub successor_shares: &'a str,
+    pub capital_returns: &'a str,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CrossSectionValuationSelection {
+    pub at: i64,
+    pub listing_id: String,
+    pub issuer_id: String,
+    pub link_effective_at: i64,
+    pub link_observed_at: i64,
+    pub market_cap: MarketCap,
+    pub filings: Vec<Filing>,
+    pub denominator_ticks: i128,
+    pub multiple_ticks: i128,
+}
+
+#[derive(Debug)]
+pub struct CrossSectionValuationReport {
+    pub replay: CrossSectionReport,
+    pub selections: Vec<CrossSectionValuationSelection>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -410,22 +454,16 @@ impl Replay<'_> {
 }
 
 impl<'a> Replay<'a> {
-    fn decide(&mut self, at: i64, config: CrossSectionConfig) -> Result<RankingDecision, String> {
+    fn apply_decision(
+        &mut self,
+        decision: &RankingDecision,
+        config: CrossSectionConfig,
+    ) -> Result<(), String> {
+        let at = decision.at;
         for (listing_id, order_id) in std::mem::take(&mut self.pending) {
             self.record(listing_id, at, PaperAction::Cancel { order_id })?;
         }
-        let candidates = self
-            .prices
-            .screen(at - i64::from(config.lookback_seconds), at, at)?;
-        let ranked = candidates
-            .iter()
-            .take_while(|row| row.rank.is_some())
-            .count();
-        let selected: BTreeSet<_> = candidates
-            .iter()
-            .take(ranked.min(config.top_listings))
-            .map(|row| row.listing.listing_id.as_str())
-            .collect();
+        let selected: BTreeSet<_> = decision.selected.iter().map(String::as_str).collect();
         let active: BTreeMap<_, _> = self
             .prices
             .universe
@@ -486,20 +524,81 @@ impl<'a> Replay<'a> {
                 self.pending.insert(listing, order_id);
             }
         }
-        Ok(RankingDecision {
-            at,
-            eligible_count: ranked,
-            missing_count: candidates.len() - ranked,
-            selected: candidates
-                .iter()
-                .take(ranked.min(config.top_listings))
-                .map(|row| row.listing.listing_id.clone())
-                .collect(),
-        })
+        Ok(())
     }
 }
 
 impl PriceBook<'_> {
+    /// Simulate an account that selects the lowest visible valuation multiples on each decision.
+    pub fn cross_section_valuation_replay(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        valuation: CrossSectionValuationSources<'_>,
+        distributions: Option<CrossSectionDistributionSources<'_>>,
+    ) -> Result<CrossSectionValuationReport, String> {
+        let slots = config.decision_slots()?;
+        let links = ValuationIssuerLinks::parse(self.universe, valuation.issuer_links)?;
+        let corporate = distributions
+            .map(|sources| {
+                CorporateReports::parse(
+                    self,
+                    sources.actions,
+                    sources.successor_shares,
+                    sources.capital_returns,
+                )
+            })
+            .transpose()?;
+        let mut selections = Vec::new();
+        let outcome =
+            self.run_ranked_cross_section(liquidity, config, corporate.as_ref(), slots, |at| {
+                let rows = screen_with_issuer_links(
+                    self.universe,
+                    valuation.financials,
+                    &links,
+                    ValuationScreenQuery {
+                        effective_at: at,
+                        known_at: at,
+                        metric: valuation.metric,
+                        basis: valuation.basis,
+                    },
+                )?;
+                let ranked = rows.iter().take_while(|row| row.rank.is_some()).count();
+                let mut selected = Vec::new();
+                for row in rows.iter().take(ranked.min(config.top_listings)) {
+                    let listing_id = &row.membership.listing_id;
+                    let link = row.issuer_link.expect("ranked listing has an issuer link");
+                    selections.push(CrossSectionValuationSelection {
+                        at,
+                        listing_id: listing_id.clone(),
+                        issuer_id: link.issuer_id.expect("ranked listing has an issuer").into(),
+                        link_effective_at: link.effective_at,
+                        link_observed_at: link.observed_at,
+                        market_cap: row
+                            .market_cap
+                            .expect("ranked listing has a market cap")
+                            .clone(),
+                        filings: row.filings.iter().map(|filing| (*filing).clone()).collect(),
+                        denominator_ticks: row
+                            .denominator_ticks
+                            .expect("ranked listing has a denominator"),
+                        multiple_ticks: row.multiple_ticks.expect("ranked listing has a multiple"),
+                    });
+                    selected.push(listing_id.clone());
+                }
+                Ok(RankingDecision {
+                    at,
+                    eligible_count: ranked,
+                    missing_count: rows.len() - ranked,
+                    selected,
+                })
+            })?;
+        Ok(CrossSectionValuationReport {
+            replay: outcome.report,
+            selections,
+        })
+    }
+
     pub fn cross_section_replay(
         &self,
         liquidity: &LiquidityTape,
@@ -625,10 +724,36 @@ impl PriceBook<'_> {
         config: CrossSectionConfig,
         corporate: Option<&CorporateReports<'_>>,
     ) -> Result<ReplayOutcome, String> {
+        self.run_ranked_cross_section(liquidity, config, corporate, config.decisions()?, |at| {
+            let candidates = self.screen(at - i64::from(config.lookback_seconds), at, at)?;
+            let ranked = candidates
+                .iter()
+                .take_while(|row| row.rank.is_some())
+                .count();
+            Ok(RankingDecision {
+                at,
+                eligible_count: ranked,
+                missing_count: candidates.len() - ranked,
+                selected: candidates
+                    .iter()
+                    .take(ranked.min(config.top_listings))
+                    .map(|row| row.listing.listing_id.clone())
+                    .collect(),
+            })
+        })
+    }
+
+    fn run_ranked_cross_section(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        corporate: Option<&CorporateReports<'_>>,
+        count: usize,
+        mut rank: impl FnMut(i64) -> Result<RankingDecision, String>,
+    ) -> Result<ReplayOutcome, String> {
         if liquidity.universe_name() != self.universe.name() {
             return Err("Liquidity and price inputs must use the same universe.".into());
         }
-        let count = config.decisions()?;
         let step = i64::from(config.decision_seconds);
         let account_currency = corporate.map_or("", |reports| reports.currency);
         let successors = corporate.and_then(|reports| reports.successors.as_ref());
@@ -724,7 +849,9 @@ impl PriceBook<'_> {
                 break;
             }
             advance(&mut replay, at)?;
-            decisions.push(replay.decide(at, config)?);
+            let decision = rank(at)?;
+            replay.apply_decision(&decision, config)?;
+            decisions.push(decision);
         }
         advance(&mut replay, config.known_at)?;
         let membership: BTreeMap<_, _> = self

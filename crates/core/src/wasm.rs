@@ -1931,7 +1931,36 @@ pub extern "C" fn mw_cross_section_with_distributions(
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_cross_section_valuation_replay(
+    membership_bytes: usize,
+    price_bytes: usize,
+    liquidity_bytes: usize,
+    dividend_bytes: usize,
+    delisting_bytes: usize,
+    successor_bytes: usize,
+    links_bytes: usize,
+    filings_bytes: usize,
+    caps_bytes: usize,
+) -> u32 {
+    process(|input| {
+        cross_section_input(
+            input,
+            membership_bytes,
+            price_bytes,
+            Some((
+                liquidity_bytes,
+                dividend_bytes,
+                Some(delisting_bytes),
+                Some(successor_bytes),
+            )),
+            CrossSectionOutput::Valuation([links_bytes, filings_bytes, caps_bytes]),
+        )
+    })
+}
+
 enum CrossSectionOutput {
+    Valuation([usize; 3]),
     Replay,
     Walk,
     SuccessorJournal,
@@ -1965,6 +1994,14 @@ fn cross_section_input(
     } else {
         (None, csvs)
     };
+    let (valuation_settings, csvs) = if matches!(mode, CrossSectionOutput::Valuation(_)) {
+        let (settings, csvs) = csvs
+            .split_once('\n')
+            .ok_or("Supply valuation ranking settings.")?;
+        (settings, csvs)
+    } else {
+        ("", csvs)
+    };
     let (membership, rest) = csvs
         .split_at_checked(membership_bytes)
         .ok_or("Invalid membership data.")?;
@@ -1991,6 +2028,30 @@ fn cross_section_input(
     };
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
+    let (valuation, rest) =
+        if let CrossSectionOutput::Valuation([links_bytes, filings_bytes, caps_bytes]) = mode {
+            let (metric, basis) = valuation_settings
+                .split_once(',')
+                .ok_or("Supply valuation metric and basis.")?;
+            let (links, rest) = rest
+                .split_at_checked(links_bytes)
+                .ok_or("Invalid issuer link data.")?;
+            let (filings, rest) = rest
+                .split_at_checked(filings_bytes)
+                .ok_or("Invalid filing data.")?;
+            let (caps, rest) = rest
+                .split_at_checked(caps_bytes)
+                .ok_or("Invalid market cap data.")?;
+            let sources = (
+                links,
+                FinancialBook::parse(filings, caps)?,
+                crate::ValuationScreenMetric::parse(metric)?,
+                crate::ValuationScreenBasis::parse(basis)?,
+            );
+            (Some(sources), rest)
+        } else {
+            (None, rest)
+        };
     let report = if let Some((liquidity_bytes, dividend_bytes, delisting_bytes, successor_bytes)) =
         reports
     {
@@ -2012,6 +2073,33 @@ fn cross_section_input(
             delistings,
             account_currency: currency,
         };
+        if let Some((issuer_links, financials, metric, basis)) = &valuation {
+            if currency.is_empty()
+                && [dividends, delistings, successors, capital_returns]
+                    .iter()
+                    .any(|csv| !csv.is_empty())
+            {
+                return Err("Supply the paper account currency for corporate reports.".into());
+            }
+            let result = book.cross_section_valuation_replay(
+                &tape,
+                query,
+                crate::CrossSectionValuationSources {
+                    issuer_links,
+                    financials,
+                    metric: *metric,
+                    basis: *basis,
+                },
+                (!currency.is_empty()).then_some(crate::CrossSectionDistributionSources {
+                    actions: corporate,
+                    successor_shares: successors,
+                    capital_returns,
+                }),
+            )?;
+            let mut text = encode_cross_section(result.replay);
+            write_cross_section_valuation(&mut text, result.selections);
+            return Ok(text.into_bytes());
+        }
         if let Some(settings) = fold_settings {
             let [training, test, candidates] = settings
                 .splitn(3, ',')
@@ -2075,6 +2163,41 @@ fn cross_section_input(
         book.cross_section_replay(&tape, query)?
     };
     Ok(encode_cross_section(report).into_bytes())
+}
+
+fn write_cross_section_valuation(
+    text: &mut String,
+    selections: Vec<crate::CrossSectionValuationSelection>,
+) {
+    use std::fmt::Write;
+    for row in selections {
+        let cap = row.market_cap;
+        write!(
+            text,
+            "Y\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            row.at,
+            row.listing_id,
+            row.issuer_id,
+            row.link_effective_at,
+            row.link_observed_at,
+            cap.source_id,
+            cap.observed_at,
+            cap.currency,
+            cap.ticks,
+            row.denominator_ticks,
+            row.multiple_ticks,
+        )
+        .unwrap();
+        for filing in row.filings {
+            write!(
+                text,
+                "\t{}\t{}\t{}",
+                filing.source_id, filing.published_at, filing.observed_at
+            )
+            .unwrap();
+        }
+        text.push('\n');
+    }
 }
 
 fn encode_cross_section_walk(folds: &[crate::CrossSectionFold]) -> String {

@@ -240,3 +240,7 @@ Use `compareSectorNetTotalReturnHeatmaps(membershipCsv, pricesCsv, sectorsCsv, q
 ## Sector valuation ranks
 
 Use `sectorValuationScreen` with sector classifications and the valuation inputs to compare point-in-time peers. Each group retains the entire sector count and exact median alongside the member rank and classification evidence. [Sector valuation SDK and wire format](../../docs/research-universe-screen.md#sector-valuation-ranks).
+
+## Valuation-ranked paper replay
+
+Call `engine.crossSectionValuationReplay(membership, prices, liquidity, from, through, known, config, valuation, actions?)` with the recorded execution liquidity and paper account settings. The `valuation` object supplies `issuerLinks`, `filings`, `caps`, `metric` and `basis`. The replay uses each decision as both cutoffs and returns the existing paper ledger fields with `valuationSelections`. Each selection preserves the exact capitalization, denominator and multiple as `bigint` and includes source IDs and observation times. [File formats and offline walkthrough](../../docs/cross-sectional-paper.md#valuation-ranked-paper-replay).

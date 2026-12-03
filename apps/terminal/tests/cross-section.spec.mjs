@@ -62,3 +62,61 @@ test('paper ranking replay delays fills and exports the exact receipt history of
   expect(await download()).toEqual(early)
   await expect.poll(() => catalogContents(page)).toEqual(original)
 })
+
+test('valuation ranking keeps historical picks when delayed data arrives', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Historical replay' }).click()
+  await page.getByRole('button', { name: 'Open universe replay' }).click()
+  await page.getByRole('button', { name: 'Start listing risk demo' }).click()
+  const screen = page.getByRole('region', { name: 'Universe screen' })
+  await screen.getByText('Cross-sectional paper replay', { exact: true }).click()
+  const replay = screen.getByRole('region', { name: 'Cross-sectional paper replay', exact: true })
+  await replay.getByRole('button', { name: 'Use sample valuation reports' }).click()
+  await expect(replay.getByLabel('Paper ranking signal')).toHaveValue('price-earnings')
+  await page.getByLabel('Effective time (UTC)').fill(utc(4))
+  const setKnown = async value => {
+    await page.getByLabel('Known time (UTC)').fill(value)
+    await page.getByRole('button', { name: 'Run as-of query' }).click()
+  }
+  const download = async () => {
+    const pending = page.waitForEvent('download')
+    await replay.getByRole('button', { name: 'Download paper replay' }).click()
+    const saved = await pending
+    expect(saved.suggestedFilename()).toBe('cross-sectional-valuation-replay.csv')
+    return await readFile(await saved.path(), 'utf8')
+  }
+
+  await setKnown(utc(1))
+  await replay.getByRole('button', { name: 'Run ranking replay' }).click()
+  await expect(replay.getByRole('status')).toHaveText('1 decisions · 1 paper receipts')
+  const early = await download()
+  expect(early).toContain('"A-CAP1"')
+  expect(early).not.toContain('B-CAP1-LATE')
+
+  await setKnown('2025-06-02T14:03:01Z')
+  const decisions = replay.getByRole('table', { name: 'Ranking decisions' }).locator('tbody tr')
+  await expect(decisions).toHaveCount(3)
+  await expect(decisions.nth(1).getByRole('cell').last()).toHaveText('B')
+  const receipts = replay.getByRole('table', { name: 'Cross-sectional paper receipts' }).locator('tbody tr')
+  await expect(receipts.filter({ hasText: 'Q-6' })).toHaveCount(1)
+  await expect(receipts.filter({ hasText: /Q-[135]/ })).toHaveCount(0)
+  await expect(replay.getByRole('table', { name: 'Ending paper positions' }).locator('tbody tr')).toContainText('B')
+
+  await setKnown(utc(7))
+  await expect(decisions).toHaveCount(4)
+  await expect(decisions.nth(3).getByRole('cell').last()).toHaveText('A')
+  await replay.getByText('Selected valuation evidence', { exact: true }).click()
+  const evidence = replay.getByRole('table', { name: 'Selected valuations' }).locator('tbody tr')
+  await expect(evidence.first()).toContainText('A-CAP1')
+  await expect(evidence.last()).toContainText('A-FY24-REVISED')
+  const [header, ...body] = (await download()).trimEnd().split('\r\n').map(line => line.split(','))
+  expect(body.every(row => row.length === header.length)).toBe(true)
+  const second = body.find(row => row[header.indexOf('row')] === 'valuation' && row[header.indexOf('cap_id')] === '"B-CAP2"')
+  expect(second[header.indexOf('multiple')]).toBe('8')
+
+  await setKnown(utc(1))
+  expect(await download()).toBe(early)
+})

@@ -7,11 +7,7 @@ use crate::{
     Filing, FinancialBook, MarketCap, Multiple, TrailingFourQuarters, UniverseAction, UniverseBook,
     UniverseChange,
 };
-use std::{
-    cmp::Ordering,
-    collections::{BTreeMap, BTreeSet},
-    fmt::Write,
-};
+use std::{cmp::Ordering, collections::BTreeMap, fmt::Write};
 
 const LINKS_HEADER: &str = "listing_id,issuer_id,effective_at,observed_at";
 
@@ -135,10 +131,19 @@ pub fn screen_universe_valuation<'a>(
     links_csv: &'a str,
     query: ValuationScreenQuery,
 ) -> Result<Vec<UniverseValuationRow<'a>>, String> {
+    let links = ValuationIssuerLinks::parse(universe, links_csv)?;
+    screen_with_issuer_links(universe, financials, &links, query)
+}
+
+pub(crate) fn screen_with_issuer_links<'a>(
+    universe: &'a UniverseBook,
+    financials: &'a FinancialBook,
+    links: &ValuationIssuerLinks<'a>,
+    query: ValuationScreenQuery,
+) -> Result<Vec<UniverseValuationRow<'a>>, String> {
     if !valid_second(query.effective_at) || !valid_second(query.known_at) {
         return Err("Use exact UTC valuation screen cutoffs.".into());
     }
-    let links = issuer_links(universe, links_csv, query)?;
     let mut rows = universe
         .as_of(query.effective_at, query.known_at)
         .into_iter()
@@ -147,7 +152,7 @@ pub fn screen_universe_valuation<'a>(
             valuation_row(
                 financials,
                 membership,
-                links.get(membership.listing_id.as_str()).copied(),
+                links.as_of(&membership.listing_id, query),
                 query,
             )
         })
@@ -176,51 +181,57 @@ pub fn screen_universe_valuation<'a>(
     Ok(rows)
 }
 
-fn issuer_links<'a>(
-    universe: &UniverseBook,
-    csv: &'a str,
-    query: ValuationScreenQuery,
-) -> Result<BTreeMap<&'a str, ListingIssuerLink<'a>>, String> {
-    let (_, records) = csv_rows(csv, &[LINKS_HEADER], "listing issuer link")?;
-    let listings = universe.listing_instruments();
-    let mut seen = BTreeSet::new();
-    let mut links = BTreeMap::<_, ListingIssuerLink>::new();
-    for record in records {
-        let (line, fields) = record?;
-        let error = |reason| format!("Listing issuer link line {line}: {reason}");
-        let [listing_id, issuer_id, effective, observed] = fields.as_slice() else {
-            return Err(error("Expected four fields."));
-        };
-        if !listings.contains_key(listing_id) || (!issuer_id.is_empty() && !valid_id(issuer_id)) {
-            return Err(error(
-                "Use a known listing ID and a stable issuer ID or blank.",
-            ));
+#[derive(Default)]
+pub(crate) struct ValuationIssuerLinks<'a>(
+    BTreeMap<&'a str, BTreeMap<(i64, i64), ListingIssuerLink<'a>>>,
+);
+
+impl<'a> ValuationIssuerLinks<'a> {
+    pub(crate) fn parse(universe: &UniverseBook, csv: &'a str) -> Result<Self, String> {
+        let (_, records) = csv_rows(csv, &[LINKS_HEADER], "listing issuer link")?;
+        let listings = universe.listing_instruments();
+        let mut links = Self::default();
+        for record in records {
+            let (line, fields) = record?;
+            let error = |reason| format!("Listing issuer link line {line}: {reason}");
+            let [listing_id, issuer_id, effective, observed] = fields.as_slice() else {
+                return Err(error("Expected four fields."));
+            };
+            if !listings.contains_key(listing_id) || (!issuer_id.is_empty() && !valid_id(issuer_id))
+            {
+                return Err(error(
+                    "Use a known listing ID and a stable issuer ID or blank.",
+                ));
+            }
+            let effective_at = exact_utc(effective)
+                .ok_or_else(|| error("Use an exact UTC effective timestamp."))?;
+            let observed_at = exact_utc(observed)
+                .ok_or_else(|| error("Use an exact UTC observation timestamp."))?;
+            let link = ListingIssuerLink {
+                issuer_id: (!issuer_id.is_empty()).then_some(*issuer_id),
+                effective_at,
+                observed_at,
+            };
+            if links
+                .0
+                .entry(listing_id)
+                .or_default()
+                .insert((effective_at, observed_at), link)
+                .is_some()
+            {
+                return Err(error("Duplicate listing, effective and observation times."));
+            }
         }
-        let effective_at =
-            exact_utc(effective).ok_or_else(|| error("Use an exact UTC effective timestamp."))?;
-        let observed_at =
-            exact_utc(observed).ok_or_else(|| error("Use an exact UTC observation timestamp."))?;
-        let key = (effective_at, observed_at);
-        if !seen.insert((*listing_id, key)) {
-            return Err(error("Duplicate listing, effective and observation times."));
-        }
-        if effective_at <= query.effective_at
-            && observed_at <= query.known_at
-            && links
-                .get(listing_id)
-                .is_none_or(|current| key > (current.effective_at, current.observed_at))
-        {
-            links.insert(
-                *listing_id,
-                ListingIssuerLink {
-                    issuer_id: (!issuer_id.is_empty()).then_some(*issuer_id),
-                    effective_at,
-                    observed_at,
-                },
-            );
-        }
+        Ok(links)
     }
-    Ok(links)
+
+    fn as_of(&self, listing: &str, query: ValuationScreenQuery) -> Option<ListingIssuerLink<'a>> {
+        self.0
+            .get(listing)?
+            .range(..=(query.effective_at, i64::MAX))
+            .rev()
+            .find_map(|(_, link)| (link.observed_at <= query.known_at).then_some(*link))
+    }
 }
 
 fn valuation_row<'a>(

@@ -1116,6 +1116,33 @@ export interface CrossSectionActions {
   capitalReturns?: string;
 }
 
+export interface CrossSectionValuationSources {
+  issuerLinks: string;
+  filings: string;
+  caps: string;
+  metric: UniverseValuationMetric;
+  basis: UniverseValuationBasis;
+}
+
+export interface CrossSectionValuationSelection {
+  at: number;
+  listingId: string;
+  issuerId: string;
+  linkEffectiveAt: number;
+  linkObservedAt: number;
+  capId: string;
+  capObservedAt: number;
+  currency: string;
+  capTicks: bigint;
+  denominatorTicks: bigint;
+  multipleTicks: bigint;
+  filings: { id: string; publishedAt: number; observedAt: number }[];
+}
+
+export interface CrossSectionValuationReport extends CrossSectionReport {
+  valuationSelections: CrossSectionValuationSelection[];
+}
+
 export interface CrossSectionWalkConfig {
   trainingDecisions: string;
   testDecisions: string;
@@ -2086,6 +2113,9 @@ export interface MarketCore {
   listingDownsideRisk(membership: string, prices: string, leftId: string, rightId: string, query: ListingRiskQuery): ListingDownsideRiskPoint[];
   crossSectionReplay(membership: string, prices: string, liquidity: string, from: string,
     through: string, known: string, config: CrossSectionConfig, actions?: CrossSectionActions): CrossSectionReport;
+  crossSectionValuationReplay(membership: string, prices: string, liquidity: string, from: string,
+    through: string, known: string, config: Omit<CrossSectionConfig, 'lookbackSeconds'>,
+    valuation: CrossSectionValuationSources, actions?: CrossSectionActions): CrossSectionValuationReport;
   crossSectionSuccessorDeliveryJournal(membership: string, prices: string, liquidity: string, from: string,
     through: string, known: string, config: CrossSectionConfig, actions: CrossSectionActions): PaperSuccessorDeliveryPosting[];
   crossSectionWalk(membership: string, prices: string, liquidity: string, from: string,
@@ -2383,6 +2413,9 @@ interface MarketExports extends WebAssembly.Exports {
   mw_paper_depth_index(controlsBytes: number): number;
   mw_paper_depth_replay(controlsBytes: number): number;
   mw_cross_section_replay(membershipBytes: number, priceBytes: number): number;
+  mw_cross_section_valuation_replay(membershipBytes: number, priceBytes: number, liquidityBytes: number,
+    dividendBytes: number, delistingBytes: number, successorBytes: number, linksBytes: number,
+    filingsBytes: number, capsBytes: number): number;
   mw_cross_section_actions(membershipBytes: number, priceBytes: number, liquidityBytes: number, dividendBytes: number): number;
   mw_cross_section_walk(membershipBytes: number, priceBytes: number, liquidityBytes: number, dividendBytes: number): number;
   mw_cross_section_with_successors(membershipBytes: number, priceBytes: number, liquidityBytes: number,
@@ -2584,6 +2617,69 @@ function decodeSuccessorDelivery(fields: string[]): PortfolioSuccessorDeliveryPo
     delta: { numerator: BigInt(delta), denominator: Number(denom) },
     balance: { numerator: BigInt(balance), denominator: Number(balanceDenom) },
   };
+}
+
+function decodeCrossSectionReplay(text: string, selections?: CrossSectionValuationSelection[]): CrossSectionReport {
+  const [header, ...rows] = text.slice(0, -1).split('\n');
+  const [tag, cash, reserved, fees, turnover, equity, withholding] = header.split('\t');
+  if (tag !== 'H') throw new Error('Invalid cross-sectional replay summary.');
+  const report: CrossSectionReport = { cash: BigInt(cash), reservedCash: BigInt(reserved),
+    fees: BigInt(fees), turnover: BigInt(turnover), equity: equity ? BigInt(equity) : null,
+    decisions: [], positions: [], receipts: [], dividendPostings: [], delistingClaims: [], delistingPostings: [],
+    successorClaims: [], capitalReturnClaims: [], capitalReturnPostings: [] };
+  if (withholding === '1') report.hasReportedDividendWithholding = true;
+  for (const row of rows) {
+    const [type, a, b, c, d] = row.split('\t', 5);
+    if (type === 'D') report.decisions.push({ at: Number(a), eligible: Number(b),
+      missing: Number(c), selected: d ? d.split(',') : [] });
+    else if (type === 'P') report.positions.push({ listingId: a, shares: BigInt(b),
+      cost: BigInt(c), mark: d ? BigInt(d) : null });
+    else if (type === 'E') report.receipts.push({ listingId: a, side: b,
+      ...decodePaperReceipt(row.split('\t').slice(3)) });
+    else if (type === 'V' || type === 'R') {
+      const [, listingId, actionId, posted, observed, ex, pay, shares, currency, cash, receipt, gross, withheld] = row.split('\t');
+      const posting = { listingId, postedAt: Number(posted),
+        observedAt: Number(observed), exAt: Number(ex), payAt: Number(pay), shares: BigInt(shares),
+        currency, cashDelta: BigInt(cash), receiptId: receipt || null };
+      if (type === 'V') report.dividendPostings.push({ ...posting, dividendId: actionId,
+        ...(gross === undefined ? {} : { grossDelta: BigInt(gross), withholdingDelta: BigInt(withheld) }) });
+      else report.capitalReturnPostings.push({ ...posting, actionId });
+    } else if (type === 'K') {
+      const [, listingId, actionId, observed, ex, pay, shares, currency, amount, state, receipt] = row.split('\t');
+      report.capitalReturnClaims.push({ listingId, actionId, observedAt: Number(observed), exAt: Number(ex),
+        payAt: Number(pay), shares: BigInt(shares), currency, amount: BigInt(amount), state,
+        positionReceiptId: receipt || null });
+    } else if (type === 'C' || type === 'S') {
+      const [, listingId, changeId, effective, observed, terms, pay, shares, state, currency,
+        amount, posted, cash, receipt] = row.split('\t');
+      const claim = { listingId, changeId, effectiveAt: Number(effective), observedAt: Number(observed),
+        termsObservedAt: terms ? Number(terms) : null, payAt: pay ? Number(pay) : null, shares: BigInt(shares),
+        state, currency: currency || null, amount: amount ? BigInt(amount) : null };
+      if (type === 'C') report.delistingClaims.push(claim);
+      else report.delistingPostings.push({ claim, postedAt: Number(posted), cashDelta: BigInt(cash),
+        receiptId: receipt || null });
+    } else if (type === 'X') {
+      const [, listingId, changeId, effective, observed, position, entitled, successorListing,
+        terms, deliver, ratio, shares, state, markObserved, mark, value] = row.split('\t');
+      report.successorClaims.push({ listingId, changeId, effectiveAt: Number(effective),
+        observedAt: Number(observed), positionAt: Number(position), entitledShares: BigInt(entitled),
+        successorListing, termsObservedAt: Number(terms), deliverAt: deliver ? Number(deliver) : null,
+        ratio, shares, state, markObservedAt: markObserved ? Number(markObserved) : null,
+        mark: mark ? BigInt(mark) : null, value: value ? BigInt(value) : null });
+    }
+    else if (type === 'Y' && selections) {
+      const [, at, listingId, issuerId, linkEffectiveAt, linkObservedAt, capId, capObservedAt, currency,
+        cap, denominator, multiple, ...sources] = row.split('\t');
+      const filings: CrossSectionValuationSelection['filings'] = [];
+      for (let i = 0; i < sources.length; i += 3) {
+        filings.push({ id: sources[i], publishedAt: Number(sources[i + 1]), observedAt: Number(sources[i + 2]) });
+      }
+      selections.push({ at: Number(at), listingId, issuerId, linkEffectiveAt: Number(linkEffectiveAt),
+        linkObservedAt: Number(linkObservedAt), capId, capObservedAt: Number(capObservedAt), currency,
+        capTicks: BigInt(cap), denominatorTicks: BigInt(denominator), multipleTicks: BigInt(multiple), filings });
+    } else throw new Error('Invalid cross-sectional replay row.');
+  }
+  return report;
 }
 
 function crossSectionSettings(config: CrossSectionConfig): string {
@@ -5670,57 +5766,25 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         screenInput([from, through, known], settings, membership, prices, liquidity);
         bytes = output(api.mw_cross_section_replay(membershipBytes, priceBytes));
       }
-      const text = decoder.decode(bytes);
-      const [header, ...rows] = text.slice(0, -1).split('\n');
-      const [tag, cash, reserved, fees, turnover, equity, withholding] = header.split('\t');
-      if (tag !== 'H') throw new Error('Invalid cross-sectional replay summary.');
-      const report: CrossSectionReport = { cash: BigInt(cash), reservedCash: BigInt(reserved),
-        fees: BigInt(fees), turnover: BigInt(turnover), equity: equity ? BigInt(equity) : null,
-        decisions: [], positions: [], receipts: [], dividendPostings: [], delistingClaims: [], delistingPostings: [],
-        successorClaims: [], capitalReturnClaims: [], capitalReturnPostings: [] };
-      if (withholding === '1') report.hasReportedDividendWithholding = true;
-      for (const row of rows) {
-        const [type, a, b, c, d] = row.split('\t', 5);
-        if (type === 'D') report.decisions.push({ at: Number(a), eligible: Number(b),
-          missing: Number(c), selected: d ? d.split(',') : [] });
-        else if (type === 'P') report.positions.push({ listingId: a, shares: BigInt(b),
-          cost: BigInt(c), mark: d ? BigInt(d) : null });
-        else if (type === 'E') report.receipts.push({ listingId: a, side: b,
-          ...decodePaperReceipt(row.split('\t').slice(3)) });
-        else if (type === 'V' || type === 'R') {
-          const [, listingId, actionId, posted, observed, ex, pay, shares, currency, cash, receipt, gross, withheld] = row.split('\t');
-          const posting = { listingId, postedAt: Number(posted),
-            observedAt: Number(observed), exAt: Number(ex), payAt: Number(pay), shares: BigInt(shares),
-            currency, cashDelta: BigInt(cash), receiptId: receipt || null };
-          if (type === 'V') report.dividendPostings.push({ ...posting, dividendId: actionId,
-            ...(gross === undefined ? {} : { grossDelta: BigInt(gross), withholdingDelta: BigInt(withheld) }) });
-          else report.capitalReturnPostings.push({ ...posting, actionId });
-        } else if (type === 'K') {
-          const [, listingId, actionId, observed, ex, pay, shares, currency, amount, state, receipt] = row.split('\t');
-          report.capitalReturnClaims.push({ listingId, actionId, observedAt: Number(observed), exAt: Number(ex),
-            payAt: Number(pay), shares: BigInt(shares), currency, amount: BigInt(amount), state,
-            positionReceiptId: receipt || null });
-        } else if (type === 'C' || type === 'S') {
-          const [, listingId, changeId, effective, observed, terms, pay, shares, state, currency,
-            amount, posted, cash, receipt] = row.split('\t');
-          const claim = { listingId, changeId, effectiveAt: Number(effective), observedAt: Number(observed),
-            termsObservedAt: terms ? Number(terms) : null, payAt: pay ? Number(pay) : null, shares: BigInt(shares),
-            state, currency: currency || null, amount: amount ? BigInt(amount) : null };
-          if (type === 'C') report.delistingClaims.push(claim);
-          else report.delistingPostings.push({ claim, postedAt: Number(posted), cashDelta: BigInt(cash),
-            receiptId: receipt || null });
-        } else if (type === 'X') {
-          const [, listingId, changeId, effective, observed, position, entitled, successorListing,
-            terms, deliver, ratio, shares, state, markObserved, mark, value] = row.split('\t');
-          report.successorClaims.push({ listingId, changeId, effectiveAt: Number(effective),
-            observedAt: Number(observed), positionAt: Number(position), entitledShares: BigInt(entitled),
-            successorListing, termsObservedAt: Number(terms), deliverAt: deliver ? Number(deliver) : null,
-            ratio, shares, state, markObservedAt: markObserved ? Number(markObserved) : null,
-            mark: mark ? BigInt(mark) : null, value: value ? BigInt(value) : null });
-        }
-        else throw new Error('Invalid cross-sectional replay row.');
+      return decodeCrossSectionReplay(decoder.decode(bytes));
+    },
+    crossSectionValuationReplay(membership, prices, liquidity, from, through, known, config, valuation, actions) {
+      const { issuerLinks, filings, caps, metric, basis } = valuation;
+      const { accountCurrency = '', dividends = '', delistings = '', successorShares = '', capitalReturns = '' } = actions ?? {};
+      if (actions && !/^[A-Z]{3}$/.test(accountCurrency)) throw new Error('Use a three-letter uppercase paper account currency.');
+      if (!['price-earnings', 'price-sales', 'price-book'].includes(metric) || !['annual', 'trailing'].includes(basis)) {
+        throw new Error('Choose a supported valuation metric and basis.');
       }
-      return report;
+      screenInput([from, through, known], crossSectionSettings({ ...config, lookbackSeconds: '0' }),
+        accountCurrency, '\n', metric, ',', basis, '\n', membership, prices, issuerLinks, filings, caps,
+        liquidity, dividends, delistings, successorShares, capitalReturns);
+      const bytes = output(api.mw_cross_section_valuation_replay(
+        encoder.encode(membership).length, encoder.encode(prices).length, encoder.encode(liquidity).length,
+        encoder.encode(dividends).length, encoder.encode(delistings).length, encoder.encode(successorShares).length,
+        encoder.encode(issuerLinks).length, encoder.encode(filings).length, encoder.encode(caps).length,
+      ));
+      const valuationSelections: CrossSectionValuationSelection[] = [];
+      return { ...decodeCrossSectionReplay(decoder.decode(bytes), valuationSelections), valuationSelections };
     },
     crossSectionSuccessorDeliveryJournal(membership, prices, liquidity, from, through, known, config, actions) {
       const { accountCurrency, dividends, delistings, successorShares = '', capitalReturns = '' } = actions;

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { CrossSectionConfig, CrossSectionReport, CrossSectionWalkConfig, MarketCore, PaperConfig, PaperReceipt } from './market-core'
+import type { CrossSectionConfig, CrossSectionReport, CrossSectionValuationSelection, CrossSectionWalkConfig, MarketCore, PaperConfig, PaperReceipt, UniverseValuationBasis, UniverseValuationMetric } from './market-core'
 import { CrossSectionWalk } from './CrossSectionWalk'
 import { PaperCapitalReturns } from './PaperCapitalReturns'
 import { SuccessorDeliveryLedger } from './SuccessorDeliveryLedger'
@@ -14,6 +14,17 @@ import demoDividends from '../../../crates/core/tests/fixtures/synthetic-cross-s
 import demoDelistings from '../../../crates/core/tests/fixtures/synthetic-cross-section-delisting.csv?raw'
 import demoSuccessors from '../../../crates/core/tests/fixtures/synthetic-paper-successor-shares.csv?raw'
 import demoCapitalReturns from '../../../crates/core/tests/fixtures/synthetic-paper-capital-returns.csv?raw'
+
+import demoValuationLinks from '../../../crates/core/tests/fixtures/synthetic-cross-section-valuation-links.csv?raw'
+import demoValuationFilings from '../../../crates/core/tests/fixtures/synthetic-cross-section-valuation-filings.csv?raw'
+import demoValuationCaps from '../../../crates/core/tests/fixtures/synthetic-cross-section-valuation-market-caps.csv?raw'
+import demoValuationLiquidity from '../../../crates/core/tests/fixtures/synthetic-cross-section-valuation-liquidity.csv?raw'
+
+const valuationFields = [
+  ['links', 'Paper issuer links CSV', demoValuationLinks],
+  ['filings', 'Paper financial filings CSV', demoValuationFilings],
+  ['caps', 'Paper market capitalizations CSV', demoValuationCaps],
+] as const
 
 const defaults: CrossSectionConfig = {
   decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4',
@@ -37,7 +48,13 @@ type CorporateReports = {
   accountCurrency: string; dividends: Source | null; delistings: Source | null; successorShares: Source | null
   capitalReturns: Source | null
 }
-type Run = { from: string; config: CrossSectionConfig; liquidity: Source; corporate: CorporateReports | null }
+type ValuationFile = typeof valuationFields[number][0]
+type ValuationReports = Record<ValuationFile, Source> & { metric: UniverseValuationMetric; basis: UniverseValuationBasis }
+type StrategyReport = CrossSectionReport & { valuationSelections?: CrossSectionValuationSelection[] }
+type Run = {
+  from: string; config: CrossSectionConfig; liquidity: Source; corporate: CorporateReports | null
+  valuation: ValuationReports | null
+}
 type ReplayProps = {
   core: MarketCore; membership: string; membershipSource: string; prices: string; priceSource: string;
   firstCutoff: string; effective: string; known: string; demo: boolean; corporateDemo?: boolean
@@ -58,6 +75,18 @@ async function readReport(file: File | null, prior: Source | null, label: string
   return { csv, name: file.name }
 }
 
+function calculateReplay(props: Pick<ReplayProps, 'core' | 'membership' | 'prices' | 'effective' | 'known'>, run: Run): StrategyReport {
+  const { core, membership, prices, effective, known } = props
+  const { liquidity, from, config, valuation } = run
+  const actions = calculationInputs(run.corporate)
+  if (valuation) {
+    const { metric, basis, links, filings, caps } = valuation
+    return core.crossSectionValuationReplay(membership, prices, liquidity.csv, from, effective, known,
+      config, { metric, basis, issuerLinks: links.csv, filings: filings.csv, caps: caps.csv }, actions)
+  }
+  return core.crossSectionReplay(membership, prices, liquidity.csv, from, effective, known, config, actions)
+}
+
 function money(value: bigint | null) {
   return value === null ? '—' : fixed(value, 6)
 }
@@ -65,10 +94,10 @@ function decimal(value: bigint | null) {
   return value === null ? '' : fixed(value, 6)
 }
 
-function downloadReplay(report: CrossSectionReport, run: Run, props: ReplayProps) {
+function downloadReplay(report: StrategyReport, run: Run, props: ReplayProps) {
   const { membershipSource, priceSource, effective, known } = props
-  const { config, liquidity, from } = run
-  const settings = [...rankingFields.map(([key]) => config[key]), ...accountFields.map(([key]) => config.paper[key])]
+  const { config, liquidity, from, valuation } = run
+  const settings = [...rankingFields.map(([key]) => valuation && key === 'lookbackSeconds' ? '' : config[key]), ...accountFields.map(([key]) => config.paper[key])]
   const prefix = [membershipSource, priceSource, liquidity.name, from, effective, known, ...settings].map(quoteText)
   const header = 'membership_source,price_source,liquidity_source,from_utc,effective_through_utc,known_through_utc,decision_seconds,lookback_seconds,top_listings,target_shares,limit_buffer_bps,participation_bps,starting_cash,position_limit,committed_cost_limit,fee_per_share,fee_per_order,row,observed_utc,listing,event_id,action,side,order_id,quote_id,price_utc,shares,price,outcome,cash_change,fee,realized_change,ranked,missing,selected,position_cost,cash,reserved_cash,fees,turnover,equity'
   const rows = [
@@ -83,8 +112,51 @@ function downloadReplay(report: CrossSectionReport, run: Run, props: ReplayProps
       decimal(row.price), row.status, decimal(row.cashDelta), decimal(row.fee), decimal(row.realizedDelta),
       ...Array<string>(9).fill('')]),
   ]
+  if (valuation) {
+    const sourceHeader = 'valuation_metric,valuation_basis,issuer_link_source,filing_source,market_cap_source,'
+    const evidenceHeader = ',issuer,link_effective_utc,link_observed_utc,cap_id,cap_observed_utc,currency,cap,denominator,multiple,filing_ids,filing_published_utc,filing_observed_utc'
+    const sources = [valuation.metric, valuation.basis, valuation.links.name, valuation.filings.name, valuation.caps.name].map(quoteText)
+    const selections = report.valuationSelections ?? []
+    const evidenceRows = selections.map(row => [...sources, ...prefix, 'valuation', utc(row.at), quoteText(row.listingId),
+      ...Array<string>(21).fill(''), quoteText(row.issuerId), utc(row.linkEffectiveAt), utc(row.linkObservedAt),
+      quoteText(row.capId), utc(row.capObservedAt), row.currency, decimal(row.capTicks), decimal(row.denominatorTicks),
+      decimal(row.multipleTicks), quoteText(row.filings.map(filing => filing.id).join(' ')),
+      quoteText(row.filings.map(filing => utc(filing.publishedAt)).join(' ')),
+      quoteText(row.filings.map(filing => utc(filing.observedAt)).join(' '))].join(','))
+    const csv = [sourceHeader + header + evidenceHeader,
+      ...rows.map(row => [...sources, ...prefix, ...row, ...Array<string>(12).fill('')].join(',')),
+      ...evidenceRows].join('\r\n') + '\r\n'
+    downloadFile('cross-sectional-valuation-replay.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    return
+  }
   const csv = [header, ...rows.map(row => [...prefix, ...row].join(','))].join('\r\n') + '\r\n'
   downloadFile('cross-sectional-paper-replay.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+}
+
+function ValuationSelections({ rows }: { rows: CrossSectionValuationSelection[] }) {
+  const [page, setPage] = useState(0)
+  const perPage = 50
+  const last = Math.max(0, Math.ceil(rows.length / perPage) - 1)
+  const current = Math.min(page, last)
+  if (!rows.length) return <p>No visible valuations met the ranking requirements.</p>
+  return <details>
+    <summary>Selected valuation evidence</summary>
+    <div className="replay-table-scroll" tabIndex={0} role="region" aria-label="Scrollable selected valuations">
+      <table className="universe-table" aria-label="Selected valuations">
+        <thead><tr><th scope="col">Decision UTC</th><th scope="col">Listing</th><th scope="col">Issuer</th>
+          <th scope="col">Multiple</th><th scope="col">Market cap source</th><th scope="col">Filing sources</th></tr></thead>
+        <tbody>{rows.slice(current * perPage, (current + 1) * perPage).map(row =>
+          <tr key={JSON.stringify([row.at, row.listingId])}><th scope="row">{utc(row.at)}</th><td>{row.listingId}</td>
+            <td>{row.issuerId}</td><td>{decimal(row.multipleTicks)}</td><td>{row.capId}</td>
+            <td>{row.filings.map(filing => filing.id).join(', ')}</td></tr>)}</tbody>
+      </table>
+    </div>
+    {last > 0 && <div className="universe-query">
+      <button type="button" className="outline" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous valuations</button>
+      <p>{current + 1} / {last + 1}</p>
+      <button type="button" className="outline" disabled={current === last} onClick={() => setPage(current + 1)}>Next valuations</button>
+    </div>}
+  </details>
 }
 
 function Receipts({ rows }: { rows: (PaperReceipt & { listingId: string; side: string })[] }) {
@@ -242,6 +314,10 @@ export function CrossSectionReplay(props: ReplayProps) {
   const [capitalReturns, setCapitalReturns] = useState<Source | null>(null)
   const [from, setFrom] = useState(() => utc(Date.parse(firstCutoff) / 1000 + 60))
   const [draft, setDraft] = useState(defaults)
+  const [metric, setMetric] = useState<UniverseValuationMetric | ''>('')
+  const [basis, setBasis] = useState<UniverseValuationBasis>('annual')
+  const [valuationFiles, setValuationFiles] = useState<Partial<Record<ValuationFile, File>>>({})
+  const [valuationSources, setValuationSources] = useState<Partial<Record<ValuationFile, Source>>>({})
   const [run, setRun] = useState<Run | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -259,8 +335,7 @@ export function CrossSectionReplay(props: ReplayProps) {
   const state = useMemo(() => {
     if (!run) return null
     try {
-      return { report: core.crossSectionReplay(membership, prices, run.liquidity.csv,
-        run.from, effective, known, run.config, calculationInputs(run.corporate)) }
+      return { report: calculateReplay({ core, membership, prices, effective, known }, run) }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not run the paper replay.' }
     }
@@ -282,9 +357,19 @@ export function CrossSectionReplay(props: ReplayProps) {
       const corporate = enableCorporate ? { accountCurrency: accountCurrency.trim(),
         dividends: dividendReport, delistings: delistingReport, successorShares: successorReport,
         capitalReturns: capitalReturnReport } : null
-      const next = { from: from.trim(), config: draft, liquidity, corporate }
-      core.crossSectionReplay(membership, prices, liquidity.csv, next.from, effective, known, draft,
-        calculationInputs(corporate))
+      let valuation: ValuationReports | null = null
+      if (metric) {
+        const [links, filings, caps] = await Promise.all(valuationFields.map(([key, label]) =>
+          readReport(valuationFiles[key] ?? null, valuationSources[key] ?? null, label, 2)))
+        if (!links || !filings || !caps) throw new Error('Supply issuer links, financial filings and market capitalizations.')
+        valuation = { metric, basis, links, filings, caps }
+      }
+      const next = { from: from.trim(), config: draft, liquidity, corporate, valuation }
+      calculateReplay(props, next)
+      if (valuation) {
+        setValuationSources(valuation)
+        setValuationFiles({})
+      }
       setRun(next)
       setSource(liquidity)
       setFile(null)
@@ -331,9 +416,42 @@ export function CrossSectionReplay(props: ReplayProps) {
               autoComplete="off" spellCheck={false} />
           </label>
         </div>
+        <div className="universe-query">
+          <label>Paper ranking signal
+            <select value={metric} disabled={busy} onChange={event => setMetric(event.target.value as typeof metric)}>
+              <option value="">Price return</option>
+              <option value="price-earnings">Price to earnings</option>
+              <option value="price-sales">Price to sales</option>
+              <option value="price-book">Price to book</option>
+            </select>
+          </label>
+          {metric && <label>Paper valuation basis
+            <select value={basis} disabled={busy} onChange={event => setBasis(event.target.value as typeof basis)}>
+              <option value="annual">Annual</option>
+              <option value="trailing">Trailing</option>
+            </select>
+          </label>}
+          {demo && <button type="button" className="outline" disabled={busy} onClick={() => {
+            setMetric('price-earnings')
+            setBasis('annual')
+            setValuationFiles({})
+            setValuationSources(Object.fromEntries(valuationFields.map(([key, , csv]) =>
+              [key, { csv, name: 'Synthetic valuation ' + key }])))
+            setSource({ csv: demoValuationLiquidity, name: 'Synthetic valuation liquidity' })
+            setFile(null)
+            setError('')
+          }}>Use sample valuation reports</button>}
+        </div>
+        {metric && <div className="universe-query">
+          {valuationFields.map(([key, label]) => <label key={key}>{label}
+            <input type="file" accept=".csv,text/csv" disabled={busy}
+              onChange={event => setValuationFiles({ ...valuationFiles, [key]: event.target.files?.[0] })} />
+            {valuationSources[key] && !valuationFiles[key] && <small>{valuationSources[key]?.name}</small>}
+          </label>)}
+        </div>}
         {source && !file && <p>Liquidity source {source.name}</p>}
         <div className="universe-query">
-          {rankingFields.map(([key, label]) => <label key={key}>{label}
+          {rankingFields.filter(([key]) => !metric || key !== 'lookbackSeconds').map(([key, label]) => <label key={key}>{label}
             <input required inputMode="numeric" value={draft[key]}
               onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
           </label>)}
@@ -418,6 +536,7 @@ export function CrossSectionReplay(props: ReplayProps) {
               <td>{row.eligible}</td><td>{row.missing}</td><td>{row.selected.join(', ') || '—'}</td></tr>)}</tbody>
           </table>
         </div>}
+        {report.valuationSelections && <ValuationSelections rows={report.valuationSelections} />}
         {!!report.positions.length && <div className="replay-table-scroll" tabIndex={0} role="region" aria-label="Scrollable ending positions">
           <table className="universe-table" aria-label="Ending paper positions">
             <thead><tr><th scope="col">Listing</th><th scope="col">Shares</th><th scope="col">Cost</th><th scope="col">Exact close</th></tr></thead>
@@ -439,7 +558,7 @@ export function CrossSectionReplay(props: ReplayProps) {
         ]} />}
         {run.corporate?.successorShares && <SuccessorClaims report={report} source={run.corporate.successorShares}
           currency={run.corporate.accountCurrency} props={props} />}
-        {run.corporate?.successorShares && <SuccessorDeliveryLedger title="Paper successor delivery journal"
+        {!run.valuation && run.corporate?.successorShares && <SuccessorDeliveryLedger title="Paper successor delivery journal"
           filename="paper-successor-delivery-journal.csv" calculate={calculateSuccessorJournal}
           effective={effective} known={known} showPositionReceipt sourceFields={[
             ['membership_source', props.membershipSource], ['price_source', props.priceSource],
@@ -450,7 +569,7 @@ export function CrossSectionReplay(props: ReplayProps) {
           ]} />}
         <button type="button" className="outline" onClick={() => downloadReplay(report, run, props)}>Download paper replay</button>
       </>}
-      {run && <CrossSectionWalk calculate={calculateWalk} metadata={[
+      {run && !run.valuation && <CrossSectionWalk calculate={calculateWalk} metadata={[
         ['membership_source', props.membershipSource], ['price_source', props.priceSource],
         ['liquidity_source', run.liquidity.name], ['dividend_source', run.corporate?.dividends?.name ?? ''],
         ['delisting_source', run.corporate?.delistings?.name ?? ''], ['account_currency', run.corporate?.accountCurrency ?? ''],

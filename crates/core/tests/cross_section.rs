@@ -726,3 +726,79 @@ fn unobserved_membership_never_enters_ranking_and_missing_marks_remain_explicit(
     assert!(incomplete.positions[0].mark.is_none());
     assert!(incomplete.equity.is_none());
 }
+
+#[test]
+fn valuation_replay_freezes_decision_evidence_and_gates_orders_on_visible_closes() {
+    use marketweft_core::{
+        CrossSectionValuationSources, FinancialBook, ValuationScreenBasis, ValuationScreenMetric,
+    };
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-valuation-liquidity.csv"),
+    )
+    .unwrap();
+    let financials = FinancialBook::parse(
+        include_str!("fixtures/synthetic-cross-section-valuation-filings.csv"),
+        include_str!("fixtures/synthetic-cross-section-valuation-market-caps.csv"),
+    )
+    .unwrap();
+    let start = universe.checkpoints()[0];
+    let book = PriceBook::parse(&universe, PRICES).unwrap();
+    let run = |known, through, top_listings| {
+        book.cross_section_valuation_replay(
+            &liquidity,
+            CrossSectionConfig {
+                through_at: start + through,
+                known_at: start + known,
+                lookback_seconds: 0,
+                top_listings,
+                ..settings(start, 6)
+            },
+            CrossSectionValuationSources {
+                financials: &financials,
+                issuer_links: include_str!("fixtures/synthetic-cross-section-valuation-links.csv"),
+                metric: ValuationScreenMetric::PriceEarnings,
+                basis: ValuationScreenBasis::Annual,
+            },
+            None,
+        )
+        .unwrap()
+    };
+    let early = run(60, 240, 1);
+    assert_eq!(early.replay.events.len(), 1);
+    assert_eq!(early.replay.decisions[0].eligible_count, 1);
+    assert_eq!(early.replay.decisions[0].missing_count, 1);
+    assert_eq!(early.selections[0].market_cap.source_id, "A-CAP1");
+    assert_eq!(early.selections[0].filings[0].source_id, "A-FY24");
+    assert_eq!(early.selections[0].multiple_ticks, 10 * i128::from(SCALE));
+
+    let late = run(420, 240, 1);
+    assert_eq!(late.replay.decisions[0], early.replay.decisions[0]);
+    assert_eq!(late.selections[0], early.selections[0]);
+    assert_eq!(late.replay.decisions[1].selected, ["B"]);
+    assert_eq!(late.replay.decisions[1].missing_count, 1);
+    assert!(late
+        .replay
+        .events
+        .iter()
+        .all(|row| row.listing_id != "B" || row.event.observed_at >= start + 180));
+    assert_eq!(late.replay.decisions[2].selected, ["B"]);
+    assert_eq!(late.replay.decisions[2].eligible_count, 2);
+    assert_eq!(late.replay.decisions[3].selected, ["A"]);
+    assert_eq!(late.selections[3].filings[0].source_id, "A-FY24-REVISED");
+    assert_eq!(late.selections[3].multiple_ticks, 12 * i128::from(SCALE));
+    let both = run(420, 240, 2);
+    assert_eq!(both.replay.decisions[2].selected, ["B", "A"]);
+    assert_eq!(both.selections[3].filings[0].observed_at, start + 180);
+    assert_eq!(both.selections[3].multiple_ticks, 20 * i128::from(SCALE));
+
+    let filled = run(181, 240, 1);
+    assert_eq!(filled.replay.positions[0].listing_id, "B");
+    assert_eq!(filled.replay.positions[0].shares, 4);
+    assert_eq!(filled.replay.cash, 669_300_000);
+    assert_eq!(filled.replay.fees, 2_700_000);
+    assert_eq!(filled.replay.turnover, 1_208_000_000);
+    assert_eq!(filled.replay.equity, None);
+    assert_eq!(late.replay.equity, Some(993_300_000));
+}

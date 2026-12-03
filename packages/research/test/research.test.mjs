@@ -1654,3 +1654,41 @@ test('sector valuation SDK preserves reclassifications, coverage and exact peer 
   assert.equal(ttm.groups[0].medianTicks, 2000000n)
   assert.equal(ttm.groups[0].listings[1].ranking.status, 'insufficient-quarters')
 })
+
+test('valuation paper replay reconciles later fills without revising historical choices', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, issuerLinks, filings, caps, dividends] = await Promise.all([
+    'listing-risk-membership', 'listing-risk-prices', 'cross-section-valuation-liquidity',
+    'cross-section-valuation-links', 'cross-section-valuation-filings', 'cross-section-valuation-market-caps',
+    'cross-section-dividends',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const utc = (minute, seconds = '00') => '2025-06-02T14:0' + minute + ':' + seconds + 'Z'
+  const run = (known, through = utc(4), actions) => engine.crossSectionValuationReplay(
+    membership, prices, liquidity, utc(1), through, known, {
+      paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+      decisionSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+    }, { issuerLinks, filings, caps, metric: 'price-earnings', basis: 'annual' }, actions,
+  )
+  const early = run(utc(1))
+  assert.deepEqual(early.receipts.map(row => row.kind), ['submit'])
+  assert.equal(early.valuationSelections[0].capId, 'A-CAP1')
+  assert.equal(early.valuationSelections[0].multipleTicks, 10_000_000n)
+  const filled = run(utc(3, '01'))
+  assert.deepEqual(filled.receipts.filter(row => row.kind === 'fill').map(row => row.sourceId), ['Q-2', 'Q-4', 'Q-6'])
+  assert.deepEqual([filled.cash, filled.fees, filled.turnover, filled.equity], [669_300_000n, 2_700_000n, 1_208_000_000n, null])
+  assert.equal(filled.positions[0].listingId, 'B')
+
+  const late = run(utc(7))
+  assert.deepEqual(late.decisions.map(row => row.selected), [['A'], ['B'], ['B'], ['A']])
+  assert.deepEqual(late.decisions.map(row => row.missing), [1, 1, 0, 1])
+  assert.deepEqual(late.valuationSelections.slice(0, 1), early.valuationSelections)
+  assert.deepEqual(late.valuationSelections.at(-1).filings, [{
+    id: 'A-FY24-REVISED', publishedAt: Date.parse(utc(1, '30')) / 1000, observedAt: Date.parse(utc(3)) / 1000,
+  }])
+  assert.equal(late.equity, 993_300_000n)
+  assert.deepEqual(run(utc(1)), early)
+  const corporate = run(utc(5), utc(5), { accountCurrency: 'USD', dividends, delistings: '' })
+  assert.deepEqual(corporate.decisions.slice(0, 4), late.decisions)
+  assert.equal(corporate.dividendPostings.length, 0)
+})

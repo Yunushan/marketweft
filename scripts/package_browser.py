@@ -294,6 +294,9 @@ with 5,000 basis points each. Run the same windows, then use 14:01 UTC
 for one move with a 100-basis-point rebalance fee to reconcile net value.
 Open Cross-sectional paper replay and use the sample liquidity, or load
 cross-section-liquidity.csv with the listing risk membership and prices.
+For valuation-ranked paper replay, load the same membership and price files
+and the four cross-section-valuation CSVs (issuer links, financial filings,
+market capitalizations and execution liquidity).
 Rewind knowledge from 14:06 to 14:01 UTC to compare reserved cash and fills.
 For walk-forward optimization, choose Use walk-forward sample liquidity
 or load cross-section-walk-liquidity.csv with the listing risk inputs.
@@ -533,6 +536,9 @@ def main():
     files["listing-risk-membership.csv"] = (fixture / "synthetic-listing-risk-membership.csv").read_bytes()
     files["listing-risk-prices.csv"] = (fixture / "synthetic-listing-risk-prices.csv").read_bytes()
     files["cross-section-liquidity.csv"] = (fixture / "synthetic-cross-section-liquidity.csv").read_bytes()
+    for name in ("links", "filings", "market-caps", "liquidity"):
+        key = f"cross-section-valuation-{name}.csv"
+        files[key] = (fixture / f"synthetic-{key}").read_bytes()
     files["cross-section-walk-liquidity.csv"] = (fixture / "synthetic-cross-section-walk-liquidity.csv").read_bytes()
     files["cross-section-membership.csv"] = (fixture / "synthetic-cross-section-membership.csv").read_bytes()
     files["cross-section-dividends.csv"] = (fixture / "synthetic-cross-section-dividends.csv").read_bytes()

@@ -1,0 +1,4 @@
+issuer_id,filing_id,period_kind,fiscal_start,fiscal_end,published_at,observed_at,currency,revenue,common_net_income,common_equity,operating_cash_flow
+SIM-ALFA,A-FY24,annual,2024-01-01,2024-12-31,2025-02-20T14:00:00Z,2025-02-20T14:00:00Z,USD,500,100,200,120
+SIM-ALFA,A-FY24-REVISED,annual,2024-01-01,2024-12-31,2025-06-02T14:01:30Z,2025-06-02T14:03:00Z,USD,500,50,200,120
+SIM-BETA,B-FY24,annual,2024-01-01,2024-12-31,2025-02-20T14:00:00Z,2025-02-20T14:00:00Z,USD,500,100,200,120
