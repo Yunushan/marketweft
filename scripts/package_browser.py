@@ -226,6 +226,9 @@ Choose Load close withdrawal demo, or use universe-close-withdrawals.csv.
 At effective 14:10 UTC, BETA's 14:17 withdrawal leaves the listing unranked.
 The 14:18 replacement returns it to first place. Rewind to recover the
 original close and rank.
+In Compare ranks at two cutoffs, use effective 14:10 UTC on both sides.
+Before known 14:17 shows the withdrawn target. After known 14:19 shows
+the withdrawn baseline. The comparison CSV carries both timestamps.
 Expand Market breadth history and run the 300-second grid through 14:27.
 At known 14:11:59 the 14:10 cumulative reading is 2. At known 14:12 it is 3.
 Download the exact interval counts and rewind to reproduce the earlier CSV.

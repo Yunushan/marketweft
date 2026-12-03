@@ -60,11 +60,11 @@ pub struct ScreenRow<'a> {
     pub return_units: Option<i128>,
 }
 
-/// Append withdrawal timestamps for rows that have one, preserving the legacy row layout otherwise.
-pub(crate) fn write_screen_withdrawals(output: &mut String, row: &ScreenRow<'_>) {
+/// Include the optional trailing timestamp fields only when a close was withdrawn.
+pub(crate) fn append_withdrawal_times(output: &mut String, times: &[Option<i64>]) {
     use std::fmt::Write;
-    if row.baseline_withdrawn_at.is_some() || row.current_withdrawn_at.is_some() {
-        for second in [row.baseline_withdrawn_at, row.current_withdrawn_at] {
+    if times.iter().any(Option::is_some) {
+        for second in times {
             output.push('\t');
             if let Some(second) = second {
                 write!(output, "{second}").unwrap();
@@ -177,6 +177,8 @@ pub struct ScreenComparisonLeg<'a> {
     pub return_units: Option<i128>,
     pub baseline: Option<PriceObservation>,
     pub current: Option<PriceObservation>,
+    pub baseline_withdrawn_at: Option<i64>,
+    pub current_withdrawn_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -447,6 +449,8 @@ impl<'a> PriceBook<'a> {
                 return_units: row.and_then(|row| row.return_units),
                 baseline: row.and_then(|row| row.baseline),
                 current: row.and_then(|row| row.current),
+                baseline_withdrawn_at: row.and_then(|row| row.baseline_withdrawn_at),
+                current_withdrawn_at: row.and_then(|row| row.current_withdrawn_at),
             }
         }
 

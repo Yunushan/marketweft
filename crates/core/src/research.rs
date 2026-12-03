@@ -2074,7 +2074,10 @@ fn screen_request(bytes: &[u8], include_breadth: bool) -> Result<String, String>
                 output.push('\t');
             }
         }
-        crate::screen::write_screen_withdrawals(&mut output, &row);
+        crate::screen::append_withdrawal_times(
+            &mut output,
+            &[row.baseline_withdrawn_at, row.current_withdrawn_at],
+        );
         output.push('\n');
     }
     Ok(output)
@@ -2133,7 +2136,7 @@ pub(crate) fn append_rank_comparison_rows(text: &mut String, rows: Vec<ScreenCom
             row.listing.listing_id, row.listing.instrument
         )
         .unwrap();
-        for leg in [row.before, row.after] {
+        for leg in [&row.before, &row.after] {
             text.push('\t');
             if let Some(change) = leg.membership {
                 write!(
@@ -2162,6 +2165,15 @@ pub(crate) fn append_rank_comparison_rows(text: &mut String, rows: Vec<ScreenCom
         if let Some(delta) = row.rank_move {
             write!(text, "{delta}").unwrap();
         }
+        crate::screen::append_withdrawal_times(
+            text,
+            &[
+                row.before.baseline_withdrawn_at,
+                row.before.current_withdrawn_at,
+                row.after.baseline_withdrawn_at,
+                row.after.current_withdrawn_at,
+            ],
+        );
         text.push('\n');
     }
 }

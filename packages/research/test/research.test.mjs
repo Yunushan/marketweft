@@ -1230,6 +1230,28 @@ test('the TypeScript SDK preserves target and baseline withdrawal times at indep
   assert.deepEqual(report('14:12:00'), original);
 });
 
+test('rank comparisons carry withdrawals independently and preserve a later replacement', async () => {
+  const read = name => readFile(new URL(`../../../crates/core/tests/fixtures/synthetic-${name}.csv`, import.meta.url), 'utf8');
+  const [membership, prices] = await Promise.all(['universe', 'universe-close-withdrawals'].map(read));
+  const engine = await createResearchEngine(wasm);
+  const utc = time => '2025-06-02T' + time + 'Z';
+  const instant = time => Date.parse(utc(time)) / 1000;
+  const cutoff = (known, effective = '14:10:00') => ({ effective: utc(effective), known: utc(known) });
+  const run = (left, right) => engine.compareUniverseRanks(membership, prices, utc('14:00:00'), left, right)
+    .find(row => row.listingId === 'BETA-001');
+  const withdrawn = cutoff('14:17:00');
+  const restored = cutoff('14:18:00');
+  const baseline = cutoff('14:19:00');
+  const both = run(withdrawn, baseline);
+  assert.deepEqual([both.before.currentWithdrawnAt, both.after.baselineWithdrawnAt, both.rankMove],
+    [instant('14:17:00'), instant('14:19:00'), null]);
+  assert.deepEqual(run(baseline, withdrawn).before, both.after);
+  assert.equal(run(withdrawn, restored).after.returnUnits, 140000n);
+  assert.equal(run(withdrawn, restored).after.currentWithdrawnAt, undefined);
+  assert.equal(run(withdrawn, cutoff('14:45:00', '14:45:00')).after.membership.state, 'delisted');
+  assert.deepEqual(run(withdrawn, baseline), both);
+});
+
 test('the TypeScript SDK screens effective members at an independent known cutoff', async () => {
   const fixture = name => new URL('../../../crates/core/tests/fixtures/synthetic-universe' + name, import.meta.url)
   const [membership, prices, research] = await Promise.all([

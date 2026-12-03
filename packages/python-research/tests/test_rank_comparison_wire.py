@@ -15,6 +15,11 @@ def wire_result(move="-1"):
 
 
 class RankComparisonWireTest(unittest.TestCase):
+    def test_rejects_withdrawal_time_when_the_same_endpoint_also_has_a_close(self):
+        contradictory = wire_result().rstrip(b"\n") + b"\t\t1748873820\t\t\n"
+        with self.assertRaisesRegex(ResearchError, "Invalid close withdrawal"):
+            _rank_comparison_result(contradictory)
+
     def test_exact_native_result_and_reject_inconsistent_movement(self):
         result = _rank_comparison_result(wire_result())
         self.assertEqual(result.universe, "DEMO-BASKET")

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { MarketCore, ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff, ScreenPrice } from './market-core'
 import { quoteText } from './chart-export'
@@ -25,18 +25,24 @@ function rankLabel(leg: ScreenComparisonLeg) {
   return 'Unranked'
 }
 
-function missingClose(leg: ScreenComparisonLeg) {
-  if (!isMember(leg) || leg.rank !== null) return undefined
-  if (!leg.baseline && !leg.current) return 'Missing both closes'
-  return !leg.baseline ? 'Missing baseline close' : 'Missing target close'
+function closeGaps(leg: ScreenComparisonLeg): string[] {
+  if (!isMember(leg) || leg.rank !== null) return []
+  if (!leg.baseline && !leg.current && leg.baselineWithdrawnAt === undefined && leg.currentWithdrawnAt === undefined) {
+    return ['Missing both closes']
+  }
+  const gaps: string[] = []
+  if (!leg.baseline) gaps.push(leg.baselineWithdrawnAt === undefined
+    ? 'Missing baseline close' : 'Baseline close withdrawn ' + utc(leg.baselineWithdrawnAt))
+  if (!leg.current) gaps.push(leg.currentWithdrawnAt === undefined
+    ? 'Missing target close' : 'Target close withdrawn ' + utc(leg.currentWithdrawnAt))
+  return gaps
 }
 
 function RankCell({ leg }: { leg: ScreenComparisonLeg }) {
-  const missing = missingClose(leg)
   return <td>
     {rankLabel(leg)}
     {leg.returnUnits !== null && <><br /><small>{fixed(leg.returnUnits, 4)}%</small></>}
-    {missing && <><br /><small>{missing}</small></>}
+    {closeGaps(leg).map(gap => <Fragment key={gap}><br /><small>{gap}</small></Fragment>)}
   </td>
 }
 
@@ -52,13 +58,22 @@ function evidence(leg: ScreenComparisonLeg) {
 }
 
 function exportComparison(report: Comparison) {
+  const withdrawalColumns = ['before_baseline_withdrawn_at', 'before_target_withdrawn_at',
+    'after_baseline_withdrawn_at', 'after_target_withdrawn_at']
+  const withdrawalTimes = (row: ScreenComparisonRow) => [
+    row.before.baselineWithdrawnAt, row.before.currentWithdrawnAt,
+    row.after.baselineWithdrawnAt, row.after.currentWithdrawnAt,
+  ]
+  const includeWithdrawals = report.rows.some(row => withdrawalTimes(row).some(time => time !== undefined))
   const header = ['listing_id', 'instrument', 'baseline_at', 'before_effective_at', 'before_known_at',
     'after_effective_at', 'after_known_at', 'membership_source', 'price_source', 'transition', 'rank_move',
-    ...['before', 'after'].flatMap(side => columns.map(column => side + '_' + column))]
+    ...['before', 'after'].flatMap(side => columns.map(column => side + '_' + column)),
+    ...(includeWithdrawals ? withdrawalColumns : [])]
   const rows = report.rows.map(row => [
     quoteText(row.listingId), quoteText(row.instrument), report.baseline, report.before.effective, report.before.known,
     report.after.effective, report.after.known, quoteText(report.membershipSource), quoteText(report.priceSource),
     movement(row).toLowerCase(), row.rankMove ?? '', ...evidence(row.before), ...evidence(row.after),
+    ...(includeWithdrawals ? withdrawalTimes(row).map(time => time === undefined ? '' : utc(time)) : []),
   ].join(','))
   downloadFile('universe-rank-comparison.csv', new Blob([
     [header.join(','), ...rows].join('\r\n') + '\r\n',

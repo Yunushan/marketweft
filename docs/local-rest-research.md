@@ -178,6 +178,8 @@ Send a JSON object to `POST /v1/universe/rank-comparison` using a screen credent
 
 The result echoes the five cutoffs and provides the universe ID, total row count, offset and next offset. Each row retains the listing ID, instrument and both snapshots. Each snapshot contains its membership status, change ID, effective and observation times, rank, return units and exact baseline and target closes with their observation times. Prices and returns use decimal strings. Missing values use JSON `null`. Both snapshots are ranked before slicing the union by stable listing ID. Reuse the same inputs and cutoffs when requesting the next page. [Rank comparison semantics and examples](research-universe-screen.md#compare-rank-snapshots).
 
+Each snapshot includes `baseline_withdrawn_at` or `current_withdrawn_at` when the corresponding close was withdrawn at that snapshot's known cutoff. The fields use Unix seconds and carry the same evidence over REST, resumed WebSocket and gRPC. A side with a withdrawal retains membership evidence and the other available close. [Compare withdrawn closes](universe-screen.md#compare-withdrawn-closes)
+
 ## Portfolio scenarios
 
 Send `POST /v1/universe/portfolio-scenarios` with a screen bearer credential. Supply the authorized UTF-8 CSV contents in `membership_csv` and `prices_csv`, and use exact `YYYY-MM-DDTHH:MM:SSZ` timestamps for `from_at`, `through_at` and `known_at`. The service uses the same limits and complete block rules as the terminal. [Portfolio scenario method and fixture](portfolio-scenarios.md).

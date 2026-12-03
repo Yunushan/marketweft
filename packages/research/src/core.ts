@@ -771,7 +771,8 @@ export interface UniverseScreenReport {
   rows: ScreenRow[];
 }
 
-export type ScreenComparisonLeg = Pick<ScreenRow, 'rank' | 'returnUnits' | 'baseline' | 'current'> & {
+export type ScreenComparisonLeg = Pick<ScreenRow,
+  'rank' | 'returnUnits' | 'baseline' | 'current' | 'baselineWithdrawnAt' | 'currentWithdrawnAt'> & {
   membership: { state: (typeof universeStatuses)[number]; changeId: string; effectiveAt: number; observedAt: number } | null;
 };
 export type ScreenComparisonRow = { listingId: string; instrument: string;
@@ -2534,9 +2535,13 @@ function decodeScreenRows(text: string): ScreenRow[] {
     return { listingId, instrument, rank: rank === '' ? null : Number(rank),
       returnUnits: change === '' ? null : BigInt(change), baseline: decodeScreenPrice(baseline),
       current: decodeScreenPrice(current),
-      ...(baselineWithdrawal ? { baselineWithdrawnAt: Number(baselineWithdrawal) } : {}),
-      ...(currentWithdrawal ? { currentWithdrawnAt: Number(currentWithdrawal) } : {}) };
+      ...decodeScreenWithdrawals(baselineWithdrawal, currentWithdrawal) };
   });
+}
+
+function decodeScreenWithdrawals(baseline?: string, current?: string) {
+  return { ...(baseline ? { baselineWithdrawnAt: Number(baseline) } : {}),
+    ...(current ? { currentWithdrawnAt: Number(current) } : {}) };
 }
 
 function decodeScreenPrice(field: string): ScreenPrice | null {
@@ -5243,7 +5248,8 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       screenInput([baselineAt, before.effective, before.known, after.effective, after.known], membership, prices);
       const text = decoder.decode(output(api.mw_compare_universe_ranks(encoder.encode(membership).length)));
       if (!text) return [];
-      const leg = ([change, rank, value, baseline, current]: string[]): ScreenComparisonLeg => {
+      const leg = ([change, rank, value, baseline, current]: string[],
+        baselineWithdrawal?: string, currentWithdrawal?: string): ScreenComparisonLeg => {
         const [state, changeId, effective, observed] = change.split(',');
         return {
           membership: change ? { state: universeStatuses[Number(state)], changeId,
@@ -5252,12 +5258,13 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
           returnUnits: value === '' ? null : BigInt(value),
           baseline: decodeScreenPrice(baseline),
           current: decodeScreenPrice(current),
+          ...decodeScreenWithdrawals(baselineWithdrawal, currentWithdrawal),
         };
       };
       return text.slice(0, -1).split('\n').map(line => {
         const fields = line.split('\t');
-        return { listingId: fields[0], instrument: fields[1], before: leg(fields.slice(2, 7)),
-          after: leg(fields.slice(7, 12)), rankMove: fields[12] === '' ? null : Number(fields[12]) };
+        return { listingId: fields[0], instrument: fields[1], before: leg(fields.slice(2, 7), fields[13], fields[14]),
+          after: leg(fields.slice(7, 12), fields[15], fields[16]), rankMove: fields[12] === '' ? null : Number(fields[12]) };
       });
     },
     universeScreen(membership, prices, baselineAt, effectiveAt, knownAt) {

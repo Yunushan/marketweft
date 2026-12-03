@@ -4,6 +4,53 @@ import { catalogContents } from './catalog-fixtures.mjs'
 
 const utc = time => '2025-06-02T' + time + 'Z'
 
+test('offline rank comparisons preserve each withdrawal timestamp and restore the evidence CSV on rewind', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  for (const name of ['Historical replay', 'Open universe replay', 'Start universe demo', 'Load close withdrawal demo']) {
+    await page.getByRole('button', { name, exact: true }).click()
+  }
+  const screen = page.getByRole('region', { name: 'Universe screen' })
+  const summary = screen.getByText('Compare ranks at two cutoffs', { exact: true })
+  await summary.click()
+  const panel = screen.locator('details').filter({ has: page.getByText('Compare ranks at two cutoffs', { exact: true }) })
+  const table = panel.getByRole('table', { name: 'Universe rank comparison', exact: true })
+  const beta = table.getByRole('row', { name: /BETA-001/ }).getByRole('cell')
+  async function compare(before, after, effective = '14:10:00') {
+    await panel.getByLabel('Before effective (UTC)').fill(utc('14:10:00'))
+    await panel.getByLabel('After effective (UTC)').fill(utc(effective))
+    await panel.getByLabel('Before known (UTC)').fill(utc(before))
+    await panel.getByLabel('After known (UTC)').fill(utc(after))
+    await panel.getByRole('button', { name: 'Compare ranks', exact: true }).click()
+  }
+  async function download() {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      panel.getByRole('button', { name: 'Download rank comparison CSV', exact: true }).click(),
+    ])
+    return readFile(await file.path(), 'utf8')
+  }
+  await compare('14:17:00', '14:19:00')
+  await expect(beta.nth(2)).toContainText('Target close withdrawn ' + utc('14:17:00'))
+  await expect(beta.nth(3)).toContainText('Baseline close withdrawn ' + utc('14:19:00'))
+  await expect(beta.nth(4)).toHaveText('—')
+  const original = await download()
+  const [header, , row] = original.trimEnd().split('\r\n').map(line => line.split(','))
+  expect(row[header.indexOf('before_target_withdrawn_at')]).toBe(utc('14:17:00'))
+  expect(row[header.indexOf('after_baseline_withdrawn_at')]).toBe(utc('14:19:00'))
+  expect(row[header.indexOf('after_target_close')]).toBe('57')
+  await compare('14:17:00', '14:18:00')
+  await expect(beta.nth(3)).toContainText('14%')
+  await expect(beta.nth(4)).toHaveText('—')
+  await compare('14:17:00', '14:45:00', '14:45:00')
+  await expect(beta.nth(3)).toHaveText('Delisted')
+  await expect(table.getByRole('row', { name: /BETA-002/ })).toContainText('Missing baseline close')
+  await compare('14:17:00', '14:19:00')
+  expect(await download()).toBe(original)
+})
+
 test('offline rank comparison keeps additions, missing closes, revisions, removals and ticker reuse distinct', async ({ page, context }) => {
   await page.goto('/')
   await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()

@@ -2362,6 +2362,15 @@ def _price(ticks: str, observed: str) -> ScreenPrice | None:
     return ScreenPrice(amount, _whole(observed))
 
 
+def _close_withdrawal(close: ScreenPrice | None, value: str) -> int | None:
+    if not value:
+        return None
+    time = _whole(value)
+    if close is not None or not _MIN_UTC_SECOND <= time <= _MAX_UTC_SECOND:
+        raise ResearchError("Invalid close withdrawal in screen evidence.")
+    return time
+
+
 def _screen_rows(universe: str, lines: list[str]) -> tuple[ScreenRow, ...]:
     if not _IDENTITY.fullmatch(universe) or len(lines) > 5000:
         raise ResearchError("Invalid universe identity or row limit in screen response.")
@@ -2376,12 +2385,10 @@ def _screen_rows(universe: str, lines: list[str]) -> tuple[ScreenRow, ...]:
         baseline, current = _price(*prices[:2]), _price(*prices[2:4])
         baseline_withdrawn = current_withdrawn = None
         if len(prices) == 6:
-            if not any(prices[4:]) or (baseline is not None and prices[4]) or (current is not None and prices[5]):
+            if not any(prices[4:]):
                 raise ResearchError("Invalid close withdrawal in universe screen response.")
-            baseline_withdrawn, current_withdrawn = (_whole(value) if value else None for value in prices[4:])
-            if any(value is not None and not _MIN_UTC_SECOND <= value <= _MAX_UTC_SECOND
-                   for value in (baseline_withdrawn, current_withdrawn)):
-                raise ResearchError("Invalid withdrawal timestamp in universe screen response.")
+            baseline_withdrawn = _close_withdrawal(baseline, prices[4])
+            current_withdrawn = _close_withdrawal(current, prices[5])
         if (bool(rank) != bool(units) or bool(rank) != (baseline is not None and current is not None)
                 or (units and not _WIDE.fullmatch(units))):
             raise ResearchError("Inconsistent rank or close in universe screen response.")
@@ -2856,6 +2863,8 @@ class ScreenComparisonLeg:
     return_units: int | None
     baseline: ScreenPrice | None
     current: ScreenPrice | None
+    baseline_withdrawn_at: int | None = None
+    current_withdrawn_at: int | None = None
 
 
 @dataclass(frozen=True)
@@ -2884,7 +2893,7 @@ def _rank_comparison_result(output: bytes) -> ScreenComparison:
             raise ResearchError("Invalid price evidence in rank comparison.")
         return _price(*parts)
 
-    def decode_leg(fields: list[str]) -> ScreenComparisonLeg:
+    def decode_leg(fields: list[str], withdrawals: list[str]) -> ScreenComparisonLeg:
         membership, rank, units, baseline, current = fields
         status = change = effective = observed = None
         if membership:
@@ -2897,21 +2906,24 @@ def _rank_comparison_result(output: bytes) -> ScreenComparison:
         first, last = close(baseline), close(current)
         if (bool(rank) != bool(units) or (units and not _WIDE.fullmatch(units))
                 or bool(rank) != (status == "member" and first is not None and last is not None)
-                or (status != "member" and (first is not None or last is not None))):
+                or (status != "member" and (first is not None or last is not None or any(withdrawals)))):
             raise ResearchError("Inconsistent rank or close in rank comparison.")
         rank_value = _whole(rank) if rank else None
         units_value = int(units) if units else None
         if (rank_value is not None and not 1 <= rank_value <= 5000
                 or units_value is not None and not -(1 << 127) <= units_value < (1 << 127)):
             raise ResearchError("Rank or return exceeds the rank comparison range.")
-        return ScreenComparisonLeg(status, change, effective, observed, rank_value, units_value, first, last)
+        return ScreenComparisonLeg(status, change, effective, observed, rank_value, units_value, first, last,
+                                   _close_withdrawal(first, withdrawals[0]), _close_withdrawal(last, withdrawals[1]))
 
     rows = []
     for line in lines:
         fields = line.split("\t")
-        if len(fields) != 13 or not _IDENTITY.fullmatch(fields[0]):
+        if (len(fields) not in (13, 17) or not _IDENTITY.fullmatch(fields[0])
+                or (len(fields) == 17 and not any(fields[13:]))):
             raise ResearchError("Invalid row in rank comparison.")
-        before, after = decode_leg(fields[2:7]), decode_leg(fields[7:12])
+        withdrawals = fields[13:] or [""] * 4
+        before, after = decode_leg(fields[2:7], withdrawals[:2]), decode_leg(fields[7:12], withdrawals[2:])
         delta = _whole(fields[12]) if fields[12] else None
         expected = None if before.rank is None or after.rank is None else before.rank - after.rank
         if delta != expected or (before.status != "member" and after.status != "member"):

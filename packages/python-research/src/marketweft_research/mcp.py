@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.43.0"
+SERVER_VERSION = "0.44.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -350,7 +350,7 @@ _RANK_LEG_PROPERTIES = {
     **{key: _SCREEN_ROW_PROPERTIES[key] for key in ("rank", "return_units", "baseline", "current")},
 }
 _RANK_LEG_SCHEMA = {
-    "type": "object", "properties": _RANK_LEG_PROPERTIES,
+    "type": "object", "properties": {**_RANK_LEG_PROPERTIES, **_SCREEN_WITHDRAWAL_PROPERTIES},
     "required": list(_RANK_LEG_PROPERTIES), "additionalProperties": False,
 }
 _RANK_ROW_PROPERTIES = {
@@ -2567,6 +2567,8 @@ class ResearchServer:
                 "effective_at": value.effective_at, "observed_at": value.observed_at,
                 "rank": value.rank, "return_units": None if value.return_units is None else str(value.return_units),
                 "baseline": _price(value.baseline), "current": _price(value.current),
+                **{field: time for field in _SCREEN_WITHDRAWAL_PROPERTIES
+                   if (time := getattr(value, field)) is not None},
             }
 
         page = report.rows[offset:offset + limit]

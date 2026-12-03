@@ -556,6 +556,91 @@ async fn withdrawn_rank_endpoint_matches_rest_and_resumed_websocket() {
 }
 
 #[tokio::test]
+async fn rank_withdrawal_comparison_keeps_both_sides_across_transports() {
+    let server = ResearchProcess::start(Settings::default());
+    let mut client = connect(&server).await;
+    let router = research_router(
+        "127.0.0.1:4174".parse().unwrap(),
+        Tokens::new(None, Some(SCREEN_TOKEN)).unwrap(),
+    )
+    .unwrap();
+    let route = "/v1/universe/rank-comparison";
+    let mut body = json!({
+        "membership_csv": MEMBERSHIP,
+        "prices_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-universe-close-withdrawals.csv"),
+        "baseline_at": "2025-06-02T14:00:00Z",
+        "before_effective_at": "2025-06-02T14:10:00Z", "before_known_at": "2025-06-02T14:17:00Z",
+        "after_effective_at": "2025-06-02T14:10:00Z", "after_known_at": "2025-06-02T14:19:00Z",
+        "limit": 1,
+    });
+    let query: RankComparisonQuery = serde_json::from_value(body.clone()).unwrap();
+    let first = client
+        .compare_universe_ranks(authorized(query, SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(first.rows[0].listing_id, "ALFA-001");
+    body["offset"] = json!(first.next_offset.unwrap());
+    let query: RankComparisonQuery = serde_json::from_value(body.clone()).unwrap();
+    let page = client
+        .compare_universe_ranks(authorized(query, SCREEN_TOKEN))
+        .await
+        .unwrap()
+        .into_inner();
+    let beta = &page.rows[0];
+    assert_eq!(beta.listing_id, "BETA-001");
+    assert_eq!(beta.rank_move, None);
+    let before = beta.before.as_ref().unwrap();
+    let after = beta.after.as_ref().unwrap();
+    assert_eq!(
+        before.current_withdrawn_at,
+        marketweft_core::parse_exact_utc("2025-06-02T14:17:00Z")
+    );
+    assert_eq!(
+        after.baseline_withdrawn_at,
+        marketweft_core::parse_exact_utc("2025-06-02T14:19:00Z")
+    );
+    assert_eq!(after.current.as_ref().unwrap().ticks, "57000000");
+    let expected = serde_json::to_value(&page).unwrap();
+    let response = router
+        .oneshot(
+            HttpRequest::post(route)
+                .header("host", "127.0.0.1:4174")
+                .header("authorization", format!("Bearer {SCREEN_TOKEN}"))
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), expected);
+    let mut request = format!(
+        "{}{route}/stream",
+        server.origin.replace("http://", "ws://")
+    )
+    .into_client_request()
+    .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        format!("Bearer {SCREEN_TOKEN}").parse().unwrap(),
+    );
+    let (mut stream, _) = connect_async(request).await.unwrap();
+    stream
+        .send(Message::Text(body.to_string().into()))
+        .await
+        .unwrap();
+    let frame = timeout(IO_DEADLINE, stream.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let actual = serde_json::from_str::<Value>(frame.to_text().unwrap()).unwrap();
+    assert_eq!(actual, json!({"type":"page", "page":expected}));
+}
+
+#[tokio::test]
 async fn compares_ranks_with_protobuf_presence_and_rest_parity() {
     let server = ResearchProcess::start(Settings::default());
     let mut client = connect(&server).await;

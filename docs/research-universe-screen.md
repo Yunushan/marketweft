@@ -149,11 +149,13 @@ report = engine.compare_universe_ranks(
 
 Call read-only MCP `compare_universe_ranks_as_of` with the same named fields as the Python method. The result includes all five applied times, the universe ID, total rows and the requested page. Close ticks and return units are decimal strings. Missing values are JSON `null`. The default page has up to 200 rows and `limit` accepts 1–1,000. To continue, keep the same CSV contents and times and pass `next_offset` as `offset`. Offsets run from 0 to 5,000. Membership remains bounded to 1 MiB and prices to 2 MiB.
 
+With the action-aware close CSV, each side exposes its own baseline and target withdrawal times in Unix seconds. In TypeScript the optional fields are `baselineWithdrawnAt` and `currentWithdrawnAt`. Python uses `baseline_withdrawn_at` and `current_withdrawn_at`, with `None` for absent evidence. MCP includes either field only while the withdrawal is visible on that side. [Offline withdrawal comparison](universe-screen.md#compare-withdrawn-closes)
+
 ### Native rank comparison protocol
 
 The Python SDK invokes `marketweft-research rank-compare`. Send eight tab-separated header fields followed by a newline and the membership and prices CSV bytes. The fields are `marketweft-rank-comparison`, `1`, membership byte size, baseline UTC, before effective UTC, before known UTC, after effective UTC and after known UTC.
 
-The response header contains the identifier, protocol and universe ID. Each of the following lines contains 13 tab-separated fields. The listing ID and instrument come first, then five fields for the before snapshot and five for the after snapshot, followed by rank movement. Each snapshot contains its membership evidence, rank, return units, baseline close and target close. Membership evidence is a comma-separated action code, change ID, effective UTC seconds and observed UTC seconds. Action codes are 0 for member, 1 for removed and 2 for delisted. Each close contains its integer ticks and observed UTC seconds separated by a comma. Empty fields represent unavailable values.
+The response header contains the identifier, protocol and universe ID. Each row starts with 13 tab-separated fields. The listing ID and instrument come first, then five fields for the before snapshot and five for the after snapshot, followed by rank movement. Each snapshot contains its membership evidence, rank, return units, baseline close and target close. Membership evidence is a comma-separated action code, change ID, effective UTC seconds and observed UTC seconds. Action codes are 0 for member, 1 for removed and 2 for delisted. Each close contains its integer ticks and observed UTC seconds separated by a comma. Empty fields represent unavailable values. A row with a withdrawal appends four Unix timestamp fields for the before baseline, before target, after baseline and after target. Fields without a withdrawal are empty.
 
 ## Gross total-return ranking
 

@@ -239,6 +239,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "#[serde(skip_serializing_if = \"Option::is_none\")]",
         )
         .field_attribute(
+            "RankComparisonLeg.baseline_withdrawn_at",
+            "#[serde(skip_serializing_if = \"Option::is_none\")]",
+        )
+        .field_attribute(
+            "RankComparisonLeg.current_withdrawn_at",
+            "#[serde(skip_serializing_if = \"Option::is_none\")]",
+        )
+        .field_attribute(
             "UniverseTotalReturnRankRow.missing_withholding_at",
             "#[serde(skip_serializing_if = \"Option::is_none\")]",
         )

@@ -77,6 +77,12 @@ The table joins the active listings from both sides by listing ID. It shows addi
 
 Download the comparison CSV for both cutoffs, exact close prices, their observation times, and the effective and known timestamps of the selected membership change. Results are ordered by listing ID. The prior comparison remains available after a malformed query. Changing the baseline or either source requires a new comparison.
 
+### Compare withdrawn closes
+
+Load the close withdrawal demo, open **Compare ranks at two cutoffs**, and set both effective times to 14:10 UTC on June 2, 2025. Use 14:17 for **Before known (UTC)** and 14:19 for **After known (UTC)**. BETA-001 shows a withdrawn target on the before side and a withdrawn baseline on the after side. Each side keeps its other available close. Rank movement is unavailable because both sides are unranked.
+
+Set the after knowledge cutoff to 14:18 to see the replacement put BETA-001 first at 14%. Set it back to 14:19 to restore the earlier comparison. If either snapshot contains a withdrawal, the CSV appends four withdrawal timestamp columns for the baseline and target of each side, with empty fields wherever a withdrawal is absent. [Withdrawal report format](#close-withdrawals) · [SDK and native evidence](research-universe-screen.md#compare-rank-snapshots)
+
 ## Gross total-return ranking
 
 In Universe screen, expand **Gross total-return ranking** and choose **Load total-return ranking demo**. Keep the baseline at 14:00:00 UTC on June 2, 2025. Set the effective and known times in the surrounding universe replay and run the as-of query. The rank uses members effective at the target close. It can use prices from before a listing joined when those prices were already known by the query cutoff.

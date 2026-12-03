@@ -104,6 +104,40 @@ class ScreenTest(unittest.TestCase):
         self.assertNotIn("current_withdrawn_at", pages[0]["rows"][0])
         self.assertEqual(pages[4], pages[0])
 
+    def test_rank_comparison_keeps_each_withdrawal_on_the_correct_side_across_mcp_pages(self):
+        inputs = {
+            "membership_csv": MEMBERSHIP, "prices_csv": WITHDRAWALS, "baseline_at": utc("14:00:00"),
+            "before_effective_at": utc("14:10:00"), "before_known_at": utc("14:17:00"),
+            "after_effective_at": utc("14:10:00"), "after_known_at": utc("14:19:00"),
+        }
+        comparison = self.engine.compare_universe_ranks(**inputs)
+        beta = comparison.rows[1]
+        self.assertEqual(beta.before.current_withdrawn_at, int(datetime.fromisoformat(utc("14:17:00")).timestamp()))
+        self.assertEqual(beta.after.baseline_withdrawn_at, int(datetime.fromisoformat(utc("14:19:00")).timestamp()))
+        self.assertEqual((beta.after.current.ticks, beta.rank_move), (57_000_000, None))
+
+        def call(id, offset, after):
+            return rpc("tools/call", id, {"name": "compare_universe_ranks_as_of", "arguments":
+                       dict(inputs, after_known_at=utc(after), limit=1, offset=offset)})
+
+        process = subprocess.run(
+            [sys.executable, "-B", "-m", "marketweft_research.mcp", "--engine", str(EXECUTABLE)],
+            input=wire(rpc("initialize", 0, INITIALIZE), rpc("notifications/initialized"),
+                       call(1, 0, "14:19:00"), call(2, 1, "14:19:00"),
+                       call(3, 1, "14:18:00"), call(4, 1, "14:19:00")),
+            capture_output=True, timeout=15, check=True,
+        )
+        self.assertEqual(process.stderr, b"")
+        replies = [json.loads(line)["result"] for line in process.stdout.splitlines()]
+        pages = [reply["structuredContent"] for reply in replies[1:]]
+        self.assertEqual(pages[0]["next_offset"], 1)
+        row = pages[1]["rows"][0]
+        self.assertEqual(row["before"]["current_withdrawn_at"], beta.before.current_withdrawn_at)
+        self.assertEqual(row["after"]["baseline_withdrawn_at"], beta.after.baseline_withdrawn_at)
+        self.assertNotIn("baseline_withdrawn_at", pages[2]["rows"][0]["after"])
+        self.assertEqual(pages[2]["rows"][0]["after"]["return_units"], "140000")
+        self.assertEqual(pages[3], pages[1])
+
     def test_market_breadth_replays_late_observation_removal_and_exact_rewind(self):
         def report(effective, known, baseline="14:00:00"):
             return self.engine.screen_universe_report(MEMBERSHIP, PRICES, baseline_at=utc(baseline),

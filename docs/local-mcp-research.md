@@ -34,6 +34,8 @@ When a close is withdrawn, the screen row includes `baseline_withdrawn_at` or `c
 
 Call `compare_universe_ranks_as_of` to compare two snapshots using a shared baseline and independent effective and known cutoffs. Each page retains membership and close evidence for both snapshots and gives rank movement when both ranks are available. [Rank comparison arguments and pagination](research-universe-screen.md#compare-rank-snapshots).
 
+The `before` and `after` objects each include optional `baseline_withdrawn_at` and `current_withdrawn_at` timestamps when the latest visible report withdrew that close. [Comparison example](universe-screen.md#compare-withdrawn-closes)
+
 The server negotiates protocol revision 2025-11-25 during initialization. A malformed RPC request returns a protocol error. A rejected tool query leaves the connection ready for another request. [MCP lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).
 
 ## Sector heatmaps

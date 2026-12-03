@@ -1164,6 +1164,8 @@ message RankComparisonLeg {
   optional string return_units = 6;
   Close baseline = 7;
   Close current = 8;
+  optional int64 baseline_withdrawn_at = 9;
+  optional int64 current_withdrawn_at = 10;
 }
 
 message RankComparisonRow {

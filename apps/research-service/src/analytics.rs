@@ -594,6 +594,8 @@ impl From<&ScreenComparisonLeg<'_>> for RankComparisonLeg {
             return_units: leg.return_units.map(|units| units.to_string()),
             baseline: close(leg.baseline),
             current: close(leg.current),
+            baseline_withdrawn_at: leg.baseline_withdrawn_at,
+            current_withdrawn_at: leg.current_withdrawn_at,
         }
     }
 }

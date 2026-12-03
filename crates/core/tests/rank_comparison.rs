@@ -67,3 +67,53 @@ fn comparisons_preserve_active_sets_delisting_identity_and_independent_observati
         .compare_ranks(START + 301, cutoff(300, 300), cutoff(600, 960))
         .is_err());
 }
+
+#[test]
+fn comparisons_keep_endpoint_withdrawals_on_each_active_side() {
+    let universe = parse_universe(include_str!("fixtures/synthetic-universe.csv")).unwrap();
+    let book = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-universe-close-withdrawals.csv"),
+    )
+    .unwrap();
+    let compare = |before, after| book.compare_ranks(START, before, after).unwrap();
+    let earlier = cutoff(600, 720);
+    let withdrawn = cutoff(600, 1020);
+    let replacement = cutoff(600, 1080);
+    let baseline_gap = cutoff(600, 1140);
+    let original = compare(earlier, withdrawn);
+    let beta = &original[1];
+    assert_eq!(beta.before.rank, Some(1));
+    assert_eq!(beta.before.return_units, Some(120_000));
+    assert_eq!(beta.after.current_withdrawn_at, Some(START + 1020));
+    assert_eq!(beta.after.baseline.unwrap().ticks, 50_000_000);
+    assert_eq!(
+        (beta.after.current, beta.after.rank, beta.rank_move),
+        (None, None, None)
+    );
+    let later = compare(withdrawn, replacement);
+    assert_eq!(later[1].before, beta.after);
+    assert_eq!(later[1].after.current_withdrawn_at, None);
+    assert_eq!(later[1].after.return_units, Some(140_000));
+    let sides = compare(withdrawn, baseline_gap);
+    assert_eq!(sides[1].before.current_withdrawn_at, Some(START + 1020));
+    assert_eq!(sides[1].after.baseline_withdrawn_at, Some(START + 1140));
+    assert_eq!(sides[1].after.current.unwrap().ticks, 57_000_000);
+    assert_eq!(sides[1].rank_move, None);
+    let reverse = compare(baseline_gap, withdrawn);
+    assert_eq!(reverse[1].before, sides[1].after);
+    assert_eq!(reverse[1].after, sides[1].before);
+    let relisted = compare(withdrawn, cutoff(2700, 2700));
+    let old = relisted
+        .iter()
+        .find(|row| row.listing.listing_id == "BETA-001")
+        .unwrap();
+    assert_eq!(old.after.membership.unwrap().action, UniverseAction::Delist);
+    assert_eq!(old.after.current_withdrawn_at, None);
+    let reused = relisted
+        .iter()
+        .find(|row| row.listing.listing_id == "BETA-002")
+        .unwrap();
+    assert_eq!(reused.after.baseline_withdrawn_at, None);
+    assert_eq!(compare(earlier, withdrawn), original);
+}

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.394.0 · Compare withdrawn closes
+
+- Native and WebAssembly rank comparisons match across 18 cutoff pairs, including reversed cutoffs, replacements and reused ticker identity. The portable browser restores both sides' evidence CSV byte for byte on rewind.
+- Scoped REST, resumed WebSocket and typed gRPC preserve the withdrawal time on the affected side. REST and read-only MCP match across 17 comparison pages. Legacy reports retain their existing fields.
+
 ## 0.393.0 · Universe close withdrawals
 
 - The offline screen verifies rank order before a withdrawal, while BETA-001 stays unranked, after the replacement, and after a known removal. Rewind restores the earlier close and rank. Gross and net linked ranks treat a withdrawn interior close as a gap until replacement.
