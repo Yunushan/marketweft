@@ -268,3 +268,5 @@ Call `crossSectionTotalReturnReplay` with membership, raw closes, recorded liqui
 ## Strategy cash-in-lieu
 
 Pass `{ currency, csv }` as the final optional argument to `crossSectionSplitReplay`, or pass `settlementsCsv` in the sources for `crossSectionTotalReturnReplay`. The result includes `fractionMovements` with exact cash deltas and the source and receipt evidence when a settlement changes the account. [Input format and demo](../../docs/cross-sectional-paper.md#strategy-cash-in-lieu).
+
+An eligible same-effective-time split ratio correction appears as a `correct-split` receipt. The current `splitPostings` row reflects the corrected ratio and basis. If a fractional settlement was already paid, `fractionMovements` records its reversal, followed by a new payment when the corrected fraction qualifies. [Split ratio corrections](../../docs/cross-sectional-paper.md#strategy-split-ratio-corrections).

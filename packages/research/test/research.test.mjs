@@ -1840,9 +1840,10 @@ test('total-return paper replay keeps calendar signals, raw quotes, and observed
 
 test('strategy cash-in-lieu reconciles revised reports in both split-aware replay modes', async () => {
   const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
-  const [membership, prices, liquidity, splits, splitsCsv, calendarCsv, dividendsCsv, settlementsCsv] = await Promise.all([
+  const [membership, prices, liquidity, splits, splitsCsv, calendarCsv, dividendsCsv, settlementsCsv, corrections] = await Promise.all([
     'listing-risk-membership', 'cross-section-split-prices', 'cross-section-split-liquidity', 'cross-section-split-reports',
     'cross-section-return-splits', 'cross-section-return-calendar', 'cross-section-return-dividends', 'cross-section-split-settlements',
+    'cross-section-return-split-corrections',
   ].map(fixture))
   const engine = await createResearchEngine(wasm)
   const at = time => '2025-06-02T14:' + time + 'Z'
@@ -1850,9 +1851,9 @@ test('strategy cash-in-lieu reconciles revised reports in both split-aware repla
     paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
     decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
   }
-  const run = known => engine.crossSectionTotalReturnReplay(
+  const run = (known, reports = splitsCsv) => engine.crossSectionTotalReturnReplay(
     membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
-    { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, settlementsCsv, net: true, lookbackSessions: 1 },
+    { currency: 'USD', calendarCsv, splitsCsv: reports, dividendsCsv, settlementsCsv, net: true, lookbackSessions: 1 },
   )
   const pending = run('04:04')
   assert.equal(pending.fractionMovements, undefined)
@@ -1876,4 +1877,14 @@ test('strategy cash-in-lieu reconciles revised reports in both split-aware repla
     at('01:00'), at('04:00'), at('04:05'), config, { currency: 'USD', csv: settlementsCsv })
   assert.equal(price.cash, 772_833_333n)
   assert.equal(price.fractionMovements[0].denominator, 3)
+  const corrected = run('04:08', corrections)
+  const posting = corrected.splitPostings.find(row => row.sourceId === 'A-REVERSE')
+  assert.equal(posting.sharesAfter, 2n)
+  assert.equal(posting.fractionNumerator, 2)
+  assert.deepEqual(corrected.fractionMovements.map(row => [row.numerator, row.denominator, row.cashDelta]), [
+    [1, 3, 10_333_333n], [1, 3, -10_333_333n], [2, 3, 20_666_667n],
+  ])
+  assert.equal(corrected.receipts.find(row => row.kind === 'correct-split').cashDelta, -10_333_333n)
+  assert.equal(run('04:12', corrections).cash, pending.cash)
+  assert.deepEqual(run('04:05', corrections), paid)
 })

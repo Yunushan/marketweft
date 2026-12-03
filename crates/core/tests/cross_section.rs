@@ -947,6 +947,17 @@ fn split_aware_replay_uses_observed_revisions_and_raw_execution_units() {
     assert_eq!(reverse.decisions[0], early.decisions[0]);
     assert_eq!(run(90, reports).unwrap(), early);
 
+    let earlier_reverse = reports.replace(
+        "14:04:00Z,2025-06-02T14:00:00Z,split,1,3",
+        "14:03:50Z,2025-06-02T14:00:00Z,split,1,3",
+    );
+    let known_before_decision = format!("{earlier_reverse}A,DEMO:ALFA,A-REVERSE,2025-06-02T14:00:00Z,2025-06-02T14:03:50Z,2025-06-02T14:03:55Z,split,1,4\n");
+    let changed_rank = run(240, &known_before_decision).unwrap();
+    assert_eq!(changed_rank.decisions[..3], reverse.decisions[..3]);
+    assert_eq!(reverse.decisions[3].selected, ["A"]);
+    assert_eq!(changed_rank.decisions[3].selected, ["B"]);
+    assert_eq!(changed_rank.split_postings[1].posting.fraction_numerator, 0);
+
     let revised = format!("{reports}A,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:04:10Z,split,4,2\n");
     assert_eq!(
         run(251, &revised).unwrap().split_postings,
@@ -957,6 +968,10 @@ fn split_aware_replay_uses_observed_revisions_and_raw_execution_units() {
     assert!(run(260, &cancelled)
         .unwrap_err()
         .contains("A-SPLIT changed after posting"));
+    let changed_after_fill = format!("{reports}A,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:03:30Z,split,3,1\n");
+    assert!(run(210, &changed_after_fill)
+        .unwrap_err()
+        .contains("reconcile fills"));
     let late_only = format!("{}\nA,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:02:15Z,split,2,1\n", reports.lines().next().unwrap());
     assert!(run(134, &late_only).is_ok());
     assert!(run(135, &late_only)
@@ -1068,7 +1083,7 @@ fn observed_cash_in_lieu_revises_then_reopens_fractional_basis() {
     .unwrap();
     let settlements = include_str!("fixtures/synthetic-cross-section-split-settlements.csv");
     let start = universe.checkpoints()[0];
-    let run = |known: i64, through: i64, cash_reports| {
+    let run_with_splits = |known: i64, through: i64, cash_reports, splits| {
         prices
             .cross_section_total_return_with_settlements(
                 &liquidity,
@@ -1084,9 +1099,7 @@ fn observed_cash_in_lieu_revises_then_reopens_fractional_basis() {
                     currency: "USD",
                     lookback_sessions: 1,
                     net: true,
-                    splits_csv: Some(include_str!(
-                        "fixtures/synthetic-cross-section-return-splits.csv"
-                    )),
+                    splits_csv: Some(splits),
                     dividends_csv: Some(include_str!(
                         "fixtures/synthetic-cross-section-return-dividends.csv"
                     )),
@@ -1096,6 +1109,8 @@ fn observed_cash_in_lieu_revises_then_reopens_fractional_basis() {
             .unwrap()
             .replay
     };
+    let splits = include_str!("fixtures/synthetic-cross-section-return-splits.csv");
+    let run = |known, through, cash_reports| run_with_splits(known, through, cash_reports, splits);
     let pending = run(244, 240, Some(settlements));
     assert_eq!(pending.cash, 763_500_000);
     assert_eq!(pending.equity, None);
@@ -1159,4 +1174,55 @@ fn observed_cash_in_lieu_revises_then_reopens_fractional_basis() {
     let due = run(240, 240, Some(&prepaid));
     assert_eq!(due.fraction_movements[0].posted_at, start + 240);
     assert_eq!(due.fraction_movements[0].report_observed_at, start + 210);
+
+    let corrections = include_str!("fixtures/synthetic-cross-section-return-split-corrections.csv");
+    let corrected = |known| run_with_splits(known, 240, Some(settlements), corrections);
+    assert_eq!(corrected(245), paid);
+    assert_eq!(corrected(247), run(247, 240, Some(settlements)));
+    let larger_claim = corrected(248);
+    let split = &larger_claim.split_postings[1];
+    assert_eq!(split.report_observed_at, start + 248);
+    assert_eq!(split.posting.shares_before, 4);
+    assert_eq!(split.posting.shares_after, 2);
+    assert_eq!(split.posting.fraction_numerator, 2);
+    assert_eq!(
+        split.posting.cost_after + split.posting.fraction_cost,
+        paid.split_postings[1].posting.cost_after + basis
+    );
+    assert_eq!(larger_claim.cash, 784_166_667);
+    assert!(paid.reserved_cash > 0);
+    assert_eq!(larger_claim.reserved_cash, 0);
+    assert_eq!(larger_claim.equity, Some(1_164_166_667));
+    assert_eq!(larger_claim.fraction_movements[1].cash_delta, -10_333_333);
+    assert_eq!(larger_claim.fraction_movements[2].cash_delta, 20_666_667);
+    assert!(matches!(
+        &larger_claim
+            .events
+            .iter()
+            .find(|event| event.event.id == split.posting.receipt_id)
+            .unwrap()
+            .event
+            .action,
+        PaperAction::CorrectSplit { .. }
+    ));
+    assert_eq!(&larger_claim.events[..paid.events.len()], paid.events);
+
+    let whole_only = corrected(252);
+    assert_eq!(whole_only.positions[0].shares, 2);
+    assert_eq!(whole_only.split_postings[1].posting.fraction_numerator, 0);
+    assert_eq!(whole_only.cash, pending.cash);
+    assert_eq!(
+        whole_only
+            .fraction_movements
+            .iter()
+            .map(|row| row.realized_delta)
+            .sum::<i128>(),
+        0
+    );
+    assert_eq!(
+        whole_only.fraction_movements.last().unwrap().cash_delta,
+        -30_000_000
+    );
+    assert_eq!(whole_only.decisions, paid.decisions);
+    assert_eq!(corrected(245), paid);
 }

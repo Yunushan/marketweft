@@ -306,4 +306,24 @@ test('offline strategy cash-in-lieu posts observed payment revisions and rewinds
   expect(rows[2][header.indexOf('report_currency')]).toBe('EUR')
   await at('05')
   expect(await csv()).toBe(early)
+
+  const corrections = await readFile(new URL(
+    '../../../crates/core/tests/fixtures/synthetic-cross-section-return-split-corrections.csv',
+    import.meta.url))
+  await replay.getByLabel('Paper split reports CSV').setInputFiles({
+    name: 'split-corrections.csv', mimeType: 'text/csv', buffer: corrections
+  })
+  await replay.getByRole('button', { name: 'Run ranking replay' }).click()
+  await expect(cash).toHaveText('773.833333')
+  const beforeCorrection = await csv()
+  await at('08')
+  await expect(cash).toHaveText('784.166667')
+  await expect(marked).toHaveText('1164.166667')
+  await expect(movements.getByRole('row', { name: /CIL-PAY/ })).toHaveCount(3)
+  await expect(movements.getByRole('row', { name: /CIL-PAY.*-10\.333333/ })).toHaveCount(1)
+  await at('12')
+  await expect(cash).toHaveText('763.5')
+  await expect(marked).toHaveText('1143.5')
+  await at('05')
+  expect(await csv()).toBe(beforeCorrection)
 })

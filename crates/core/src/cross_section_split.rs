@@ -147,7 +147,7 @@ struct ScheduledSplit<'a> {
     at: i64,
     listing: &'a str,
     row: &'a SplitRevision,
-    conflict: bool,
+    correction: bool,
 }
 
 pub(super) struct SplitReplay<'a>(Peekable<vec::IntoIter<ScheduledSplit<'a>>>);
@@ -172,18 +172,22 @@ impl<'a> SplitReplay<'a> {
                         at,
                         listing,
                         row,
-                        conflict: false,
+                        correction: false,
                     });
-                    if let Some(change) = revisions[index + 1..].iter().find(|next| {
-                        next.observed_at <= config.known_at
-                            && (next.effective_at != row.effective_at
-                                || !same_ratio(next.ratio, row.ratio))
-                    }) {
+                    for pair in revisions[index..]
+                        .windows(2)
+                        .take_while(|pair| pair[1].observed_at <= config.known_at)
+                        .filter(|pair| {
+                            pair[0].effective_at != pair[1].effective_at
+                                || !same_ratio(pair[0].ratio, pair[1].ratio)
+                        })
+                    {
+                        let change = &pair[1];
                         scheduled.push(ScheduledSplit {
                             at: change.observed_at,
                             listing,
                             row: change,
-                            conflict: true,
+                            correction: true,
                         });
                     }
                     break;
@@ -208,17 +212,24 @@ impl<'a> SplitReplay<'a> {
     pub(super) fn advance(
         &mut self,
         replay: &mut Replay<'_>,
-    ) -> Result<(&'a str, &'a str), String> {
+        settlements: Option<&mut super::settlement::SettlementReplay<'a>>,
+    ) -> Result<(), String> {
         let ScheduledSplit {
             at,
             listing,
             row,
-            conflict,
+            correction,
         } = self.0.next().expect("scheduled split");
-        if conflict {
-            return Err(format!("Listing {listing}: split {} changed after posting. Reconcile the paper history at that observation.", row.action_id));
-        }
+        let instrument = replay.aliases[listing].clone();
+        let previous = correction.then(|| {
+            replay
+                .ledger
+                .split_posting(&instrument, &row.action_id)
+                .expect("posted split")
+                .clone()
+        });
         if at > row.effective_at
+            && !correction
             && replay.holdings.is_some()
             && replay
                 .events
@@ -234,21 +245,47 @@ impl<'a> SplitReplay<'a> {
                                 | PaperAction::CorporateCash { .. }
                                 | PaperAction::CorporatePosition { .. }
                                 | PaperAction::Split { .. }
+                                | PaperAction::CorrectSplit { .. }
                         )
                 })
         {
             return Err(format!("Listing {listing}: split {} requires reconciliation of fills or cash postings between its effective and observed times.", row.action_id));
         }
-        let receipt = replay.record(
-            listing,
-            at,
+        let action = if let Some(previous) = &previous {
+            let Some(ratio) = row
+                .ratio
+                .filter(|_| row.effective_at == previous.effective_at)
+            else {
+                return Err(format!("Listing {listing}: split {} changed after posting. Reconcile a cancellation or effective-time change.", row.action_id));
+            };
+            if replay
+                .events
+                .iter()
+                .rev()
+                .take_while(|event| event.event.observed_at >= previous.observed_at)
+                .any(|event| {
+                    event.listing_id == listing
+                        && event.receipt.rejection.is_none()
+                        && matches!(event.event.action, PaperAction::CorporateCash { .. })
+                })
+            {
+                return Err(format!("Listing {listing}: split {} changed after posting. Reconcile dependent corporate cash.", row.action_id));
+            }
+            PaperAction::CorrectSplit {
+                instrument,
+                source_id: row.action_id.clone(),
+                effective_at: row.effective_at,
+                ratio,
+            }
+        } else {
             PaperAction::Split {
-                instrument: replay.aliases[listing].clone(),
+                instrument,
                 source_id: row.action_id.clone(),
                 effective_at: row.effective_at,
                 ratio: row.ratio.expect("scheduled split ratio"),
-            },
-        )?;
+            }
+        };
+        let receipt = replay.record(listing, at, action)?;
         if let Some(rejection) = receipt.rejection {
             let reason = if rejection == crate::PaperRejection::SplitAfterExecution {
                 "reconcile fills at or after its effective time"
@@ -261,7 +298,19 @@ impl<'a> SplitReplay<'a> {
             ));
         }
         replay.pending.remove(listing);
-        Ok((listing, &row.action_id))
+        if let Some(settlements) = settlements {
+            if let Some(previous) = previous {
+                settlements.record_split_correction(
+                    replay,
+                    listing,
+                    &row.action_id,
+                    &previous,
+                    &receipt,
+                );
+            }
+            settlements.reconcile(replay, listing, &row.action_id, at)?;
+        }
+        Ok(())
     }
 }
 

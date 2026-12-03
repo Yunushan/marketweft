@@ -1,5 +1,6 @@
 use super::{
-    PaperAccount, PaperEvent, PaperReceipt, Position, Rejection, Side, MAX_CASH_TICKS, MAX_SHARES,
+    Action, PaperAccount, PaperEvent, PaperReceipt, Position, Rejection, Side, MAX_CASH_TICKS,
+    MAX_SHARES,
 };
 use crate::{history::valid_second, universe::valid_id, Instrument, ShareRatio};
 
@@ -63,9 +64,7 @@ impl PaperAccount {
                 .ok()
                 .as_ref()
                 != Some(instrument)
-            || !(1..=MAX_RATIO_SHARES).contains(&ratio.new_shares)
-            || !(1..=MAX_RATIO_SHARES).contains(&ratio.old_shares)
-            || ratio.new_shares == ratio.old_shares
+            || !valid_ratio(ratio)
             || self.retired.contains_key(&key)
             || self.split_postings.contains_key(&posting_key)
             || self
@@ -83,6 +82,80 @@ impl PaperAccount {
             return Err(Rejection::SplitAfterExecution);
         }
         let position = self.positions.get(&key).copied().unwrap_or_default();
+        let posting =
+            Self::build_split(event, instrument, source_id, effective_at, ratio, position)?;
+        self.install_split(key, posting);
+        Ok(PaperReceipt::accepted())
+    }
+
+    pub(super) fn correct_split(
+        &mut self,
+        event: &PaperEvent,
+        instrument: &Instrument,
+        source_id: &str,
+        effective_at: i64,
+        ratio: ShareRatio,
+    ) -> Result<PaperReceipt, Rejection> {
+        let reject = Rejection::InvalidSplit;
+        let key = instrument.to_string();
+        let posting_key = (key.clone(), source_id.to_owned());
+        let previous = self.split_postings.get(&posting_key).ok_or(reject)?;
+        if !valid_ratio(ratio)
+            || !valid_second(event.observed_at)
+            || event.observed_at <= previous.observed_at
+            || effective_at != previous.effective_at
+            || self.last_split_effective.get(&key) != Some(&effective_at)
+            || self.retired.contains_key(&key)
+        {
+            return Err(reject);
+        }
+        let posted_index = self.indices[&previous.receipt_id];
+        if self.history[posted_index + 1..]
+            .iter()
+            .any(|(event, receipt)| {
+                receipt.rejection.is_none()
+                    && match &event.action {
+                        Action::Fill { order_id, .. } => {
+                            self.orders[order_id].instrument == *instrument
+                        }
+                        Action::CorporatePosition {
+                            instrument: changed,
+                            ..
+                        } => changed == instrument,
+                        _ => false,
+                    }
+            })
+        {
+            return Err(Rejection::SplitAfterExecution);
+        }
+        let basis = previous.cost_after + previous.fraction_cost;
+        let original = Position {
+            shares: previous.shares_before,
+            cost: basis,
+        };
+        let posting =
+            Self::build_split(event, instrument, source_id, effective_at, ratio, original)?;
+        let mut receipt = PaperReceipt::accepted();
+        if let Some(settlement) = &previous.settlement {
+            receipt.cash_delta = -settlement.cash;
+            receipt.realized_delta = previous.fraction_cost - settlement.cash;
+            self.inventory_cost += previous.fraction_cost;
+            self.cash += receipt.cash_delta;
+            self.realized += receipt.realized_delta;
+        }
+        self.install_split(key, posting);
+        Ok(receipt)
+    }
+
+    fn build_split(
+        event: &PaperEvent,
+        instrument: &Instrument,
+        source_id: &str,
+        effective_at: i64,
+        ratio: ShareRatio,
+        position: Position,
+    ) -> Result<SplitPosting, Rejection> {
+        let reject = Rejection::InvalidSplit;
         let scaled = position.shares * u64::from(ratio.new_shares);
         let denominator = u64::from(ratio.old_shares);
         let shares_after = scaled / denominator;
@@ -99,9 +172,23 @@ impl PaperAccount {
                 .ok_or(reject)?
                 / i128::from(scaled)
         };
-        let cost_after = position.cost - fraction_cost;
+        Ok(SplitPosting {
+            instrument: instrument.clone(),
+            source_id: source_id.to_owned(),
+            receipt_id: event.id.clone(),
+            effective_at,
+            observed_at: event.observed_at,
+            ratio,
+            shares_before: position.shares,
+            shares_after,
+            cost_after: position.cost - fraction_cost,
+            fraction_numerator,
+            fraction_cost,
+            settlement: None,
+        })
+    }
 
-        // No validation remains after this point. Invalidate pre-split resting orders.
+    fn install_split(&mut self, key: String, posting: SplitPosting) {
         if [Side::Buy, Side::Sell]
             .iter()
             .any(|side| self.working.contains_key(&(key.clone(), *side)))
@@ -109,43 +196,28 @@ impl PaperAccount {
             let orders: Vec<_> = self
                 .orders
                 .iter()
-                .filter(|(_, order)| &order.instrument == instrument && order.working())
+                .filter(|(_, order)| order.instrument == posting.instrument && order.working())
                 .map(|(id, _)| id.clone())
                 .collect();
             for id in orders {
                 self.cancel(&id).expect("selected order is working");
             }
         }
-        if shares_after == 0 {
+        if posting.shares_after == 0 {
             self.positions.remove(&key);
         } else {
             self.positions.insert(
                 key.clone(),
                 Position {
-                    shares: shares_after,
-                    cost: cost_after,
+                    shares: posting.shares_after,
+                    cost: posting.cost_after,
                 },
             );
         }
-        self.last_split_effective.insert(key, effective_at);
-        self.split_postings.insert(
-            posting_key,
-            SplitPosting {
-                instrument: instrument.clone(),
-                source_id: source_id.to_owned(),
-                receipt_id: event.id.clone(),
-                effective_at,
-                observed_at: event.observed_at,
-                ratio,
-                shares_before: position.shares,
-                shares_after,
-                cost_after,
-                fraction_numerator,
-                fraction_cost,
-                settlement: None,
-            },
-        );
-        Ok(PaperReceipt::accepted())
+        self.last_split_effective
+            .insert(key.clone(), posting.effective_at);
+        self.split_postings
+            .insert((key, posting.source_id.clone()), posting);
     }
 
     pub(super) fn settle_split(
@@ -199,4 +271,10 @@ impl PaperAccount {
             ..PaperReceipt::accepted()
         })
     }
+}
+
+fn valid_ratio(ratio: ShareRatio) -> bool {
+    (1..=MAX_RATIO_SHARES).contains(&ratio.new_shares)
+        && (1..=MAX_RATIO_SHARES).contains(&ratio.old_shares)
+        && ratio.new_shares != ratio.old_shares
 }

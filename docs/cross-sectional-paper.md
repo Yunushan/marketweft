@@ -57,7 +57,7 @@ Choose **Split-adjusted price return** in **Cross-sectional paper replay**. Supp
 
 An action posts at the later of its effective time and observation time. A revision or cancellation observed by activation supersedes earlier terms. Before processing liquidity at that same observation, the ledger cancels the pre-split working order, releases its reserves and rescales the held shares. The postings export gives separate report observation, effective and ledger posting times. A split report dated before the simulation window can affect ranking baselines across its effective time. The account starts flat at the first decision.
 
-A material change observed after posting, or a late split with accepted execution at or after its effective time, requires reconciliation. The requested replay stops at that observation with the action and listing identified. Earlier cutoffs remain reproducible. An unsettled fractional claim leaves ending equity unavailable while cash, receipts, whole-share marks and cost remain visible. Use the session calendar for the [gross and reported-net strategy modes](#total-return-paper-strategies). Use a [cash-in-lieu report](#strategy-cash-in-lieu) to settle a fractional claim. Other corporate distributions in this mode are tracked separately.
+A late split with accepted execution at or after its effective time requires reconciliation. Same-effective-time ratio changes may [correct an already posted split](#strategy-split-ratio-corrections). An unsettled fractional claim leaves ending equity unavailable while cash, receipts, whole-share marks and cost remain visible. Use the session calendar for the [gross and reported-net strategy modes](#total-return-paper-strategies). Use a [cash-in-lieu report](#strategy-cash-in-lieu) to settle a fractional claim.
 
 ### Verify the split strategy demo
 
@@ -96,6 +96,18 @@ A,A-REVERSE,CIL-PAY,2025-06-02T14:04:05Z,pay,2025-06-02T14:04:00Z,USD,31
 
 - A `pay` report supplies the amount per whole post-split share in its reported currency. Replay multiplies it by the entitled fraction and rounds once to six decimal places. Payment is eligible once the report is observed, its pay time is within the effective horizon and the ledger has posted the split.
 - Later versions supersede earlier reports by observation time. A repricing posts the difference and preserves realized basis. A later foreign-currency report, withdrawn report or postponed pay date reverses any previous payment and restores the fractional basis. Pending claims keep equity incomplete. A `withdraw` row leaves payment fields blank. Zero is an explicit settlement.
-- The movement export records the source reports, report observation, payment and posting times, currencies, fraction, cash change and realized change. Post-effective corrections to the split ratio itself still require reconciliation.
+- The movement export records the source reports, report observation, payment and posting times, currencies, fraction, cash change and realized change.
 
 Use the [total-return strategy demo](#verify-the-total-return-strategy-demo), choose **Use sample cash-in-lieu reports** and keep the effective cutoff at 14:04. At 14:04:04 the one-third claim is pending and cash is 763.5. At 14:04:05 a 31-per-share payment adds 10.333333. At 14:04:10 a revision adds 4.666667. At 14:04:20 a foreign-currency report reverses 15 and reopens the claim. At 14:04:40 a reported zero closes it and marked equity is 953.5. Rewind to 14:04:05 to reproduce the first movement download.
+
+## Strategy split ratio corrections
+
+Submit another revision with the same listing, action ID and effective time and a later observation. At that observation the ledger recomputes whole shares and the fractional basis from the original pre-split position. It cancels affected working orders, reverses any previous cash-in-lieu payment and reapplies the latest eligible terms to the corrected fraction. The movement CSV includes the original fraction on the reversal and the corrected fraction on the new payment. The paper receipt CSV identifies the correction as `correct-split`. Past rankings and fill receipts are preserved.
+
+A cancellation, an effective-time change, or a correction after an accepted fill, later split or dependent corporate posting for the same listing still requires reconciliation. Replay stops when it observes those revisions and identifies the action and listing. Earlier cutoffs remain reproducible.
+
+In the reported-net demo with cash-in-lieu reports, upload [the split corrections CSV](../crates/core/tests/fixtures/synthetic-cross-section-return-split-corrections.csv) as **Paper split reports CSV**. The portable archive includes it as `cross-section-return-split-corrections.csv`. Keep the effective cutoff at 14:04 UTC on June 2, 2025.
+
+- At knowledge 14:04:07, one whole share and the paid one-third claim leave cash at 773.833333.
+- At 14:04:08, the 2-for-3 correction leaves two whole shares and a two-thirds claim. The movement CSV records a reversal of 10.333333 and a new payment of 20.666667. Cash becomes 784.166667.
+- At 14:04:12, the 1-for-2 correction leaves two whole shares and no fractional claim. It reverses the 30 paid after the rate revision at 14:04:10. Cash returns to 763.5. Rewind before 14:04:08 to reproduce the earlier movement CSV.

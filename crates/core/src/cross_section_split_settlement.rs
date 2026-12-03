@@ -171,6 +171,49 @@ impl<'a> SettlementReplay<'a> {
         self.reconcile(replay, listing, split, at)
     }
 
+    pub(super) fn record_split_correction(
+        &mut self,
+        replay: &Replay<'_>,
+        listing: &'a str,
+        split: &'a str,
+        previous: &crate::PaperSplitPosting,
+        receipt: &crate::PaperReceipt,
+    ) {
+        if let Some(payment) = &previous.settlement {
+            let observed = self
+                .last_posted
+                .remove(&(listing, split))
+                .expect("posted report");
+            let report = self.reports.listings[listing][split]
+                .iter()
+                .find(|report| report.observed == observed)
+                .expect("known settlement report");
+            let terms = report.terms.as_ref().expect("posted payment terms");
+            let event = &replay
+                .events
+                .last()
+                .expect("recorded split correction")
+                .event;
+            self.movements.push(CrossSectionFractionMovement {
+                listing_id: listing.into(),
+                split_id: split.into(),
+                report_id: payment.source_id.clone(),
+                receipt_id: event.id.clone(),
+                report_observed_at: observed,
+                posted_at: event.observed_at,
+                pay_at: Some(terms.pay),
+                report_currency: Some(terms.currency.clone()),
+                account_currency: self.reports.currency.clone(),
+                amount_per_share: Some(terms.amount),
+                fraction_numerator: previous.fraction_numerator,
+                fraction_denominator: previous.ratio.old_shares,
+                cash_delta: receipt.cash_delta,
+                realized_delta: receipt.realized_delta,
+                cash_after: None,
+            });
+        }
+    }
+
     pub(super) fn reconcile(
         &mut self,
         replay: &mut Replay<'_>,

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.406.0 · Point-in-time strategy split ratio corrections
+
+- Native strategy replay verifies revised whole shares, original cost basis, release of working-order reserves and the exact reversal and replacement of a settled cash-in-lieu amount. A correction observed before a decision changes that decision's ranking while preserving earlier decisions. A correction after an accepted fill reports a reconciliation error.
+- The TypeScript SDK running the rebuilt Wasm verifies the posted ratio, receipt and exact cash movements across both corrections. Offline Chromium uploads the same split revision fixture and reproduces the earlier movement CSV byte for byte on rewind.
+
 ## 0.398.0 · Point-in-time sector valuation ranks
 
 - Native and WebAssembly match across 96 annual and trailing sector valuation requests. The fixtures cover late capitalization, reclassification, membership removal, ticker reuse and exact ties. A separate fixture verifies one-round medians where averaging displayed multiples would give a different value.

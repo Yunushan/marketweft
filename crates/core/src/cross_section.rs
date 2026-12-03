@@ -358,6 +358,7 @@ impl Replay<'_> {
             PaperAction::CorporateCash { .. }
             | PaperAction::CorporatePosition { .. }
             | PaperAction::Split { .. }
+            | PaperAction::CorrectSplit { .. }
             | PaperAction::SettleSplitFraction { .. }
             | PaperAction::ReviseSplitFractionSettlement { .. }
             | PaperAction::Halt => None,
@@ -369,6 +370,7 @@ impl Replay<'_> {
                     PaperAction::Fill { .. }
                         | PaperAction::CorporatePosition { .. }
                         | PaperAction::Split { .. }
+                        | PaperAction::CorrectSplit { .. }
                 )
         }) {
             let shares = self
@@ -377,7 +379,8 @@ impl Replay<'_> {
                 .get(&self.aliases[listing_id].to_string())
                 .map_or(0, |position| position.shares as u32);
             let holding_at = match event.action {
-                PaperAction::Split { effective_at, .. } => effective_at,
+                PaperAction::Split { effective_at, .. }
+                | PaperAction::CorrectSplit { effective_at, .. } => effective_at,
                 _ => at,
             };
             holdings.entry(listing_id.to_owned()).or_default().insert(
@@ -385,7 +388,10 @@ impl Replay<'_> {
                 PaperPositionObservation {
                     shares,
                     event_index: self.events.len(),
-                    after_split: matches!(event.action, PaperAction::Split { .. }),
+                    after_split: matches!(
+                        event.action,
+                        PaperAction::Split { .. } | PaperAction::CorrectSplit { .. }
+                    ),
                 },
             );
         }
@@ -916,10 +922,10 @@ impl PriceBook<'_> {
                     break;
                 }
                 if split_time == Some(at) {
-                    let (listing, split) = split_replay.as_mut().unwrap().advance(replay)?;
-                    if let Some(settlements) = settlements.as_mut() {
-                        settlements.reconcile(replay, listing, split, at)?;
-                    }
+                    split_replay
+                        .as_mut()
+                        .unwrap()
+                        .advance(replay, settlements.as_mut())?;
                 } else if payment_time == Some(at) {
                     settlements.as_mut().unwrap().advance(replay)?;
                 } else if delisting_time == Some(at) {
