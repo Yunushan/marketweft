@@ -721,6 +721,22 @@ export type UniverseTotalReturnQuery = {
   dividendsCsv?: string;
 };
 
+export type UniverseReturnHistoryQuery = Omit<UniverseTotalReturnQuery, 'baselineAt' | 'effectiveAt'> & {
+  fromAt: string;
+  throughAt: string;
+  lookbackSessions: number;
+  topListings: number;
+  net: boolean;
+};
+
+export type UniverseReturnDecision = {
+  baselineAt: number;
+  at: number;
+  ranked: number;
+  unranked: number;
+  selected: (UniverseTotalReturnRow | UniverseNetTotalReturnRow)[];
+};
+
 export type UniverseTotalReturnWindow = {
   /** Linked index in trillionths of an index point. A complete window starts at 100. */
   indexTicks: bigint;
@@ -2092,6 +2108,7 @@ export interface MarketCore {
     before: ScreenCutoff, after: ScreenCutoff): ScreenComparisonRow[];
   universeScreen(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): ScreenRow[];
+  universeTotalReturnHistory(membership: string, prices: string, query: UniverseReturnHistoryQuery): UniverseReturnDecision[];
   universeTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseTotalReturnRow[];
   universeNetTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseNetTotalReturnRow[];
   sectorTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): GrossSectorHeatmap;
@@ -2377,6 +2394,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_universe_screen_report(membershipBytes: number): number;
   mw_compare_universe_total_return_ranks(membershipBytes: number, priceBytes: number, calendarBytes: number,
     splitBytes: number, net: number): number;
+  mw_universe_total_return_history(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number,
+    lookbackSessions: number, topListings: number, net: number): number;
   mw_universe_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
   mw_universe_net_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
   mw_compare_sector_total_return_heatmaps(membershipBytes: number, priceBytes: number, calendarBytes: number,
@@ -5640,6 +5659,28 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       const firstBreak = text.indexOf('\n');
       return { breadth: decodeMarketBreadth(text.slice(0, firstBreak).split('\t')),
         rows: decodeScreenRows(text.slice(firstBreak + 1)) };
+    },
+    universeTotalReturnHistory(membership, prices, query) {
+      const { fromAt, throughAt, lookbackSessions, topListings, net } = query;
+      if (!Number.isInteger(lookbackSessions) || lookbackSessions < 1 || lookbackSessions > 252 ||
+          !Number.isInteger(topListings) || topListings < 1 || topListings > 64) {
+        throw new Error('Use 1–252 lookback sessions and 1–64 top listings.');
+      }
+      const sizes = totalReturnScreenInput(membership, prices, { ...query, baselineAt: fromAt, effectiveAt: throughAt });
+      const text = decoder.decode(output(api.mw_universe_total_return_history(...sizes, lookbackSessions, topListings, Number(net))));
+      const decisions: UniverseReturnDecision[] = [];
+      for (const line of text.slice(0, -1).split('\n').filter(Boolean)) {
+        const [tag, ...fields] = line.split('\t');
+        if (tag === 'D') {
+          const [baselineAt, at, ranked, unranked] = fields.map(Number);
+          decisions.push({ baselineAt, at, ranked, unranked, selected: [] });
+        } else {
+          const decision = decisions.at(-1);
+          if (tag !== 'S' || !decision) throw new Error('Invalid total-return ranking history row.');
+          decision.selected.push(net ? decodeReturnRankFields(fields, true) : decodeUniverseTotalReturnRow(fields));
+        }
+      }
+      return decisions;
     },
     universeTotalReturnScreen(membership, prices, query) {
       const sizes = totalReturnScreenInput(membership, prices, query);

@@ -248,3 +248,7 @@ Call `engine.crossSectionValuationReplay(membership, prices, liquidity, from, th
 ## Valuation walk-forward
 
 Call `crossSectionValuationWalk` with the membership, prices, liquidity, UTC cutoffs, paper settings, valuation CSVs and walk-forward settings. Candidates use the same **metric:basis:top listings** notation as the terminal. The folds report exact training and test scores, including windows with no eligible training winner. [Valuation walk-forward](../../docs/cross-sectional-walk-forward.md#valuation-walk-forward).
+
+## Total-return ranking history
+
+Call `universeTotalReturnHistory` with membership and close CSVs, a calendar, quote currency, `fromAt`, `throughAt`, `knownAt`, `lookbackSessions`, `topListings` and `net`. Optional split and dividend reports use the same formats as the snapshot rankings. Each decision preserves its exact baseline, ranked and unavailable counts, and the source evidence behind the selected listings. [Total-return ranking history](../../docs/universe-screen.md#total-return-ranking-history).

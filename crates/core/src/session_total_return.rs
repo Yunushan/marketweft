@@ -156,7 +156,7 @@ pub(crate) enum ReturnCashBasis {
 #[derive(Default)]
 pub(crate) struct KnownReturnActions {
     splits: Vec<Split>,
-    dividends: Option<DividendBook>,
+    dividends: Option<std::sync::Arc<DividendBook>>,
     basis: ReturnCashBasis,
 }
 
@@ -168,30 +168,56 @@ impl KnownReturnActions {
         known: i64,
         basis: ReturnCashBasis,
     ) -> Result<Self, String> {
-        let splits = if let Some(csv) = splits_csv {
-            let header = csv
-                .trim_start_matches('\u{feff}')
-                .lines()
-                .find(|line| !line.trim().is_empty());
-            if header.is_some_and(|line| line.trim().starts_with("instrument,action_id,")) {
-                crate::parse_split_revisions(csv, instrument)?.known_effective(known)
-            } else {
-                crate::parse_splits(csv, instrument)?
-                    .known_effective(known)
-                    .copied()
-                    .collect()
-            }
-        } else {
-            Vec::new()
-        };
-        let dividends = dividends_csv
-            .map(|csv| parse_return_dividends(csv, instrument))
+        Ok(ReturnActionReports::parse(instrument, splits_csv, dividends_csv)?.known(known, basis))
+    }
+}
+
+enum ReturnSplits {
+    Original(crate::SplitBook),
+    Revised(crate::SplitRevisionBook),
+}
+
+pub(crate) struct ReturnActionReports {
+    splits: Option<ReturnSplits>,
+    dividends: Option<std::sync::Arc<DividendBook>>,
+}
+
+impl ReturnActionReports {
+    pub(crate) fn parse(
+        instrument: &Instrument,
+        splits: Option<&str>,
+        dividends: Option<&str>,
+    ) -> Result<Self, String> {
+        let splits = splits
+            .map(|csv| {
+                let header = csv
+                    .trim_start_matches('\u{feff}')
+                    .lines()
+                    .find(|line| !line.trim().is_empty());
+                if header.is_some_and(|line| line.trim().starts_with("instrument,action_id,")) {
+                    crate::parse_split_revisions(csv, instrument).map(ReturnSplits::Revised)
+                } else {
+                    crate::parse_splits(csv, instrument).map(ReturnSplits::Original)
+                }
+            })
             .transpose()?;
-        Ok(Self {
+        let dividends = dividends
+            .map(|csv| parse_return_dividends(csv, instrument).map(std::sync::Arc::new))
+            .transpose()?;
+        Ok(Self { splits, dividends })
+    }
+
+    pub(crate) fn known(&self, known: i64, basis: ReturnCashBasis) -> KnownReturnActions {
+        let splits = match &self.splits {
+            Some(ReturnSplits::Original(book)) => book.known_effective(known).copied().collect(),
+            Some(ReturnSplits::Revised(book)) => book.known_effective(known),
+            None => Vec::new(),
+        };
+        KnownReturnActions {
             splits,
-            dividends,
+            dividends: self.dividends.clone(),
             basis,
-        })
+        }
     }
 }
 

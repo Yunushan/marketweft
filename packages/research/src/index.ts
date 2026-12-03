@@ -17,7 +17,7 @@ export type {
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
   UniverseReturnComparisonLeg, UniverseReturnComparisonQuery, UniverseReturnComparisonRow,
-  UniverseTotalReturnQuery, UniverseTotalReturnRow, UniverseTotalReturnWindow, UniverseNetTotalReturnRow, GrossHeatmapListing, GrossSectorHeatmap,
+  UniverseReturnDecision, UniverseReturnHistoryQuery, UniverseTotalReturnQuery, UniverseTotalReturnRow, UniverseTotalReturnWindow, UniverseNetTotalReturnRow, GrossHeatmapListing, GrossSectorHeatmap,
   NetHeatmapListing, NetSectorHeatmap, NetSectorHeatmapComparison, SectorReturnComparisonQuery,
   GrossSectorComparisonQuery, GrossSectorHeatmapComparison, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
   RecordedTradeMarkout, RecordedTradeMarkoutQuery, RecordedTradePrint, TradeMarkoutStatus,
@@ -79,6 +79,7 @@ export interface MarketResearch {
   macroAsOf: MarketCore['macroAsOf']
   universeScreen: MarketCore['universeScreen']
   universeScreenReport: MarketCore['universeScreenReport']
+  universeTotalReturnHistory: MarketCore['universeTotalReturnHistory']
   universeTotalReturnScreen: MarketCore['universeTotalReturnScreen']
   universeNetTotalReturnScreen: MarketCore['universeNetTotalReturnScreen']
   compareUniverseTotalReturnRanks: MarketCore['compareUniverseTotalReturnRanks']
@@ -191,6 +192,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     macroAsOf: core.macroAsOf,
     universeScreen: core.universeScreen,
     universeScreenReport: core.universeScreenReport,
+    universeTotalReturnHistory: core.universeTotalReturnHistory,
     universeTotalReturnScreen: core.universeTotalReturnScreen,
     universeNetTotalReturnScreen: core.universeNetTotalReturnScreen,
     compareUniverseTotalReturnRanks: core.compareUniverseTotalReturnRanks,

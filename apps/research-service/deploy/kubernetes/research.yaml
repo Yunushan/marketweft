@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: research
-          image: marketweft-research:0.400.0
+          image: marketweft-research:0.401.0
           imagePullPolicy: Never
           securityContext:
             allowPrivilegeEscalation: false

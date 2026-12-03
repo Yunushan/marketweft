@@ -1456,6 +1456,64 @@ pub extern "C" fn mw_universe_net_total_return_screen(
     )
 }
 
+#[no_mangle]
+pub extern "C" fn mw_universe_total_return_history(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    lookback_sessions: usize,
+    top_listings: usize,
+    net: u32,
+) -> u32 {
+    process(|input| {
+        use std::fmt::Write;
+        let basis = match net {
+            0 => ReturnCashBasis::Gross,
+            1 => ReturnCashBasis::ReportedNet,
+            _ => return Err("Choose gross or reported-net total returns.".into()),
+        };
+        let (times, csvs) = screen_inputs(input)?;
+        let (currency, csvs) = csvs
+            .split_once('\n')
+            .ok_or("Supply the quote currency and universe CSVs.")?;
+        let (membership, prices, query) = crate::universe_total_return::screen_sources(
+            csvs,
+            [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+            times,
+            currency,
+        )?;
+        let universe = parse_universe(membership)?;
+        let prices = PriceBook::parse(&universe, prices)?;
+        let decisions = prices.total_return_ranking_history(crate::UniverseReturnHistoryQuery {
+            calendar_csv: query.calendar_csv,
+            currency,
+            from_at: times[0],
+            through_at: times[1],
+            known_at: times[2],
+            splits_csv: query.splits_csv,
+            dividends_csv: query.dividends_csv,
+            lookback_sessions,
+            top_listings,
+            net: net == 1,
+        })?;
+        let mut output = String::new();
+        for decision in decisions {
+            writeln!(
+                output,
+                "D\t{}\t{}\t{}\t{}",
+                decision.baseline_at, decision.at, decision.ranked, decision.unranked
+            )
+            .unwrap();
+            for row in decision.selected {
+                output.push_str("S\t");
+                crate::universe_total_return::append_rank_row(&mut output, &row, basis);
+            }
+        }
+        Ok(output.into_bytes())
+    })
+}
+
 fn universe_total_return_screen(sizes: [usize; 4], basis: ReturnCashBasis) -> u32 {
     process(|input| {
         let (times, csvs) = screen_inputs(input)?;

@@ -156,3 +156,13 @@ Load the net demo. With the 14:00 UTC baseline and effective time at 14:10 UTC o
 | 14:23:00 | The latest terms give 3.4% net and first rank. |
 
 **Download net total-return rankings CSV** uses the same redistribution grant as the gross view. The file records the reported close and action evidence, stable listing identity, the exact linked index and net return, and the first affected close in `missing_withholding_at` where applicable. Returning to the same inputs and cutoffs reproduces the file byte for byte. [Net fixture](../crates/core/tests/fixtures/synthetic-universe-net-total-return-dividends.csv) · [Net ranking SDKs and command](research-universe-screen.md#net-total-return-ranking).
+
+## Total-return ranking history
+
+Apply closes, a calendar and any split or dividend reports in **Gross total-return ranking**, then open **Total-return ranking history**. Enter a first decision at a scheduled close, use the surrounding effective cutoff for the last scheduled close, and choose a lookback of 1–252 sessions. Choose gross or reported net and up to 64 listings per decision. The calendar needs enough preceding closes to reach the first baseline. The history covers up to 512 decisions.
+
+Each decision uses its scheduled close for both effective and knowledge time. The surrounding knowledge cutoff controls which decisions appear. A delayed observation can contribute to a later decision while the earlier decision remains fixed. Every decision shows the ranked and unranked counts, the selected listings and the latest applied corporate-action observation times. The download preserves these fields with exact returns, endpoint close evidence and source names when the redistribution grant permits it.
+
+For the synthetic ranking demo on June 2, 2025, set the first decision to 14:05 UTC, the last to 14:25 UTC and the lookback to one session. At 14:10 knowledge, the history has two decisions. ALFA is the sole member at 14:05. BETA joins by 14:10 and is unranked because its close arrives at 14:12. Advance knowledge to 14:30 to reveal four decisions. Both listings rank at 14:20. At 14:25 ALFA's removal is known and BETA's close is missing, so the decision has zero ranked and one unranked listing. Rewinding to 14:10 reproduces the first download.
+
+The history reports signals for research. Split-aware position accounting is a separate requirement for executing them in paper replay.

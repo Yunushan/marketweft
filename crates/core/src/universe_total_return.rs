@@ -5,10 +5,11 @@ use crate::{
     history::valid_second,
     parse_sessions, parse_universe,
     session_total_return::{
-        linked_return_window, KnownReturnActions, LinkedReturnResult, ReturnCashBasis,
+        linked_return_window, KnownReturnActions, LinkedReturnResult, ReturnActionReports,
+        ReturnCashBasis,
     },
-    Instrument, LinkedReturnWindow, PriceBook, PriceObservation, ScreenCutoff, UniverseAction,
-    UniverseChange,
+    Instrument, LinkedReturnWindow, PriceBook, PriceObservation, ScreenCutoff, Session,
+    UniverseAction, UniverseChange,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -23,6 +24,28 @@ pub struct UniverseTotalReturnQuery<'a> {
     pub known_at: i64,
     pub splits_csv: Option<&'a str>,
     pub dividends_csv: Option<&'a str>,
+}
+
+pub struct UniverseReturnHistoryQuery<'a> {
+    pub calendar_csv: &'a str,
+    pub currency: &'a str,
+    pub from_at: i64,
+    pub through_at: i64,
+    pub known_at: i64,
+    pub splits_csv: Option<&'a str>,
+    pub dividends_csv: Option<&'a str>,
+    pub lookback_sessions: usize,
+    pub top_listings: usize,
+    pub net: bool,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct UniverseReturnDecision<'a> {
+    pub baseline_at: i64,
+    pub at: i64,
+    pub ranked: usize,
+    pub unranked: usize,
+    pub selected: Vec<UniverseTotalReturnRow<'a>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -217,6 +240,76 @@ impl<'a> PriceBook<'a> {
         let last = scheduled(effective_at)
             .map_err(|_| "Choose an effective time at an exact session close.")?;
         let sessions = &calendar[first..=last];
+        let reports = self.prepare_return_actions(splits_csv, dividends_csv)?;
+        self.rank_return_window(sessions, currency, known_at, basis, &reports)
+    }
+
+    /// Record each signal with the decision close as its knowledge cutoff.
+    pub fn total_return_ranking_history(
+        &self,
+        query: UniverseReturnHistoryQuery<'_>,
+    ) -> Result<Vec<UniverseReturnDecision<'a>>, String> {
+        if !valid_currency(query.currency)
+            || ![query.from_at, query.through_at, query.known_at]
+                .into_iter()
+                .all(valid_second)
+            || query.from_at > query.through_at
+        {
+            return Err("Use a three-letter uppercase quote currency and ordered exact UTC decision cutoffs.".into());
+        }
+        if !(1..=252).contains(&query.lookback_sessions) || !(1..=64).contains(&query.top_listings)
+        {
+            return Err("Use 1–252 lookback sessions and 1–64 top listings.".into());
+        }
+        let calendar = parse_sessions(query.calendar_csv)?;
+        let scheduled = |at| calendar.binary_search_by_key(&at, |session| session.close);
+        let first = scheduled(query.from_at)
+            .map_err(|_| "Choose the first decision at an exact session close.")?;
+        let last = scheduled(query.through_at)
+            .map_err(|_| "Choose the last decision at an exact session close.")?;
+        if first < query.lookback_sessions || last - first >= 512 {
+            return Err("Supply enough preceding sessions and use at most 512 decisions.".into());
+        }
+        let visible_end = calendar
+            .partition_point(|session| session.close <= query.known_at)
+            .min(last + 1);
+        let count = visible_end.saturating_sub(first);
+        if count * (query.lookback_sessions + 1) * self.universe.report_count() > 8_000_000 {
+            return Err(
+                "Ranking history exceeds eight million membership and session evaluations.".into(),
+            );
+        }
+        let reports = self.prepare_return_actions(query.splits_csv, query.dividends_csv)?;
+        let basis = if query.net {
+            ReturnCashBasis::ReportedNet
+        } else {
+            ReturnCashBasis::Gross
+        };
+        (first..visible_end)
+            .map(|index| {
+                let sessions = &calendar[index - query.lookback_sessions..=index];
+                let at = sessions.last().expect("available decision").close;
+                let mut rows =
+                    self.rank_return_window(sessions, query.currency, at, basis, &reports)?;
+                let ranked = rows.iter().take_while(|row| row.rank.is_some()).count();
+                let unranked = rows.len() - ranked;
+                rows.truncate(ranked.min(query.top_listings));
+                Ok(UniverseReturnDecision {
+                    baseline_at: sessions[0].close,
+                    at,
+                    ranked,
+                    unranked,
+                    selected: rows,
+                })
+            })
+            .collect()
+    }
+
+    fn prepare_return_actions<'s>(
+        &self,
+        splits_csv: Option<&'s str>,
+        dividends_csv: Option<&'s str>,
+    ) -> Result<BTreeMap<&'s str, ReturnActionReports>, String> {
         let instruments = self.universe.listing_instruments();
         let split_groups = reports_by_listing(
             splits_csv,
@@ -230,7 +323,7 @@ impl<'a> PriceBook<'a> {
             [GROSS_HEADER, WITHHOLDING_HEADER],
             "dividend",
         )?;
-        let reports = split_groups
+        split_groups
             .keys()
             .chain(dividend_groups.keys())
             .copied()
@@ -239,11 +332,23 @@ impl<'a> PriceBook<'a> {
             .map(|id| {
                 let splits = split_groups.get(id).map(String::as_str);
                 let dividends = dividend_groups.get(id).map(String::as_str);
-                KnownReturnActions::parse(instruments[id], splits, dividends, known_at, basis)
+                ReturnActionReports::parse(instruments[id], splits, dividends)
                     .map(|reports| (id, reports))
                     .map_err(|message| format!("Listing {id}: {message}"))
             })
-            .collect::<Result<BTreeMap<_, _>, _>>()?;
+            .collect()
+    }
+
+    fn rank_return_window(
+        &self,
+        sessions: &[Session],
+        currency: &str,
+        known_at: i64,
+        basis: ReturnCashBasis,
+        reports: &BTreeMap<&str, ReturnActionReports>,
+    ) -> Result<Vec<UniverseTotalReturnRow<'a>>, String> {
+        let baseline_at = sessions[0].close;
+        let effective_at = sessions.last().expect("nonempty return window").close;
         let empty = KnownReturnActions::default();
         let mut rows = Vec::new();
         for listing in self.universe.as_of(effective_at, known_at) {
@@ -286,12 +391,15 @@ impl<'a> PriceBook<'a> {
                         row.missing_close_at = Some(at);
                     }
                     Ok(closes) => {
+                        let visible = reports
+                            .get(id)
+                            .map(|reports| reports.known(known_at, basis));
                         match linked_return_window(
                             sessions,
                             &closes,
                             currency,
                             known_at,
-                            reports.get(id).unwrap_or(&empty),
+                            visible.as_ref().unwrap_or(&empty),
                         )
                         .map_err(|message| format!("Listing {id}: {message}"))?
                         {

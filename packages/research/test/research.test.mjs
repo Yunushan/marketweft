@@ -1714,3 +1714,34 @@ test('valuation paper replay reconciles later fills without revising historical 
   assert.notEqual(changed.testScore.equity, fold.testScore.equity)
 
 })
+
+test('total-return ranking history freezes membership and price knowledge within each session', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all([
+    'universe', 'universe-total-return-prices', 'universe-total-return-calendar',
+    'universe-total-return-splits', 'universe-net-total-return-dividends',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const utc = minute => '2025-06-02T14:' + minute + ':00Z'
+  const settings = { calendarCsv, splitsCsv, dividendsCsv, currency: 'USD', topListings: 2, throughAt: utc('25') }
+  const run = (known, from = '05', lookbackSessions = 1, net = false) => engine.universeTotalReturnHistory(membership, prices, {
+    ...settings, knownAt: utc(known), fromAt: utc(from), lookbackSessions, net,
+  })
+  const prefix = run('10')
+  assert.deepEqual(prefix.map(row => [row.ranked, row.unranked]), [[1, 0], [1, 1]])
+  const later = run('30')
+  assert.deepEqual(later.slice(0, 2), prefix)
+  assert.deepEqual(later.slice(2).map(row => [row.ranked, row.unranked]), [[2, 0], [0, 1]])
+  const gross = run('25', '10', 2)[1].selected.find(row => row.listingId === 'BETA-001')
+  const net = run('25', '10', 2, true)[1].selected.find(row => row.listingId === 'BETA-001')
+  assert.equal(net.window.percentTicks, -1_818_182n)
+  assert.ok(gross.window.percentTicks > net.window.percentTicks)
+  assert.equal(net.window.splitCount, 1)
+  assert.equal(net.window.dividendReportAt, Date.parse(utc('19')) / 1000)
+  const onTimePrices = prices.replace('14:10:00Z,2025-06-02T14:12:00Z,28', '14:10:00Z,2025-06-02T14:10:00Z,28')
+  const decision = net => engine.universeTotalReturnHistory(membership, onTimePrices, {
+    ...settings, fromAt: utc('10'), knownAt: utc('30'), lookbackSessions: 2, net,
+  })[0]
+  assert.equal(decision(false).ranked, 2)
+  assert.equal(decision(true).unranked, 1)
+})

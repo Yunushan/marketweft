@@ -5,6 +5,7 @@ import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import { SectorTotalReturnHeatmap } from './SectorTotalReturnHeatmap'
+import { UniverseReturnHistory } from './UniverseReturnHistory'
 import { UniverseTotalReturnComparison } from './UniverseTotalReturnComparison'
 import type { SectorReturnProvenance } from './SectorTotalReturnComparison'
 import { universeReturnStatuses } from './universe-return-evidence'
@@ -109,6 +110,10 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
     membership: membershipSource, prices: settings.prices.source, calendar: settings.calendar.source,
     splits: settings.splits?.source ?? '', dividends: settings.dividends?.source ?? '', redistribute: settings.redistribute,
   }), [membershipSource, settings])
+  const historySources = useMemo(() => settings && ({
+    calendarCsv: settings.calendar.csv, currency: settings.currency,
+    splitsCsv: settings.splits?.csv, dividendsCsv: settings.dividends?.csv,
+  }), [settings])
   const comparisonSources = useMemo(() => settings && provenance && ({
     membership, prices: settings.prices.csv, provenance,
     query: { calendarCsv: settings.calendar.csv, currency: settings.currency, baselineAt: settings.baselineAt,
@@ -228,6 +233,9 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
           </>}
         </section>}
       </details>
+      {settings && provenance && historySources && <UniverseReturnHistory core={core} membership={membership}
+        prices={settings.prices.csv} provenance={provenance} throughAt={effective} knownAt={known}
+        sources={historySources} />}
       {comparisonSources && <UniverseTotalReturnComparison core={core} sources={comparisonSources}
         current={{ effective, known }} />}
     </>}

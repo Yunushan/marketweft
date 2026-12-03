@@ -526,3 +526,70 @@ fn net_comparison_reuses_independent_withholding_terms_and_preserves_signed_gain
     );
     assert_eq!(run("14:12:00", "14:13:00"), missed);
 }
+
+#[test]
+fn ranking_history_freezes_decisions_across_membership_and_action_revisions() {
+    use marketweft_core::UniverseReturnHistoryQuery;
+    let universe =
+        marketweft_core::parse_universe(include_str!("fixtures/synthetic-universe.csv")).unwrap();
+    let prices = marketweft_core::PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-universe-total-return-prices.csv"),
+    )
+    .unwrap();
+    let first = universe.checkpoints()[0];
+    let run = |known: i64, from: i64, lookback_sessions, net| {
+        prices
+            .total_return_ranking_history(UniverseReturnHistoryQuery {
+                calendar_csv: include_str!("fixtures/synthetic-universe-total-return-calendar.csv"),
+                currency: "USD",
+                from_at: first + from * 60,
+                through_at: first + 25 * 60,
+                known_at: first + known * 60,
+                splits_csv: Some(include_str!(
+                    "fixtures/synthetic-universe-total-return-splits.csv"
+                )),
+                dividends_csv: Some(include_str!(
+                    "fixtures/synthetic-universe-net-total-return-dividends.csv"
+                )),
+                lookback_sessions,
+                top_listings: 2,
+                net,
+            })
+            .unwrap()
+    };
+    let frozen = run(10, 5, 1, false);
+    assert_eq!(frozen.len(), 2);
+    assert_eq!((frozen[0].ranked, frozen[0].unranked), (1, 0));
+    assert_eq!((frozen[1].ranked, frozen[1].unranked), (1, 1));
+    assert_eq!(frozen[1].selected[0].listing.listing_id, "ALFA-001");
+    let restated = run(30, 5, 1, false);
+    assert_eq!(restated[..2], frozen);
+    assert_eq!((restated[2].ranked, restated[2].unranked), (2, 0));
+    assert_eq!((restated[3].ranked, restated[3].unranked), (0, 1));
+    assert!(restated[3].selected.is_empty());
+
+    let gross = run(25, 10, 2, false);
+    let net = run(25, 10, 2, true);
+    let beta = |rows: &[marketweft_core::UniverseReturnDecision<'_>]| {
+        let window = rows[1]
+            .selected
+            .iter()
+            .find(|row| row.listing.listing_id == "BETA-001")
+            .unwrap()
+            .window
+            .as_ref()
+            .unwrap();
+        (
+            window.percent,
+            window.split_count,
+            window.dividend_report_at,
+        )
+    };
+    let gross_beta = beta(&gross);
+    let net_beta = beta(&net);
+    assert!(gross_beta.0 > net_beta.0);
+    assert_eq!(net_beta.1, 1);
+    assert_eq!(net_beta.2, Some(first + 19 * 60));
+    assert_eq!(run(10, 5, 1, false), frozen);
+}

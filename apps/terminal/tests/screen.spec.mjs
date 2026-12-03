@@ -986,3 +986,42 @@ test('offline sector valuation ranks follow known classifications, membership an
   await expect(button).toBeDisabled()
   await expect(technology).toContainText('Median 2×')
 })
+
+test('offline total-return ranking history freezes decisions across membership changes and missing closes', async ({ page, context }) => {
+  await page.goto('/')
+  await expect(page.getByText('Offline ready', { exact: true })).toBeVisible()
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  await context.setOffline(true)
+  const screen = await openDemo(page)
+  await screen.getByText('Gross total-return ranking', { exact: true }).click()
+  await screen.getByRole('button', { name: 'Load total-return ranking demo' }).click()
+  await screen.getByText('Total-return ranking history', { exact: true }).click()
+  const history = screen.getByRole('region', { name: 'Total-return ranking history', exact: true })
+  await history.getByLabel('First ranking decision (UTC)').fill(utc('14:05:00'))
+  await page.getByLabel('Effective time (UTC)').fill(utc('14:25:00'))
+  async function known(at) {
+    await page.getByLabel('Known time (UTC)').fill(utc(at))
+    await page.getByRole('button', { name: 'Run as-of query' }).click()
+  }
+  async function csv() {
+    const [file] = await Promise.all([page.waitForEvent('download'),
+      history.getByRole('button', { name: 'Download ranking history CSV' }).click()])
+    expect(file.suggestedFilename()).toBe('universe-total-return-history.csv')
+    return readFile(await file.path(), 'utf8')
+  }
+
+  await known('14:10:00')
+  await history.getByRole('button', { name: 'Run ranking history' }).click()
+  await expect(history.getByRole('status')).toHaveText('2 ranking decisions')
+  await expect(history.getByText('1 ranked · 1 unranked', { exact: false })).toBeVisible()
+  const early = await csv()
+  const record = line => line.split(',').slice(12)
+  await known('14:30:00')
+  await expect(history.getByRole('status')).toHaveText('4 ranking decisions')
+  await expect(history.getByText('0 ranked · 1 unranked', { exact: false })).toBeVisible()
+  const [header, ...lines] = (await csv()).trimEnd().split('\r\n')
+  expect(lines.every(line => line.split(',').length === header.split(',').length)).toBe(true)
+  expect(lines.slice(0, 2).map(record)).toEqual(early.trimEnd().split('\r\n').slice(1).map(record))
+  await known('14:10:00')
+  expect(await csv()).toBe(early)
+})

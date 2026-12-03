@@ -353,8 +353,9 @@ pub use timeframe::{
 pub use ultimate::ultimate_oscillator;
 pub use universe::{parse_universe, UniverseAction, UniverseBook, UniverseChange};
 pub use universe_total_return::{
-    UniverseTotalReturnComparisonLeg, UniverseTotalReturnComparisonRow, UniverseTotalReturnQuery,
-    UniverseTotalReturnRow, UniverseTotalReturnStatus,
+    UniverseReturnDecision, UniverseReturnHistoryQuery, UniverseTotalReturnComparisonLeg,
+    UniverseTotalReturnComparisonRow, UniverseTotalReturnQuery, UniverseTotalReturnRow,
+    UniverseTotalReturnStatus,
 };
 pub use universe_valuation::{
     screen_universe_valuation, ListingIssuerLink, UniverseValuationRow, ValuationScreenBasis,
