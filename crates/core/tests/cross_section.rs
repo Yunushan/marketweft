@@ -967,7 +967,7 @@ fn split_aware_replay_uses_observed_revisions_and_raw_execution_units() {
     assert!(run(251, &cancelled).is_ok());
     assert!(run(260, &cancelled)
         .unwrap_err()
-        .contains("A-SPLIT changed after posting"));
+        .contains("reconcile later splits"));
     let changed_after_fill = format!("{reports}A,DEMO:ALFA,A-SPLIT,2025-06-02T14:00:00Z,2025-06-02T14:02:00Z,2025-06-02T14:03:30Z,split,3,1\n");
     assert!(run(210, &changed_after_fill)
         .unwrap_err()
@@ -976,7 +976,7 @@ fn split_aware_replay_uses_observed_revisions_and_raw_execution_units() {
     assert!(run(134, &late_only).is_ok());
     assert!(run(135, &late_only)
         .unwrap_err()
-        .contains("reconcile fills"));
+        .contains("requires reconciliation of fills"));
 }
 
 #[test]
@@ -1225,4 +1225,131 @@ fn observed_cash_in_lieu_revises_then_reopens_fractional_basis() {
     );
     assert_eq!(whole_only.decisions, paid.decisions);
     assert_eq!(corrected(245), paid);
+}
+
+#[test]
+fn observes_split_reschedule_cancellation_and_reinstatement_at_each_cutoff() {
+    use marketweft_core::CrossSectionTotalReturnSources;
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let close_reports = include_str!("fixtures/synthetic-cross-section-split-prices.csv");
+    let close_reports = format!("{close_reports}RISK,A,2025-06-02T14:05:00Z,2025-06-02T14:05:00Z,190\nRISK,B,2025-06-02T14:05:00Z,2025-06-02T14:05:00Z,102\n");
+    let prices = PriceBook::parse(&universe, &close_reports).unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-liquidity.csv"),
+    )
+    .unwrap();
+    let calendar = include_str!("fixtures/synthetic-cross-section-return-calendar.csv");
+    let calendar =
+        format!("{calendar}2025-06-02,2025-06-02T14:04:30Z,2025-06-02T14:05:00Z,-240,regular\n");
+    let dividends = include_str!("fixtures/synthetic-cross-section-return-dividends.csv");
+    let settlements =
+        include_str!("fixtures/synthetic-cross-section-split-rescheduled-settlements.csv");
+    let splits = include_str!("fixtures/synthetic-cross-section-return-split-withdrawals.csv");
+    let start = universe.checkpoints()[0];
+    let replay = |known: i64, through: i64, reports, dividends| {
+        prices.cross_section_total_return_with_settlements(
+            &liquidity,
+            CrossSectionConfig {
+                known_at: start + known,
+                through_at: start + through,
+                ..settings(start, 4)
+            },
+            CrossSectionTotalReturnSources {
+                calendar_csv: &calendar,
+                currency: "USD",
+                lookback_sessions: 1,
+                net: true,
+                splits_csv: Some(reports),
+                dividends_csv: Some(dividends),
+            },
+            Some(settlements),
+        )
+    };
+    let run = |known| replay(known, 300, splits, dividends).unwrap().replay;
+    let old = run(247);
+    assert_eq!(old.cash, 773_833_333);
+    let withdrawn = run(248);
+    let original = &old.split_postings[1].posting;
+    assert_eq!(withdrawn.positions[0].shares, original.shares_before);
+    assert_eq!(
+        withdrawn.positions[0].cost,
+        original.cost_after + original.fraction_cost
+    );
+    assert_eq!(withdrawn.reserved_cash, 0);
+    assert_eq!(withdrawn.cash, 763_500_000);
+    assert_eq!(withdrawn.split_postings.len(), 1);
+    assert_eq!(&withdrawn.events[..old.events.len()], old.events);
+    assert_eq!(withdrawn.fraction_movements[1].cash_delta, -10_333_333);
+    assert!(
+        matches!(withdrawn.events.last().unwrap().event.action, PaperAction::WithdrawSplit { effective_at, .. } if effective_at == start + 239)
+    );
+    assert_eq!(run(264).split_postings, withdrawn.split_postings);
+
+    let rescheduled = run(265);
+    let posted = &rescheduled.split_postings[1].posting;
+    assert_eq!(
+        (posted.effective_at, posted.observed_at),
+        (start + 265, start + 265)
+    );
+    assert_eq!(rescheduled.positions[0].shares, 1);
+    assert_eq!(posted.fraction_numerator, 1);
+    assert_eq!(rescheduled.fraction_movements, withdrawn.fraction_movements);
+    assert_eq!(run(269).cash, withdrawn.cash);
+    assert_eq!(run(270).cash, 778_500_000);
+
+    let cancelled = run(275);
+    assert_eq!(cancelled.positions, withdrawn.positions);
+    assert_eq!(cancelled.cash, withdrawn.cash);
+    assert_eq!(cancelled.fraction_movements[3].cash_delta, -15_000_000);
+    let reinstated = run(280);
+    assert_eq!(reinstated.cash, 778_500_000);
+    assert_eq!(
+        reinstated.split_postings[1].posting.observed_at,
+        start + 280
+    );
+    assert_eq!(reinstated.fraction_movements[4].cash_delta, 15_000_000);
+    assert_eq!(reinstated.decisions, old.decisions);
+    assert_eq!(run(247), old);
+    let early_horizon = replay(280, 240, splits, dividends).unwrap().replay;
+    assert_eq!(early_horizon.split_postings, withdrawn.split_postings);
+    assert_eq!(early_horizon.equity, Some(1_523_500_000));
+
+    let pre_effective_revision = splits.replace("14:04:08Z", "14:03:55Z");
+    let postponed = replay(265, 300, &pre_effective_revision, dividends)
+        .unwrap()
+        .replay;
+    assert!(postponed.fraction_movements.is_empty());
+    assert_eq!(postponed.positions[0].shares, 1);
+    assert!(postponed.split_postings[1].posting.settlement.is_none());
+
+    let backdated = splits.replace("14:04:25Z", "14:03:55Z");
+    let immediate = replay(248, 240, &backdated, dividends).unwrap().replay;
+    assert_eq!(immediate.cash, old.cash);
+    assert_eq!(
+        immediate.split_postings[1].posting.effective_at,
+        start + 235
+    );
+    assert_eq!(immediate.split_postings[1].posting.observed_at, start + 248);
+    assert_eq!(immediate.fraction_movements[2].cash_delta, 10_333_333);
+    let crosses_fill = splits.replace("14:04:25Z", "14:02:01Z");
+    assert!(replay(248, 240, &crosses_fill, dividends)
+        .unwrap_err()
+        .contains("requires reconciliation of fills"));
+    let crosses_close = splits.replace("14:03:59Z", "14:04:00Z");
+    assert!(replay(248, 240, &crosses_close, dividends)
+        .unwrap_err()
+        .contains("falls exactly at a scheduled decision close"));
+
+    let after_withdrawal = format!("{dividends}A,DEMO:ALFA,A-LATER,2025-06-02T14:04:12Z,2025-06-02T14:04:16Z,2025-06-02T14:04:23Z,2025-06-02T14:04:18Z,USD,1,0\n");
+    let with_dividend = replay(265, 300, splits, &after_withdrawal).unwrap().replay;
+    assert_eq!(
+        with_dividend
+            .dividend_postings
+            .last()
+            .unwrap()
+            .entitled_shares,
+        4
+    );
+    assert_eq!(with_dividend.cash, withdrawn.cash + 4_000_000);
 }

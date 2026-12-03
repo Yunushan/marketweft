@@ -75,6 +75,16 @@ impl SplitReports {
             .is_some_and(|book| book.records().iter().any(|row| row.action_id == split))
     }
 
+    pub(super) fn effective_time_was_revised(&self, listing: &str, split: &str, at: i64) -> bool {
+        let mut revisions = self.by_listing[listing]
+            .records()
+            .iter()
+            .filter(|row| row.action_id == split && row.ratio.is_some() && row.observed_at <= at);
+        revisions
+            .next()
+            .is_some_and(|first| revisions.any(|row| row.effective_at != first.effective_at))
+    }
+
     pub(super) fn observed_at(&self, listing: &str, posting: &PaperSplitPosting) -> i64 {
         self.by_listing[listing]
             .records()
@@ -143,11 +153,18 @@ impl SplitReports {
 }
 
 #[derive(Clone, Copy)]
+enum SplitTransition {
+    Post,
+    Correct,
+    Withdraw { effective_at: i64 },
+}
+
+#[derive(Clone, Copy)]
 struct ScheduledSplit<'a> {
     at: i64,
     listing: &'a str,
     row: &'a SplitRevision,
-    correction: bool,
+    transition: SplitTransition,
 }
 
 pub(super) struct SplitReplay<'a>(Peekable<vec::IntoIter<ScheduledSplit<'a>>>);
@@ -157,7 +174,35 @@ impl<'a> SplitReplay<'a> {
         let mut scheduled = Vec::new();
         for (listing, book) in &reports.by_listing {
             for revisions in book.records().chunk_by(|a, b| a.action_id == b.action_id) {
-                for (index, row) in revisions.iter().enumerate() {
+                let mut active: Option<&SplitRevision> = None;
+                for (index, row) in revisions
+                    .iter()
+                    .enumerate()
+                    .take_while(|(_, row)| row.observed_at <= config.known_at)
+                {
+                    if let Some(prior) = active {
+                        if row.ratio.is_some() && row.effective_at == prior.effective_at {
+                            if !same_ratio(row.ratio, prior.ratio) {
+                                scheduled.push(ScheduledSplit {
+                                    at: row.observed_at,
+                                    listing,
+                                    row,
+                                    transition: SplitTransition::Correct,
+                                });
+                                active = Some(row);
+                            }
+                            continue;
+                        }
+                        scheduled.push(ScheduledSplit {
+                            at: row.observed_at,
+                            listing,
+                            row,
+                            transition: SplitTransition::Withdraw {
+                                effective_at: prior.effective_at,
+                            },
+                        });
+                        active = None;
+                    }
                     let at = row.observed_at.max(row.effective_at);
                     if row.ratio.is_none()
                         || !(config.from_at..=config.through_at).contains(&row.effective_at)
@@ -172,32 +217,22 @@ impl<'a> SplitReplay<'a> {
                         at,
                         listing,
                         row,
-                        correction: false,
+                        transition: SplitTransition::Post,
                     });
-                    for pair in revisions[index..]
-                        .windows(2)
-                        .take_while(|pair| pair[1].observed_at <= config.known_at)
-                        .filter(|pair| {
-                            pair[0].effective_at != pair[1].effective_at
-                                || !same_ratio(pair[0].ratio, pair[1].ratio)
-                        })
-                    {
-                        let change = &pair[1];
-                        scheduled.push(ScheduledSplit {
-                            at: change.observed_at,
-                            listing,
-                            row: change,
-                            correction: true,
-                        });
-                    }
-                    break;
+                    active = Some(row);
                 }
             }
         }
         scheduled.sort_unstable_by_key(|entry| {
+            // Undo old units before installing new terms. Unwind multiple actions newest first.
+            let (phase, effective) = match entry.transition {
+                SplitTransition::Withdraw { effective_at } => (0, -effective_at),
+                _ => (1, entry.row.effective_at),
+            };
             (
                 entry.at,
-                entry.row.effective_at,
+                phase,
+                effective,
                 entry.listing,
                 entry.row.action_id.as_str(),
             )
@@ -218,10 +253,11 @@ impl<'a> SplitReplay<'a> {
             at,
             listing,
             row,
-            correction,
+            transition,
         } = self.0.next().expect("scheduled split");
         let instrument = replay.aliases[listing].clone();
-        let previous = correction.then(|| {
+        let amending = !matches!(transition, SplitTransition::Post);
+        let previous = amending.then(|| {
             replay
                 .ledger
                 .split_posting(&instrument, &row.action_id)
@@ -229,8 +265,7 @@ impl<'a> SplitReplay<'a> {
                 .clone()
         });
         if at > row.effective_at
-            && !correction
-            && replay.holdings.is_some()
+            && !amending
             && replay
                 .events
                 .iter()
@@ -244,20 +279,12 @@ impl<'a> SplitReplay<'a> {
                             PaperAction::Fill { .. }
                                 | PaperAction::CorporateCash { .. }
                                 | PaperAction::CorporatePosition { .. }
-                                | PaperAction::Split { .. }
-                                | PaperAction::CorrectSplit { .. }
                         )
                 })
         {
             return Err(format!("Listing {listing}: split {} requires reconciliation of fills or cash postings between its effective and observed times.", row.action_id));
         }
-        let action = if let Some(previous) = &previous {
-            let Some(ratio) = row
-                .ratio
-                .filter(|_| row.effective_at == previous.effective_at)
-            else {
-                return Err(format!("Listing {listing}: split {} changed after posting. Reconcile a cancellation or effective-time change.", row.action_id));
-            };
+        if let Some(previous) = &previous {
             if replay
                 .events
                 .iter()
@@ -271,24 +298,32 @@ impl<'a> SplitReplay<'a> {
             {
                 return Err(format!("Listing {listing}: split {} changed after posting. Reconcile dependent corporate cash.", row.action_id));
             }
-            PaperAction::CorrectSplit {
+        }
+        let action = match transition {
+            SplitTransition::Correct => PaperAction::CorrectSplit {
                 instrument,
                 source_id: row.action_id.clone(),
                 effective_at: row.effective_at,
-                ratio,
-            }
-        } else {
-            PaperAction::Split {
+                ratio: row.ratio.expect("scheduled split correction ratio"),
+            },
+            SplitTransition::Withdraw { effective_at } => PaperAction::WithdrawSplit {
+                instrument,
+                source_id: row.action_id.clone(),
+                effective_at,
+            },
+            SplitTransition::Post => PaperAction::Split {
                 instrument,
                 source_id: row.action_id.clone(),
                 effective_at: row.effective_at,
                 ratio: row.ratio.expect("scheduled split ratio"),
-            }
+            },
         };
         let receipt = replay.record(listing, at, action)?;
         if let Some(rejection) = receipt.rejection {
             let reason = if rejection == crate::PaperRejection::SplitAfterExecution {
-                "reconcile fills at or after its effective time"
+                "reconcile fills or corporate position changes at or after its effective time"
+            } else if amending {
+                "reconcile later splits or validate the amendment against the paper ledger"
             } else {
                 "validate its terms and position against the paper ledger"
             };
@@ -300,7 +335,7 @@ impl<'a> SplitReplay<'a> {
         replay.pending.remove(listing);
         if let Some(settlements) = settlements {
             if let Some(previous) = previous {
-                settlements.record_split_correction(
+                settlements.record_split_reversal(
                     replay,
                     listing,
                     &row.action_id,

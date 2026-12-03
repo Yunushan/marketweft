@@ -66,6 +66,11 @@ pub enum Action {
         effective_at: i64,
         ratio: crate::ShareRatio,
     },
+    WithdrawSplit {
+        instrument: Instrument,
+        source_id: String,
+        effective_at: i64,
+    },
     SettleSplitFraction {
         instrument: Instrument,
         split_id: String,
@@ -351,7 +356,12 @@ impl PaperAccount {
                 source_id,
                 effective_at,
                 ratio,
-            } => self.correct_split(event, instrument, source_id, *effective_at, *ratio),
+            } => self.amend_split(event, instrument, source_id, *effective_at, Some(*ratio)),
+            Action::WithdrawSplit {
+                instrument,
+                source_id,
+                effective_at,
+            } => self.amend_split(event, instrument, source_id, *effective_at, None),
             Action::SettleSplitFraction {
                 instrument,
                 split_id,

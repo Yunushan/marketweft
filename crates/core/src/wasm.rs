@@ -3297,6 +3297,18 @@ fn paper_event_fields(action: &PaperAction) -> PaperEventFields<'_> {
             None,
             None,
         ),
+        PaperAction::WithdrawSplit {
+            source_id,
+            effective_at,
+            ..
+        } => (
+            "",
+            "withdraw-split",
+            source_id,
+            Some(*effective_at),
+            None,
+            None,
+        ),
         PaperAction::SettleSplitFraction {
             source_id,
             effective_at,

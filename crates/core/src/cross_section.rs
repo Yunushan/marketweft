@@ -359,6 +359,7 @@ impl Replay<'_> {
             | PaperAction::CorporatePosition { .. }
             | PaperAction::Split { .. }
             | PaperAction::CorrectSplit { .. }
+            | PaperAction::WithdrawSplit { .. }
             | PaperAction::SettleSplitFraction { .. }
             | PaperAction::ReviseSplitFractionSettlement { .. }
             | PaperAction::Halt => None,
@@ -371,29 +372,32 @@ impl Replay<'_> {
                         | PaperAction::CorporatePosition { .. }
                         | PaperAction::Split { .. }
                         | PaperAction::CorrectSplit { .. }
+                        | PaperAction::WithdrawSplit { .. }
                 )
         }) {
-            let shares = self
-                .ledger
-                .positions()
-                .get(&self.aliases[listing_id].to_string())
-                .map_or(0, |position| position.shares as u32);
-            let holding_at = match event.action {
-                PaperAction::Split { effective_at, .. }
-                | PaperAction::CorrectSplit { effective_at, .. } => effective_at,
-                _ => at,
-            };
-            holdings.entry(listing_id.to_owned()).or_default().insert(
-                holding_at,
-                PaperPositionObservation {
-                    shares,
-                    event_index: self.events.len(),
-                    after_split: matches!(
-                        event.action,
-                        PaperAction::Split { .. } | PaperAction::CorrectSplit { .. }
-                    ),
-                },
-            );
+            let history = holdings.entry(listing_id.to_owned()).or_default();
+            if let PaperAction::WithdrawSplit { effective_at, .. } = event.action {
+                history.remove(&effective_at);
+            } else {
+                let shares = self
+                    .ledger
+                    .positions()
+                    .get(&self.aliases[listing_id].to_string())
+                    .map_or(0, |position| position.shares as u32);
+                let (holding_at, after_split) = match event.action {
+                    PaperAction::Split { effective_at, .. }
+                    | PaperAction::CorrectSplit { effective_at, .. } => (effective_at, true),
+                    _ => (at, false),
+                };
+                history.insert(
+                    holding_at,
+                    PaperPositionObservation {
+                        shares,
+                        event_index: self.events.len(),
+                        after_split,
+                    },
+                );
+            }
         }
         self.events.push(CrossSectionEvent {
             listing_id: listing_id.to_owned(),
@@ -866,9 +870,12 @@ impl PriceBook<'_> {
             })
             .transpose()?;
         let mut split_replay = splits.map(|reports| SplitReplay::new(reports, config));
-        let mut settlements = splits
-            .and_then(|reports| reports.settlements.as_ref())
-            .map(|reports| SettlementReplay::new(reports, config));
+        let mut settlements = splits.and_then(|reports| {
+            reports
+                .settlements
+                .as_ref()
+                .map(|settlements| SettlementReplay::new(reports, settlements, config))
+        });
         let ledger =
             PaperAccount::new(config.paper).map_err(|_| "Invalid paper account settings.")?;
         let aliases = self

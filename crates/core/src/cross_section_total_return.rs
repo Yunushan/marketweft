@@ -2,7 +2,7 @@ use super::{
     CorporateReports, CrossSectionConfig, CrossSectionReport, RankingDecision, SplitReports,
 };
 use crate::{
-    portfolio::PortfolioIncomeReports, DelistingBook, LiquidityTape, PriceBook,
+    portfolio::PortfolioIncomeReports, DelistingBook, LiquidityTape, PaperAction, PriceBook,
     UniverseReturnDecision, UniverseReturnHistoryQuery,
 };
 
@@ -102,12 +102,19 @@ impl<'a> PriceBook<'a> {
                 })
             },
         )?;
-        for row in &outcome.report.split_postings {
-            if decisions
-                .binary_search_by_key(&row.posting.effective_at, |decision| decision.at)
-                .is_ok()
+        for row in &outcome.report.events {
+            if let PaperAction::Split {
+                effective_at,
+                source_id,
+                ..
+            } = &row.event.action
             {
-                return Err(format!("Listing {}: split {} falls exactly at a scheduled decision close. Supply a close calendar and raw evidence on the same side of the split boundary.", row.listing_id, row.posting.source_id));
+                if decisions
+                    .binary_search_by_key(effective_at, |decision| decision.at)
+                    .is_ok()
+                {
+                    return Err(format!("Listing {}: split {source_id} falls exactly at a scheduled decision close. Supply a close calendar and raw evidence on the same side of the split boundary.", row.listing_id));
+                }
             }
         }
         Ok(CrossSectionTotalReturnReport {

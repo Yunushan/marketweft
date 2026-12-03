@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.407.0 · Strategy split cancellations and rescheduling
+
+- Native replay verifies withdrawal of a paid split, restoration of shares and basis, working-order release, backdating with eligible and conflicting fills, and dividend entitlement during the gap between postings. A later withdrawal preserves the original session-boundary validation.
+- The TypeScript SDK checks separate observation and effective cutoffs, the old payment reversal, a rescheduled payment, cancellation and reinstatement. Offline Chromium verifies the withdrawal receipt, restored position and byte-identical rewind. The portable archive carries both source CSVs.
+
 ## 0.406.0 · Point-in-time strategy split ratio corrections
 
 - Native strategy replay verifies revised whole shares, original cost basis, release of working-order reserves and the exact reversal and replacement of a settled cash-in-lieu amount. A correction observed before a decision changes that decision's ranking while preserving earlier decisions. A correction after an accepted fill reports a reconciliation error.

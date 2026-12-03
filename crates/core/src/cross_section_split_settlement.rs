@@ -120,6 +120,7 @@ impl SettlementReports {
 }
 
 pub(super) struct SettlementReplay<'a> {
+    splits: &'a SplitReports,
     reports: &'a SettlementReports,
     through_at: i64,
     schedule: Peekable<vec::IntoIter<(i64, &'a str, &'a str)>>,
@@ -128,7 +129,11 @@ pub(super) struct SettlementReplay<'a> {
 }
 
 impl<'a> SettlementReplay<'a> {
-    pub(super) fn new(reports: &'a SettlementReports, config: super::CrossSectionConfig) -> Self {
+    pub(super) fn new(
+        splits: &'a SplitReports,
+        reports: &'a SettlementReports,
+        config: super::CrossSectionConfig,
+    ) -> Self {
         let mut schedule = BTreeSet::new();
         for (listing, splits) in &reports.listings {
             for (split, versions) in splits {
@@ -154,6 +159,7 @@ impl<'a> SettlementReplay<'a> {
             .filter(|(at, _, _)| (config.from_at..=config.known_at).contains(at))
             .collect::<Vec<_>>();
         Self {
+            splits,
             reports,
             through_at: config.through_at,
             schedule: schedule.into_iter().peekable(),
@@ -171,7 +177,7 @@ impl<'a> SettlementReplay<'a> {
         self.reconcile(replay, listing, split, at)
     }
 
-    pub(super) fn record_split_correction(
+    pub(super) fn record_split_reversal(
         &mut self,
         replay: &Replay<'_>,
         listing: &'a str,
@@ -192,7 +198,7 @@ impl<'a> SettlementReplay<'a> {
             let event = &replay
                 .events
                 .last()
-                .expect("recorded split correction")
+                .expect("recorded split amendment")
                 .event;
             self.movements.push(CrossSectionFractionMovement {
                 listing_id: listing.into(),
@@ -241,7 +247,9 @@ impl<'a> SettlementReplay<'a> {
             return Ok(());
         };
         let terms = report.terms.as_ref();
-        if terms.is_some_and(|terms| terms.pay < posting.effective_at) {
+        if terms.is_some_and(|terms| terms.pay < posting.effective_at)
+            && !self.splits.effective_time_was_revised(listing, split, at)
+        {
             return Err(format!(
                 "Listing {listing}: settlement {} has a pay time before split {split}.",
                 report.id
@@ -250,7 +258,8 @@ impl<'a> SettlementReplay<'a> {
         let numerator = posting.fraction_numerator;
         let denominator = posting.ratio.old_shares;
         let payment = terms.filter(|row| {
-            row.currency == self.reports.currency && row.pay <= at.min(self.through_at)
+            row.currency == self.reports.currency
+                && (posting.effective_at..=at.min(self.through_at)).contains(&row.pay)
         });
         let target = payment.map(|row| {
             rounded_div(

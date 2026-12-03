@@ -326,4 +326,26 @@ test('offline strategy cash-in-lieu posts observed payment revisions and rewinds
   await expect(marked).toHaveText('1143.5')
   await at('05')
   expect(await csv()).toBe(beforeCorrection)
+
+  const withdrawals = await readFile(new URL(
+    '../../../crates/core/tests/fixtures/synthetic-cross-section-return-split-withdrawals.csv',
+    import.meta.url))
+  await replay.getByLabel('Paper split reports CSV').setInputFiles({
+    name: 'split-withdrawals.csv', mimeType: 'text/csv', buffer: withdrawals
+  })
+  await replay.getByRole('button', { name: 'Run ranking replay' }).click()
+  await expect(marked).toHaveText('963.833333')
+  const beforeWithdrawal = await csv()
+  await at('08')
+  await expect(cash).toHaveText('763.5')
+  await expect(marked).toHaveText('1523.5')
+  const positions = replay.getByRole('table', { name: 'Ending paper positions' })
+  await expect(positions.getByRole('row', { name: /A 4/ })).toContainText('240.533334')
+  const receipts = replay.getByRole('table', { name: 'Cross-sectional paper receipts' })
+  await expect(receipts.getByRole('row', { name: /withdraw-split.*A-REVERSE/ })).toContainText('-10.333333')
+  await at('40')
+  await expect(marked).toHaveText('1523.5')
+  await expect(movements.locator('tbody tr')).toHaveCount(2)
+  await at('05')
+  expect(await csv()).toBe(beforeWithdrawal)
 })

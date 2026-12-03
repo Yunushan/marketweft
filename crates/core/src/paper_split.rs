@@ -88,19 +88,19 @@ impl PaperAccount {
         Ok(PaperReceipt::accepted())
     }
 
-    pub(super) fn correct_split(
+    pub(super) fn amend_split(
         &mut self,
         event: &PaperEvent,
         instrument: &Instrument,
         source_id: &str,
         effective_at: i64,
-        ratio: ShareRatio,
+        ratio: Option<ShareRatio>,
     ) -> Result<PaperReceipt, Rejection> {
         let reject = Rejection::InvalidSplit;
         let key = instrument.to_string();
         let posting_key = (key.clone(), source_id.to_owned());
         let previous = self.split_postings.get(&posting_key).ok_or(reject)?;
-        if !valid_ratio(ratio)
+        if ratio.is_some_and(|ratio| !valid_ratio(ratio))
             || !valid_second(event.observed_at)
             || event.observed_at <= previous.observed_at
             || effective_at != previous.effective_at
@@ -133,8 +133,11 @@ impl PaperAccount {
             shares: previous.shares_before,
             cost: basis,
         };
-        let posting =
-            Self::build_split(event, instrument, source_id, effective_at, ratio, original)?;
+        let replacement = ratio
+            .map(|ratio| {
+                Self::build_split(event, instrument, source_id, effective_at, ratio, original)
+            })
+            .transpose()?;
         let mut receipt = PaperReceipt::accepted();
         if let Some(settlement) = &previous.settlement {
             receipt.cash_delta = -settlement.cash;
@@ -143,7 +146,24 @@ impl PaperAccount {
             self.cash += receipt.cash_delta;
             self.realized += receipt.realized_delta;
         }
-        self.install_split(key, posting);
+        if let Some(posting) = replacement {
+            self.install_split(key, posting);
+        } else {
+            self.cancel_split_orders(&key, instrument);
+            self.set_split_position(&key, original);
+            self.split_postings.remove(&posting_key);
+            if let Some(last) = self
+                .split_postings
+                .values()
+                .filter(|posting| &posting.instrument == instrument)
+                .map(|posting| posting.effective_at)
+                .max()
+            {
+                self.last_split_effective.insert(key, last);
+            } else {
+                self.last_split_effective.remove(&key);
+            }
+        }
         Ok(receipt)
     }
 
@@ -189,35 +209,43 @@ impl PaperAccount {
     }
 
     fn install_split(&mut self, key: String, posting: SplitPosting) {
+        self.cancel_split_orders(&key, &posting.instrument);
+        self.set_split_position(
+            &key,
+            Position {
+                shares: posting.shares_after,
+                cost: posting.cost_after,
+            },
+        );
+        self.last_split_effective
+            .insert(key.clone(), posting.effective_at);
+        self.split_postings
+            .insert((key, posting.source_id.clone()), posting);
+    }
+
+    fn cancel_split_orders(&mut self, key: &str, instrument: &Instrument) {
         if [Side::Buy, Side::Sell]
             .iter()
-            .any(|side| self.working.contains_key(&(key.clone(), *side)))
+            .any(|side| self.working.contains_key(&(key.to_owned(), *side)))
         {
             let orders: Vec<_> = self
                 .orders
                 .iter()
-                .filter(|(_, order)| order.instrument == posting.instrument && order.working())
+                .filter(|(_, order)| &order.instrument == instrument && order.working())
                 .map(|(id, _)| id.clone())
                 .collect();
             for id in orders {
                 self.cancel(&id).expect("selected order is working");
             }
         }
-        if posting.shares_after == 0 {
-            self.positions.remove(&key);
+    }
+
+    fn set_split_position(&mut self, key: &str, position: Position) {
+        if position.shares == 0 {
+            self.positions.remove(key);
         } else {
-            self.positions.insert(
-                key.clone(),
-                Position {
-                    shares: posting.shares_after,
-                    cost: posting.cost_after,
-                },
-            );
+            self.positions.insert(key.to_owned(), position);
         }
-        self.last_split_effective
-            .insert(key.clone(), posting.effective_at);
-        self.split_postings
-            .insert((key, posting.source_id.clone()), posting);
     }
 
     pub(super) fn settle_split(
