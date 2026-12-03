@@ -190,6 +190,18 @@ pub struct ScreenComparisonRow<'a> {
     pub rank_move: Option<i64>,
 }
 
+pub(crate) fn append_membership_evidence(text: &mut String, membership: Option<&UniverseChange>) {
+    use std::fmt::Write;
+    if let Some(change) = membership {
+        write!(
+            text,
+            "{},{},{},{}",
+            change.action as u8, change.change_id, change.effective_at, change.observed_at
+        )
+        .unwrap();
+    }
+}
+
 impl<'a> PriceBook<'a> {
     pub fn parse(universe: &'a UniverseBook, csv: &str) -> Result<Self, String> {
         if csv.len() > MAX_PRICE_BYTES {

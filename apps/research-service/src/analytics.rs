@@ -32,6 +32,8 @@ use crate::{
         SessionTotalReturnComparisonRow, SessionTotalReturnRow, SessionTotalReturnsPage,
         SessionTotalReturnsQuery, SessionWeekdayDistribution, SessionWeekdayReturnRow,
         SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, SessionWeekdaySummary,
+        UniverseReturnComparisonLeg, UniverseReturnComparisonMembership,
+        UniverseReturnComparisonPage, UniverseReturnComparisonQuery, UniverseReturnComparisonRow,
         UniverseTotalReturnPage, UniverseTotalReturnRankRow, UniverseTotalReturnScreenQuery,
         UniverseTotalReturnWindow,
     },
@@ -76,6 +78,7 @@ pub(crate) enum ResearchPage {
     SectorTotalReturnComparison(SectorTotalReturnComparisonPage),
     MarketBreadthSeries(MarketBreadthSeriesPage),
     UniverseTotalReturn(UniverseTotalReturnPage),
+    UniverseReturnComparison(UniverseReturnComparisonPage),
     RankComparison(RankComparisonPage),
     RecordedNotionalBars(RecordedNotionalBarsPage),
     RecordedTradePrints(RecordedTradePrintsPage),
@@ -575,18 +578,21 @@ pub(crate) fn evaluate_formula(
     Ok(())
 }
 
+fn membership_state(action: UniverseAction) -> &'static str {
+    match action {
+        UniverseAction::Add => "member",
+        UniverseAction::Remove => "removed",
+        UniverseAction::Delist => "delisted",
+        UniverseAction::Cancel => "cancelled",
+    }
+}
+
 impl From<&ScreenComparisonLeg<'_>> for RankComparisonLeg {
     fn from(leg: &ScreenComparisonLeg<'_>) -> Self {
         Self {
-            status: leg.membership.map(|change| {
-                match change.action {
-                    UniverseAction::Add => "member",
-                    UniverseAction::Remove => "removed",
-                    UniverseAction::Delist => "delisted",
-                    UniverseAction::Cancel => "cancelled",
-                }
-                .to_owned()
-            }),
+            status: leg
+                .membership
+                .map(|change| membership_state(change.action).to_owned()),
             change_id: leg.membership.map(|change| change.change_id.clone()),
             effective_at: leg.membership.map(|change| change.effective_at),
             observed_at: leg.membership.map(|change| change.observed_at),
@@ -726,6 +732,120 @@ impl From<&UniverseTotalReturnRow<'_>> for UniverseTotalReturnRankRow {
             }),
         }
     }
+}
+
+pub(crate) fn universe_total_return_comparison(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_universe_total_return_comparison(request(bytes)?, &mut |page| {
+        emit(ResearchPage::UniverseReturnComparison(page))
+    })
+}
+
+pub(crate) fn evaluate_universe_total_return_comparison(
+    query: UniverseReturnComparisonQuery,
+    emit: &mut dyn FnMut(UniverseReturnComparisonPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_universe_return_comparison(query, emit, false)
+}
+
+pub(crate) fn universe_net_total_return_comparison(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_universe_net_total_return_comparison(request(bytes)?, &mut |page| {
+        emit(ResearchPage::UniverseReturnComparison(page))
+    })
+}
+
+pub(crate) fn evaluate_universe_net_total_return_comparison(
+    query: UniverseReturnComparisonQuery,
+    emit: &mut dyn FnMut(UniverseReturnComparisonPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_universe_return_comparison(query, emit, true)
+}
+
+fn evaluate_universe_return_comparison(
+    query: UniverseReturnComparisonQuery,
+    emit: &mut dyn FnMut(UniverseReturnComparisonPage) -> bool,
+    reported_net: bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
+    let before = universe_return_query(
+        &query.calendar_csv,
+        &query.currency,
+        [
+            &query.baseline_at,
+            &query.before_effective_at,
+            &query.before_known_at,
+        ],
+        query.splits_csv.as_deref(),
+        query.dividends_csv.as_deref(),
+    )?;
+    let [Some(effective_at), Some(known_at)] =
+        [&query.after_effective_at, &query.after_known_at].map(|cutoff| parse_exact_utc(cutoff))
+    else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use YYYY-MM-DDTHH:MM:SSZ after effective and known cutoffs.",
+        ));
+    };
+    let after = ScreenCutoff {
+        effective_at,
+        known_at,
+    };
+    let universe = parse_universe(&query.membership_csv).map_err(analytical_error)?;
+    let book = PriceBook::parse(&universe, &query.prices_csv).map_err(analytical_error)?;
+    let rows = if reported_net {
+        book.compare_net_total_return_ranks(before, after)
+    } else {
+        book.compare_total_return_ranks(before, after)
+    }
+    .map_err(analytical_error)?;
+    let leg = |entry: &marketweft_core::UniverseTotalReturnComparisonLeg<'_>| {
+        UniverseReturnComparisonLeg {
+            membership: entry
+                .membership
+                .map(|change| UniverseReturnComparisonMembership {
+                    state: membership_state(change.action).to_owned(),
+                    change_id: change.change_id.clone(),
+                    effective_at: change.effective_at,
+                    observed_at: change.observed_at,
+                }),
+            ranking: entry.ranking.as_ref().map(UniverseTotalReturnRankRow::from),
+        }
+    };
+    pages(
+        offset,
+        limit,
+        rows.len(),
+        emit,
+        |offset, range, next_offset| UniverseReturnComparisonPage {
+            universe: universe.name().to_owned(),
+            currency: query.currency.clone(),
+            baseline_at: query.baseline_at.clone(),
+            before_effective_at: query.before_effective_at.clone(),
+            before_known_at: query.before_known_at.clone(),
+            after_effective_at: query.after_effective_at.clone(),
+            after_known_at: query.after_known_at.clone(),
+            total_rows: rows.len() as u32,
+            offset,
+            next_offset,
+            rows: rows[range]
+                .iter()
+                .map(|row| UniverseReturnComparisonRow {
+                    listing_id: row.listing.listing_id.clone(),
+                    instrument: row.listing.instrument.to_string(),
+                    before: Some(leg(&row.before)),
+                    after: Some(leg(&row.after)),
+                    rank_move: row.rank_move,
+                    return_change_ticks: row.return_change.map(|ticks| ticks.to_string()),
+                })
+                .collect(),
+        },
+    );
+    Ok(())
 }
 
 pub(crate) fn rank_comparison(

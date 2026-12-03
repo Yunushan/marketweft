@@ -60,6 +60,8 @@ _MAX_SCALAR_SERIES = 256
 _SCREEN_PROTOCOL = "marketweft-screen"
 _SCREEN_REPORT_PROTOCOL = "marketweft-screen-report"
 _UNIVERSE_TOTAL_RETURN_PROTOCOL = "marketweft-universe-total-return"
+_GROSS_RANK_COMPARISON_PROTOCOL = "marketweft-universe-total-return-comparison"
+_NET_RANK_COMPARISON_PROTOCOL = "marketweft-universe-net-total-return-comparison"
 _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL = "marketweft-universe-net-total-return"
 _GROSS_SECTORS_PROTOCOL = "marketweft-sector-total-return"
 _NET_SECTORS_PROTOCOL = "marketweft-sector-net-total-return"
@@ -2765,7 +2767,8 @@ def _universe_return_wire(
     if any(not isinstance(text, str) for text in texts):
         raise ValueError("Provide membership, prices, calendar and optional sector and corporate reports as CSV text.")
     csvs = tuple(text.encode("utf-8") for text in texts)
-    rank_protocols = (_UNIVERSE_TOTAL_RETURN_PROTOCOL, _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL)
+    rank_protocols = (_UNIVERSE_TOTAL_RETURN_PROTOCOL, _UNIVERSE_NET_TOTAL_RETURN_PROTOCOL,
+                      _GROSS_RANK_COMPARISON_PROTOCOL, _NET_RANK_COMPARISON_PROTOCOL)
     limits = (1, 2, 1, 1, 1) if protocol in rank_protocols else (1, 1, 2, 1, 1, 1)
     if any(len(data) > limit * 1024 * 1024 for data, limit in zip(csvs, limits)):
         raise ValueError("Universe total-return CSVs exceed the input limits.")
@@ -2891,6 +2894,91 @@ class ScreenComparison:
     rows: tuple[ScreenComparisonRow, ...]
 
 
+@dataclass(frozen=True)
+class UniverseReturnComparisonLeg:
+    state: str | None
+    change_id: str | None
+    effective_at: int | None
+    observed_at: int | None
+    ranking: UniverseTotalReturnRow | None
+
+
+@dataclass(frozen=True)
+class UniverseReturnComparisonRow:
+    listing_id: str
+    instrument: str
+    before: UniverseReturnComparisonLeg
+    after: UniverseReturnComparisonLeg
+    rank_move: int | None
+    return_change_ticks: int | None
+
+
+@dataclass(frozen=True)
+class UniverseReturnComparison:
+    universe: str
+    baseline_at: int
+    before_effective_at: int
+    before_known_at: int
+    after_effective_at: int
+    after_known_at: int
+    currency: str
+    rows: tuple[UniverseReturnComparisonRow, ...]
+
+
+def _comparison_membership(field: str) -> tuple[str | None, str | None, int | None, int | None]:
+    if not field:
+        return None, None, None, None
+    parts = field.split(",")
+    states = {"0": "member", "1": "removed", "2": "delisted"}
+    if len(parts) != 4 or not _IDENTITY.fullmatch(parts[1]) or parts[0] not in states:
+        raise ResearchError("Invalid membership evidence in rank comparison.")
+    return states[parts[0]], parts[1], _whole(parts[2]), _whole(parts[3])
+
+
+def _linked_rank_comparison_result(
+    output: bytes, times: tuple[int, ...], currency: str, *, net: bool,
+) -> UniverseReturnComparison:
+    protocol = _NET_RANK_COMPARISON_PROTOCOL if net else _GROSS_RANK_COMPARISON_PROTOCOL
+    universe, lines = _response(output, protocol)
+    expected = ["C", *(str(time) for time in times), currency]
+    if (not _IDENTITY.fullmatch(universe) or not lines or lines[0].split("\t") != expected
+            or (len(lines) - 1) % 3 or len(lines) - 1 > 3 * 5000):
+        raise ResearchError("Invalid linked rank comparison cutoffs or framing.")
+    rows = []
+    decode_rank = _universe_net_rank_row if net else _universe_rank_row
+
+    for index in range(1, len(lines), 3):
+        row = lines[index].split("\t")
+        if (len(row) != 5 or row[0] != "R" or not _IDENTITY.fullmatch(row[1])
+                or not _INSTRUMENT.fullmatch(row[2]) or (rows and rows[-1].listing_id >= row[1])):
+            raise ResearchError("Invalid linked rank comparison row or order.")
+        legs = []
+        for line, (effective, known) in zip(lines[index + 1:index + 3], (times[1:3], times[3:5])):
+            change, *fields = line.split("\t")
+            state, change_id, at, seen = _comparison_membership(change)
+            ranking = decode_rank(fields, (times[0], effective, known)) if fields else None
+            if ((state == "member") != (ranking is not None)
+                    or (state is not None and not (_MIN_UTC_SECOND <= at <= effective
+                                                  and _MIN_UTC_SECOND <= seen <= known))
+                    or (ranking and (ranking.listing_id, ranking.instrument, ranking.membership_change_id,
+                                    ranking.membership_effective_at, ranking.membership_observed_at)
+                        != (row[1], row[2], change_id, at, seen))):
+                raise ResearchError("Inconsistent linked rank membership or cutoff evidence.")
+            legs.append(UniverseReturnComparisonLeg(state, change_id, at, seen, ranking))
+        before, after = legs
+        starts, ends = before.ranking, after.ranking
+        rank_move = _whole(row[3]) if row[3] else None
+        change_ticks = _i128(row[4]) if row[4] else None
+        expected_move = (starts.rank - ends.rank
+                         if starts and ends and starts.rank is not None and ends.rank is not None else None)
+        expected_change = (ends.window.percent_ticks - starts.window.percent_ticks
+                           if starts and ends and starts.window and ends.window else None)
+        if (starts is None and ends is None) or (rank_move, change_ticks) != (expected_move, expected_change):
+            raise ResearchError("Inconsistent linked rank comparison movement.")
+        rows.append(UniverseReturnComparisonRow(row[1], row[2], before, after, rank_move, change_ticks))
+    return UniverseReturnComparison(universe, *times, currency, tuple(rows))
+
+
 def _rank_comparison_result(output: bytes) -> ScreenComparison:
     universe, lines = _response(output, "marketweft-rank-comparison")
     if not _IDENTITY.fullmatch(universe) or len(lines) > 5000:
@@ -2904,14 +2992,7 @@ def _rank_comparison_result(output: bytes) -> ScreenComparison:
 
     def decode_leg(fields: list[str], withdrawals: list[str]) -> ScreenComparisonLeg:
         membership, rank, units, baseline, current = fields
-        status = change = effective = observed = None
-        if membership:
-            parts = membership.split(",")
-            states = {"0": "member", "1": "removed", "2": "delisted"}
-            if len(parts) != 4 or not _IDENTITY.fullmatch(parts[1]) or parts[0] not in states:
-                raise ResearchError("Invalid membership evidence in rank comparison.")
-            status = states[parts[0]]
-            change, effective, observed = parts[1], _whole(parts[2]), _whole(parts[3])
+        status, change, effective, observed = _comparison_membership(membership)
         first, last = close(baseline), close(current)
         if (bool(rank) != bool(units) or (units and not _WIDE.fullmatch(units))
                 or bool(rank) != (status == "member" and first is not None and last is not None)
@@ -3352,6 +3433,25 @@ class ResearchEngine:
              "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
         )
         return _universe_net_total_return_result(self._invoke(request, "universe-net-total-return"), times, currency)
+
+    def compare_universe_total_return_ranks(
+        self, membership_csv: str, prices_csv: str, calendar_csv: str, *,
+        currency: str, baseline_at: str, before_effective_at: str, before_known_at: str,
+        after_effective_at: str, after_known_at: str,
+        splits_csv: str | None = None, dividends_csv: str | None = None,
+        net: bool = False,
+    ) -> UniverseReturnComparison:
+        """Compare linked gross ranks, or net ranks using reported withholding with net=True."""
+        if not isinstance(net, bool):
+            raise ValueError("Choose gross or net return with a boolean net argument.")
+        protocol = _NET_RANK_COMPARISON_PROTOCOL if net else _GROSS_RANK_COMPARISON_PROTOCOL
+        command = "universe-net-total-return-compare" if net else "universe-total-return-compare"
+        request, times = _universe_return_wire(
+            protocol, (baseline_at, before_effective_at, before_known_at, after_effective_at, after_known_at),
+            currency, (membership_csv, prices_csv, calendar_csv,
+                       "" if splits_csv is None else splits_csv, "" if dividends_csv is None else dividends_csv),
+        )
+        return _linked_rank_comparison_result(self._invoke(request, command), times, currency, net=net)
 
     def sector_total_return_heatmap(
         self, membership_csv: str, prices_csv: str, sectors_csv: str, calendar_csv: str, *,

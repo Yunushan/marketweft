@@ -18,6 +18,8 @@ service Research {
   rpc GetMarketBreadthSeries(MarketBreadthSeriesQuery) returns (MarketBreadthSeriesPage);
   rpc ScreenUniverseTotalReturn(UniverseTotalReturnScreenQuery) returns (UniverseTotalReturnPage);
   rpc ScreenUniverseNetTotalReturn(UniverseTotalReturnScreenQuery) returns (UniverseTotalReturnPage);
+  rpc CompareUniverseTotalReturnRanks(UniverseReturnComparisonQuery) returns (UniverseReturnComparisonPage);
+  rpc CompareUniverseNetTotalReturnRanks(UniverseReturnComparisonQuery) returns (UniverseReturnComparisonPage);
   rpc CompareUniverseRanks(RankComparisonQuery) returns (RankComparisonPage);
   rpc GetRecordedNotionalBars(RecordedNotionalBarsQuery) returns (RecordedNotionalBarsPage);
   rpc GetRecordedTradePrints(RecordedTradePrintsQuery) returns (RecordedTradePrintsPage);
@@ -1061,6 +1063,58 @@ message UniverseTotalReturnPage {
   uint32 offset = 7;
   optional uint32 next_offset = 8;
   repeated UniverseTotalReturnRankRow rows = 9;
+}
+
+message UniverseReturnComparisonQuery {
+  string membership_csv = 1;
+  string prices_csv = 2;
+  string calendar_csv = 3;
+  string currency = 4;
+  string baseline_at = 5;
+  string before_effective_at = 6;
+  string before_known_at = 7;
+  string after_effective_at = 8;
+  string after_known_at = 9;
+  optional string splits_csv = 10;
+  optional string dividends_csv = 11;
+  optional uint64 offset = 12;
+  optional uint64 limit = 13;
+}
+
+message UniverseReturnComparisonMembership {
+  string state = 1;
+  string change_id = 2;
+  int64 effective_at = 3;
+  int64 observed_at = 4;
+}
+
+message UniverseReturnComparisonLeg {
+  UniverseReturnComparisonMembership membership = 1;
+  UniverseTotalReturnRankRow ranking = 2;
+}
+
+message UniverseReturnComparisonRow {
+  string listing_id = 1;
+  string instrument = 2;
+  UniverseReturnComparisonLeg before = 3;
+  UniverseReturnComparisonLeg after = 4;
+  optional int64 rank_move = 5;
+  // After minus before in exact millionths of a percentage point.
+  optional string return_change_ticks = 6;
+}
+
+message UniverseReturnComparisonPage {
+  string universe = 1;
+  string currency = 2;
+  string baseline_at = 3;
+  string before_effective_at = 4;
+  string before_known_at = 5;
+  string after_effective_at = 6;
+  string after_known_at = 7;
+  uint32 total_rows = 8;
+  uint32 offset = 9;
+  optional uint32 next_offset = 10;
+  repeated UniverseReturnComparisonRow rows = 11;
 }
 
 message SectorTotalReturnHeatmapQuery {

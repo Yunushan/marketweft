@@ -221,6 +221,10 @@ Every page returns the universe ID, currency, three requested timestamps and tot
 
 The bundled fixture puts BETA-001 first with `"13000000"` return ticks at 14:12:00 UTC, tied at rank 1 at 14:16:00, and first with `"4000000"` at 14:18:00. For all three requests, the baseline is 14:00:00 and effective time is 14:10:00 on June 2, 2025. [Fixture walkthrough](universe-screen.md#gross-total-return-ranking) · [Native protocol and Python example](research-universe-screen.md#native-and-python-gross-total-return-ranking).
 
+## Compare universe total-return ranks
+
+Call `compare_universe_total_return_ranks_as_of` or `compare_universe_net_total_return_ranks_as_of` with the same rank inputs and the independent `before_effective_at`, `before_known_at`, `after_effective_at` and `after_known_at` cutoffs. Each read-only result page keeps the before and after membership and rank evidence, exact signed return-change text, places gained, and the next offset. Use the same sources and cutoff pairs when resuming. [Cutoff fixture](universe-screen.md#compare-total-return-ranks).
+
 ## Universe net total-return ranks
 
 Call `screen_universe_net_total_return_as_of` with the [gross ranking input fields](#universe-gross-total-return-ranks). Place authorized dividend reports in `dividends_csv`, with the listing ID first and the optional `withholding_per_share` field last. The server evaluates the effective membership, required closes and latest reported withholding at the independent knowledge cutoff.

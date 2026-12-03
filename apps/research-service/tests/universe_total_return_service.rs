@@ -6,7 +6,7 @@ use http_body_util::BodyExt;
 use hyper::{client::conn::http1, Request};
 use hyper_util::rt::TokioIo;
 use marketweft_research_service::proto::{
-    research_client::ResearchClient, UniverseTotalReturnScreenQuery,
+    research_client::ResearchClient, UniverseReturnComparisonQuery, UniverseTotalReturnScreenQuery,
 };
 use serde_json::{json, Value};
 use support::{ResearchProcess, Settings, FORMULA_TOKEN, IO_DEADLINE, OPTIONS_TOKEN, SCREEN_TOKEN};
@@ -678,5 +678,85 @@ async fn linked_close_withdrawal_survives_resumed_pages_and_clears_on_replacemen
         assert!(restored["rows"][0]
             .get("missing_close_withdrawn_at")
             .is_none());
+    }
+}
+
+#[tokio::test]
+async fn linked_rank_comparison_matches_rest_websocket_and_grpc_at_resumed_offsets() {
+    let server = ResearchProcess::start(Settings::default());
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut grpc = ResearchClient::new(channel);
+    for net in [false, true] {
+        let route = if net {
+            "/v1/universe/net-total-return-comparison"
+        } else {
+            "/v1/universe/total-return-comparison"
+        };
+        let mut settings = json!({
+            "membership_csv": MEMBERSHIP,
+            "prices_csv": if net { PRICES } else { include_str!("../../../crates/core/tests/fixtures/synthetic-universe-close-withdrawals.csv") },
+            "calendar_csv": CALENDAR, "currency": "USD", "baseline_at": utc("14:00:00"),
+            "before_effective_at": utc(if net { "14:10:00" } else { "14:20:00" }),
+            "after_effective_at": utc(if net { "14:10:00" } else { "14:20:00" }),
+            "before_known_at": utc(if net { "14:13:00" } else { "14:22:59" }),
+            "after_known_at": utc(if net { "14:18:00" } else { "14:23:00" }),
+            "limit": 1,
+        });
+        if net {
+            settings["splits_csv"] = json!(SPLITS);
+            settings["dividends_csv"] = json!(NET_DIVIDENDS);
+        }
+        assert_eq!(
+            rest(&server, route, Some(FORMULA_TOKEN), &settings).await.0,
+            StatusCode::FORBIDDEN
+        );
+        let stream = frames(&server, route, &settings).await;
+        assert_eq!(stream.len(), 2);
+        let first = page(&server, route, &settings).await.0;
+        assert_eq!(first, stream[0]["page"]);
+        settings["offset"] = first["next_offset"].clone();
+        let resumed = page(&server, route, &settings).await.0;
+        assert_eq!(resumed, stream[1]["page"]);
+        assert_eq!(frames(&server, route, &settings).await, stream[1..]);
+        let mut request = tonic::Request::new(
+            serde_json::from_value::<UniverseReturnComparisonQuery>(settings.clone()).unwrap(),
+        );
+        request.metadata_mut().insert(
+            "authorization",
+            format!("Bearer {SCREEN_TOKEN}").parse().unwrap(),
+        );
+        let actual = if net {
+            grpc.compare_universe_net_total_return_ranks(request).await
+        } else {
+            grpc.compare_universe_total_return_ranks(request).await
+        }
+        .unwrap()
+        .into_inner();
+        assert_eq!(serde_json::to_value(actual).unwrap(), resumed);
+        let beta = &resumed["rows"][0];
+        assert_eq!(beta["listing_id"], "BETA-001");
+        assert_eq!(beta["before"]["ranking"]["rank"], 1);
+        assert!(resumed["next_offset"].is_null());
+        if net {
+            assert_eq!(beta["after"]["ranking"]["rank"], 2);
+            assert_eq!(beta["return_change_ticks"], "-11000000");
+            assert_eq!(beta["rank_move"], -1);
+        } else {
+            assert_eq!(
+                beta["after"]["ranking"]["missing_close_withdrawn_at"],
+                second("14:23:00")
+            );
+            assert_eq!(
+                beta["after"]["ranking"]["missing_close_at"],
+                second("14:10:00")
+            );
+            assert!(beta["return_change_ticks"].is_null());
+        }
     }
 }

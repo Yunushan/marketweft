@@ -1468,6 +1468,40 @@ fn universe_total_return_screen(sizes: [usize; 4], basis: ReturnCashBasis) -> u3
     })
 }
 
+#[no_mangle]
+pub extern "C" fn mw_compare_universe_total_return_ranks(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    net: u32,
+) -> u32 {
+    process(|input| {
+        let ([baseline, effective, known, after_effective, after_known], data) =
+            screen_times(input)?;
+        let (currency, data) = data
+            .split_once('\n')
+            .ok_or("Supply the quote currency and universe CSVs.")?;
+        let basis = if net == 0 {
+            ReturnCashBasis::Gross
+        } else {
+            ReturnCashBasis::ReportedNet
+        };
+        let (_, rows) = crate::universe_total_return::comparison_report(
+            data,
+            [membership_bytes, price_bytes, calendar_bytes, split_bytes],
+            [baseline, effective, known],
+            crate::ScreenCutoff {
+                effective_at: after_effective,
+                known_at: after_known,
+            },
+            currency,
+            basis,
+        )?;
+        Ok(rows.into_bytes())
+    })
+}
+
 fn universe_screen(membership_bytes: usize, include_breadth: bool) -> u32 {
     use std::fmt::Write;
     process(|input| {

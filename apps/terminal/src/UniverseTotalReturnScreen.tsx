@@ -5,6 +5,7 @@ import { downloadFile } from './download'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import { SectorTotalReturnHeatmap } from './SectorTotalReturnHeatmap'
+import { UniverseTotalReturnComparison } from './UniverseTotalReturnComparison'
 import type { SectorReturnProvenance } from './SectorTotalReturnComparison'
 import { universeReturnStatuses } from './universe-return-evidence'
 import demoCalendar from '../../../crates/core/tests/fixtures/synthetic-universe-total-return-calendar.csv?raw'
@@ -108,6 +109,11 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
     membership: membershipSource, prices: settings.prices.source, calendar: settings.calendar.source,
     splits: settings.splits?.source ?? '', dividends: settings.dividends?.source ?? '', redistribute: settings.redistribute,
   }), [membershipSource, settings])
+  const comparisonSources = useMemo(() => settings && provenance && ({
+    membership, prices: settings.prices.csv, provenance,
+    query: { calendarCsv: settings.calendar.csv, currency: settings.currency, baselineAt: settings.baselineAt,
+      splitsCsv: settings.splits?.csv, dividendsCsv: settings.dividends?.csv },
+  }), [membership, settings, provenance])
   const report = useMemo(() => {
     if (!open || !settings || !query) return null
     try {
@@ -222,6 +228,8 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
           </>}
         </section>}
       </details>
+      {comparisonSources && <UniverseTotalReturnComparison core={core} sources={comparisonSources}
+        current={{ effective, known }} />}
     </>}
     {settings && query && provenance && <SectorTotalReturnHeatmap core={core} membership={membership}
       prices={settings.prices.csv} query={query} demo={demo} active={open} provenance={provenance} />}

@@ -1,5 +1,11 @@
 # MarketWeft verification
 
+## 0.396.0 · Compare point-in-time total-return ranks
+
+- Native and WebAssembly comparison rows match across 44 gross and net requests. The fixtures cover additions, removals, delistings, ticker reuse, empty selections, close withdrawals, replacement and unknown withholding. Reversed cutoffs reverse signed movements.
+- The terminal and portable archive restore the earlier comparison CSV byte for byte on rewind. The offline terminal keeps evidence visible when the source grant disables downloads.
+- Scoped REST, resumed WebSocket and typed gRPC agree on exact rows and offsets. REST and read-only MCP return identical evidence across 88 comparison pages.
+
 ## 0.395.0 · Linked close withdrawal evidence
 
 - Native and WebAssembly ranking rows match across 30 gross and net requests. The fixtures cover missing closes without reports, baseline and target priority, an interior withdrawal, its replacement, known membership changes and rewind.

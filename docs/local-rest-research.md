@@ -28,6 +28,8 @@ The service prints the bound loopback address. The port defaults to 4174. Set `M
 | `POST /v1/universe/breadth-series` | `MARKETWEFT_SCREEN_TOKEN` | Membership and prices CSV, UTC start, end and known cutoffs, and a whole-second interval |
 | `POST /v1/universe/total-return` | `MARKETWEFT_SCREEN_TOKEN` | Membership, raw closes and session calendar CSVs with a quote currency, three UTC cutoffs and optional corporate reports |
 | `POST /v1/universe/net-total-return` | `MARKETWEFT_SCREEN_TOKEN` | Net ranking by reported dividend withholding at the selected knowledge cutoff |
+| `POST /v1/universe/total-return-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Linked gross ranks on a shared baseline and two independent cutoff pairs |
+| `POST /v1/universe/net-total-return-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Linked net ranks on a shared baseline, using withholding known at each cutoff |
 | `POST /v1/universe/rank-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Both CSVs, a shared baseline and two effective and known cutoff pairs |
 | `POST /v1/universe/portfolio-scenarios` | `MARKETWEFT_SCREEN_TOKEN` | Point-in-time membership and price reports, allocations and deterministic sampling settings |
 | `POST /v1/portfolio/allocation` | `MARKETWEFT_SCREEN_TOKEN` | membership and prices CSV, listing IDs, UTC window and knowledge times, whole interval |
@@ -163,6 +165,12 @@ Each page echoes the cutoffs, universe and currency, with `total_rows`, `offset`
 Open `/v1/universe/total-return/stream` with the same screen credential and send the REST JSON query in one text frame. The socket sends REST-shaped pages and closes after the last page. Call the unary gRPC method `marketweft.research.v1.Research/ScreenUniverseTotalReturn` with `UniverseTotalReturnScreenQuery` for the same evidence and decimal strings in a typed page. Optional response fields are absent in Protobuf. Reuse the inputs and cutoffs with the last accepted `next_offset` to continue over any transport. The same admission, quota and audit rules apply to all three. [Research Protobuf schema](../apps/research-service/proto/research.proto).
 
 The bundled example with baseline 14:00:00 and effective 14:10:00 on June 2, 2025 yields BETA-001 at 13% when known through 14:12:00. BETA and ALFA tie at 2% at 14:16:00, and BETA moves to first at 4% with the 14:18:00 dividend revision. At effective 14:30:00 and known 14:34:59, the unranked BETA row retains both endpoint closes and identifies the missing 14:25:00 close. At known 14:35:00 the delisting leaves the universe empty. [Native, Python and MCP usage](research-universe-screen.md#native-and-python-gross-total-return-ranking).
+
+## Compare universe total-return ranks
+
+Send `POST /v1/universe/total-return-comparison` or `POST /v1/universe/net-total-return-comparison` with the screen bearer scope. Keep the ranking CSVs, currency and `baseline_at`. Supply `before_effective_at`, `before_known_at`, `after_effective_at` and `after_known_at`, all exact UTC. Add `/stream` for WebSocket pagination or use the `CompareUniverseTotalReturnRanks` and `CompareUniverseNetTotalReturnRanks` gRPC methods. Resume by passing the same query and `next_offset` as `offset`.
+
+Every page retains the two independent membership and ranking records and keeps absent members as null rankings. `rank_move` counts places gained. `return_change_ticks` is a signed decimal string in millionths of a percentage point when both ranks have complete windows. [Cutoff fixture](universe-screen.md#compare-total-return-ranks).
 
 ## Universe net total-return ranks
 

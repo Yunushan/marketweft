@@ -19,8 +19,8 @@ use crate::{
         SectorTotalReturnHeatmapPage, SectorTotalReturnHeatmapQuery, SessionRelativeVolumePage,
         SessionRelativeVolumeQuery, SessionTotalReturnComparisonPage,
         SessionTotalReturnComparisonQuery, SessionTotalReturnsPage, SessionTotalReturnsQuery,
-        SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, UniverseTotalReturnPage,
-        UniverseTotalReturnScreenQuery,
+        SessionWeekdayReturnsPage, SessionWeekdayReturnsQuery, UniverseReturnComparisonPage,
+        UniverseReturnComparisonQuery, UniverseTotalReturnPage, UniverseTotalReturnScreenQuery,
     },
     shutdown::ResearchPermit,
     ApiError, Scope, Server, BODY_LIMIT,
@@ -104,6 +104,14 @@ pub(crate) fn routes(state: Arc<Server>) -> Router {
                 )
                 .route_service(
                     "/marketweft.research.v1.Research/ScreenUniverseNetTotalReturn",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/CompareUniverseTotalReturnRanks",
+                    service.clone(),
+                )
+                .route_service(
+                    "/marketweft.research.v1.Research/CompareUniverseNetTotalReturnRanks",
                     service.clone(),
                 )
                 .route_service(
@@ -387,6 +395,28 @@ impl Research for LocalResearch {
         request: GrpcRequest<UniverseTotalReturnScreenQuery>,
     ) -> Result<GrpcResponse<UniverseTotalReturnPage>, Status> {
         unary(request, analytics::evaluate_universe_net_total_return).await
+    }
+
+    async fn compare_universe_total_return_ranks(
+        &self,
+        request: GrpcRequest<UniverseReturnComparisonQuery>,
+    ) -> Result<GrpcResponse<UniverseReturnComparisonPage>, Status> {
+        unary(
+            request,
+            analytics::evaluate_universe_total_return_comparison,
+        )
+        .await
+    }
+
+    async fn compare_universe_net_total_return_ranks(
+        &self,
+        request: GrpcRequest<UniverseReturnComparisonQuery>,
+    ) -> Result<GrpcResponse<UniverseReturnComparisonPage>, Status> {
+        unary(
+            request,
+            analytics::evaluate_universe_net_total_return_comparison,
+        )
+        .await
     }
 
     async fn compare_universe_ranks(

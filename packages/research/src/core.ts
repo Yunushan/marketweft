@@ -751,6 +751,23 @@ export type UniverseNetTotalReturnRow = Omit<UniverseTotalReturnRow, 'status'> &
   missingWithholdingAt: number | null;
 };
 
+export type UniverseReturnComparisonQuery = Omit<UniverseTotalReturnQuery, 'effectiveAt' | 'knownAt'>;
+
+export type UniverseReturnComparisonLeg<Row = UniverseTotalReturnRow> = {
+  membership: ScreenComparisonLeg['membership'];
+  ranking: Row | null;
+};
+
+export type UniverseReturnComparisonRow<Row = UniverseTotalReturnRow> = {
+  listingId: string;
+  instrument: string;
+  before: UniverseReturnComparisonLeg<Row>;
+  after: UniverseReturnComparisonLeg<Row>;
+  rankMove: number | null;
+  /** After minus before in millionths of a percentage point. */
+  returnChangeTicks: bigint | null;
+};
+
 export interface MarketBreadth {
   advancing: number;
   declining: number;
@@ -824,7 +841,7 @@ export interface NetHeatmapListing extends Omit<GrossHeatmapListing, 'ranking'> 
 
 export type NetSectorHeatmap = Heatmap<NetHeatmapListing>;
 
-export type SectorReturnComparisonQuery = Omit<UniverseTotalReturnQuery, 'effectiveAt' | 'knownAt'>;
+export type SectorReturnComparisonQuery = UniverseReturnComparisonQuery;
 export type GrossSectorComparisonQuery = SectorReturnComparisonQuery;
 export interface GrossSectorHeatmapComparison {
   before: GrossSectorHeatmap;
@@ -1990,6 +2007,10 @@ export interface MarketCore {
   universeNetTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseNetTotalReturnRow[];
   sectorTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): GrossSectorHeatmap;
   sectorNetTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): NetSectorHeatmap;
+  compareUniverseTotalReturnRanks(membership: string, prices: string, query: UniverseReturnComparisonQuery,
+    before: ScreenCutoff, after: ScreenCutoff): UniverseReturnComparisonRow[];
+  compareUniverseNetTotalReturnRanks(membership: string, prices: string, query: UniverseReturnComparisonQuery,
+    before: ScreenCutoff, after: ScreenCutoff): UniverseReturnComparisonRow<UniverseNetTotalReturnRow>[];
   compareSectorTotalReturnHeatmaps(membership: string, prices: string, sectors: string, query: GrossSectorComparisonQuery,
     before: ScreenCutoff, after: ScreenCutoff): GrossSectorHeatmapComparison;
   compareSectorNetTotalReturnHeatmaps(membership: string, prices: string, sectors: string, query: SectorReturnComparisonQuery,
@@ -2254,6 +2275,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_portfolio_spin_off_basis_as_of(membershipBytes: number, holdingsBytes: number, actionBytes: number): number;
   mw_universe_screen(membershipBytes: number): number;
   mw_universe_screen_report(membershipBytes: number): number;
+  mw_compare_universe_total_return_ranks(membershipBytes: number, priceBytes: number, calendarBytes: number,
+    splitBytes: number, net: number): number;
   mw_universe_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
   mw_universe_net_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
   mw_compare_sector_total_return_heatmaps(membershipBytes: number, priceBytes: number, calendarBytes: number,
@@ -2749,6 +2772,40 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
   function decodeUniverseTotalReturnRow(fields: string[]): UniverseTotalReturnRow {
     const { missingWithholdingAt: _, ...row } = decodeReturnRankFields(fields);
     return row as UniverseTotalReturnRow;
+  }
+
+  function decodeScreenMembership(change: string): ScreenComparisonLeg['membership'] {
+    if (!change) return null;
+    const [state, changeId, effective, observed] = change.split(',');
+    return { state: universeStatuses[Number(state)], changeId, effectiveAt: Number(effective), observedAt: Number(observed) };
+  }
+
+  function decodeUniverseReturnComparison<Row extends UniverseTotalReturnRow | UniverseNetTotalReturnRow>(
+    text: string, decodeRank: (fields: string[]) => Row,
+  ): UniverseReturnComparisonRow<Row>[] {
+    if (!text) return [];
+    const lines = text.slice(0, -1).split('\n');
+    if (lines.length % 3 !== 0) throw new Error('Invalid linked ranking comparison evidence.');
+    const rows: UniverseReturnComparisonRow<Row>[] = [];
+    for (let i = 0; i < lines.length; i += 3) {
+      const [tag, listingId, instrument, rankMove, changeTicks, ...extra] = lines[i].split('\t');
+      if (tag !== 'R' || !listingId || !instrument || changeTicks === undefined || extra.length) {
+        throw new Error('Invalid linked ranking comparison row.');
+      }
+      const leg = (line: string): UniverseReturnComparisonLeg<Row> => {
+        const [change, ...fields] = line.split('\t');
+        const membership = decodeScreenMembership(change);
+        const ranking = fields.length ? decodeRank(fields) : null;
+        if ((membership?.state === 'member') !== (ranking !== null)
+          || ranking && (ranking.listingId !== listingId || ranking.instrument !== instrument)) {
+          throw new Error('Invalid linked ranking comparison membership.');
+        }
+        return { membership, ranking };
+      };
+      rows.push({ listingId, instrument, before: leg(lines[i + 1]), after: leg(lines[i + 2]),
+        rankMove: rankMove === '' ? null : Number(rankMove), returnChangeTicks: changeTicks === '' ? null : BigInt(changeTicks) });
+    }
+    return rows;
   }
 
   function decodeSectorReturnListing<Row extends UniverseTotalReturnRow | UniverseNetTotalReturnRow>(
@@ -5258,10 +5315,8 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       if (!text) return [];
       const leg = ([change, rank, value, baseline, current]: string[],
         baselineWithdrawal?: string, currentWithdrawal?: string): ScreenComparisonLeg => {
-        const [state, changeId, effective, observed] = change.split(',');
         return {
-          membership: change ? { state: universeStatuses[Number(state)], changeId,
-            effectiveAt: Number(effective), observedAt: Number(observed) } : null,
+          membership: decodeScreenMembership(change),
           rank: rank === '' ? null : Number(rank),
           returnUnits: value === '' ? null : BigInt(value),
           baseline: decodeScreenPrice(baseline),
@@ -5296,6 +5351,18 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       const sizes = totalReturnScreenInput(membership, prices, query);
       const text = decoder.decode(output(api.mw_universe_net_total_return_screen(...sizes)));
       return text ? text.slice(0, -1).split('\n').map(line => decodeReturnRankFields(line.split('\t'), true)) : [];
+    },
+    compareUniverseTotalReturnRanks(membership, prices, query, before, after) {
+      const sizes = totalReturnScreenInput(membership, prices,
+        { ...query, effectiveAt: before.effective, knownAt: before.known }, '', after);
+      const text = decoder.decode(output(api.mw_compare_universe_total_return_ranks(...sizes, 0)));
+      return decodeUniverseReturnComparison(text, decodeUniverseTotalReturnRow);
+    },
+    compareUniverseNetTotalReturnRanks(membership, prices, query, before, after) {
+      const sizes = totalReturnScreenInput(membership, prices,
+        { ...query, effectiveAt: before.effective, knownAt: before.known }, '', after);
+      const text = decoder.decode(output(api.mw_compare_universe_total_return_ranks(...sizes, 1)));
+      return decodeUniverseReturnComparison(text, fields => decodeReturnRankFields(fields, true));
     },
     sectorTotalReturnHeatmap(membership, prices, sectors, query) {
       const sizes = totalReturnScreenInput(membership, prices, query, sectors);

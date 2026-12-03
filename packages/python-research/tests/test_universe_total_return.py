@@ -166,6 +166,44 @@ class UniverseTotalReturnTest(unittest.TestCase):
                     with self.assertRaises(ResearchError):
                         self.screen()
 
+    def test_linked_rank_comparison_preserves_cutoffs_withdrawals_and_mcp_resumption(self):
+        fields = {key: value for key, value in INPUTS.items()
+                  if key not in ("effective_at", "known_at", "splits_csv", "dividends_csv")}
+        fields.update(prices_csv=fixture("universe-close-withdrawals"),
+                      before_effective_at=utc("14:20:00"), before_known_at=utc("14:22:59"),
+                      after_effective_at=utc("14:20:00"), after_known_at=utc("14:23:00"))
+        compare = self.engine.compare_universe_total_return_ranks
+        first = compare(**fields)
+        beta = first.rows[1]
+        self.assertEqual((beta.before.ranking.rank, beta.after.ranking.rank), (1, None))
+        self.assertEqual(beta.after.ranking.missing_close_withdrawn_at, seconds("14:23:00"))
+        self.assertIsNone(beta.return_change_ticks)
+        self.assertEqual(compare(**fields), first)
+
+        net = {**fields, "prices_csv": INPUTS["prices_csv"], "splits_csv": INPUTS["splits_csv"],
+               "dividends_csv": fixture("universe-net-total-return-dividends"),
+               "before_effective_at": utc("14:10:00"), "after_effective_at": utc("14:10:00"),
+               "before_known_at": utc("14:13:00"), "after_known_at": utc("14:18:00")}
+        self.assertEqual(compare(**net, net=True).rows[1].return_change_ticks, -11_000_000)
+        requested = (
+            (mcp.LINKED_RANK_COMPARISON_TOOL_NAME, fields, 0), (mcp.LINKED_RANK_COMPARISON_TOOL_NAME, fields, 1),
+            (mcp.NET_LINKED_RANK_COMPARISON_TOOL_NAME, net, 1),
+        )
+        replies = self.mcp_replies([
+            mcp_request("tools/call", number, {"name": tool, "arguments": {**arguments, "limit": 1, "offset": offset}})
+            for number, (tool, arguments, offset) in enumerate(requested, 3)
+        ])
+        for number in (3, 4, 5):
+            reply = replies[number]["result"]
+            self.assertEqual(json.loads(reply["content"][0]["text"]), reply["structuredContent"])
+        first_page = replies[3]["result"]["structuredContent"]
+        self.assertEqual((first_page["total_rows"], first_page["next_offset"]), (2, 1))
+        resumed = replies[4]["result"]["structuredContent"]
+        self.assertIsNone(resumed["next_offset"])
+        self.assertEqual(resumed["rows"][0]["after"]["ranking"]["missing_close_withdrawn_at"], seconds("14:23:00"))
+        net_row = replies[5]["result"]["structuredContent"]["rows"][0]
+        self.assertEqual((net_row["rank_move"], net_row["return_change_ticks"]), (-1, "-11000000"))
+
     def test_linked_close_withdrawal_matches_native_and_resumed_mcp_rows(self):
         fields = {key: value for key, value in INPUTS.items() if key not in ("splits_csv", "dividends_csv")}
         fields.update(prices_csv=fixture("universe-close-withdrawals"), effective_at=utc("14:20:00"))

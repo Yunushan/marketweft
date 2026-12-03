@@ -259,6 +259,12 @@ At effective 14:20 UTC, BETA ranks first with a known cutoff of 14:22:59.
 At known 14:23 it is unranked with a missing 14:10 close and a visible
 withdrawal timestamp. At known 14:24 the replacement restores first rank.
 The same calendar and prices drive both gross and net rankings.
+Expand Compare total-return ranks at two cutoffs to compare linked rankings.
+With the close withdrawal demo, compare the 14:20 UTC effective close at
+known 14:22:59 and 14:23. BETA-001 becomes unranked on the after side.
+At known 14:24 the replacement restores rank. With the net demo at effective
+14:10, compare known 14:13 with 14:18 to see one place lost and an 11 percentage
+point decrease. Rewind to reproduce the same exported comparison CSV.
 Expand Relative returns to compare two listing IDs. Select ALFA-001 and
 BETA-001 at an effective and known time of 14:20 UTC. Use 14:10 UTC as
 the comparison baseline and advance knowledge to 14:25 UTC to see the

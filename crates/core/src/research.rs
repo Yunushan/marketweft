@@ -47,6 +47,8 @@ pub const MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES
     + MAX_CALENDAR_CSV_BYTES
     + 2 * MAX_ACTION_CSV_BYTES
     + 192;
+pub const MAX_UNIVERSE_TOTAL_RETURN_COMPARISON_REQUEST_BYTES: usize =
+    MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES + 64;
 pub const MAX_GROSS_SECTOR_HEATMAP_REQUEST_BYTES: usize =
     MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES + MAX_SECTOR_CSV_BYTES + 16;
 pub const MAX_GROSS_SECTOR_COMPARISON_REQUEST_BYTES: usize =
@@ -1663,6 +1665,8 @@ pub fn screen_universe_report_request(bytes: &[u8]) -> Result<String, String> {
 
 const GROSS_RANK_PROTOCOL: &str = "marketweft-universe-total-return";
 const NET_RANK_PROTOCOL: &str = "marketweft-universe-net-total-return";
+const GROSS_RANK_COMPARISON_PROTOCOL: &str = "marketweft-universe-total-return-comparison";
+const NET_RANK_COMPARISON_PROTOCOL: &str = "marketweft-universe-net-total-return-comparison";
 const GROSS_SECTORS_PROTOCOL: &str = "marketweft-sector-total-return";
 const NET_SECTORS_PROTOCOL: &str = "marketweft-sector-net-total-return";
 const GROSS_SECTOR_COMPARISON_PROTOCOL: &str = "marketweft-sector-total-return-comparison";
@@ -1692,6 +1696,44 @@ fn universe_return_request(
         basis,
     )?;
     Ok(linked_screen_response(protocol, &universe, &request, &rows))
+}
+
+/// Compare linked gross rankings across two independent cutoff pairs.
+pub fn compare_universe_total_return_request(bytes: &[u8]) -> Result<String, String> {
+    universe_return_comparison_request(
+        bytes,
+        GROSS_RANK_COMPARISON_PROTOCOL,
+        ReturnCashBasis::Gross,
+    )
+}
+
+/// Compare linked net rankings across two independent cutoff pairs.
+pub fn compare_universe_net_total_return_request(bytes: &[u8]) -> Result<String, String> {
+    universe_return_comparison_request(
+        bytes,
+        NET_RANK_COMPARISON_PROTOCOL,
+        ReturnCashBasis::ReportedNet,
+    )
+}
+
+fn universe_return_comparison_request(
+    bytes: &[u8],
+    protocol: &str,
+    basis: ReturnCashBasis,
+) -> Result<String, String> {
+    let request = linked_screen_request(bytes, protocol, None)?;
+    let after = request.after.ok_or("Supply both comparison cutoffs.")?;
+    let (universe, body) = crate::universe_total_return::comparison_report(
+        request.payload,
+        request.sizes,
+        request.times,
+        after,
+        request.currency,
+        basis,
+    )?;
+    Ok(linked_comparison_response(
+        protocol, &universe, &request, after, &body,
+    ))
 }
 
 /// Attribute exact gross total-return windows to point-in-time sectors.
@@ -1761,15 +1803,31 @@ fn sector_return_comparison_request(
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
     let body = book.compare_sector_returns_wire(request.sectors, query, after, basis)?;
+    Ok(linked_comparison_response(
+        protocol,
+        universe.name(),
+        &request,
+        after,
+        &body,
+    ))
+}
+
+fn linked_comparison_response(
+    protocol: &str,
+    universe: &str,
+    request: &LinkedScreenRequest<'_>,
+    after: ScreenCutoff,
+    body: &str,
+) -> String {
     let [baseline, before_effective, before_known] = request.times;
     let ScreenCutoff {
         effective_at,
         known_at,
     } = after;
-    Ok(format!(
-        "{protocol}\t{PROTOCOL_VERSION}\t{}\nC\t{baseline}\t{before_effective}\t{before_known}\t{effective_at}\t{known_at}\t{}\n{body}",
-        universe.name(), request.currency
-    ))
+    format!(
+        "{protocol}\t{PROTOCOL_VERSION}\t{universe}\nC\t{baseline}\t{before_effective}\t{before_known}\t{effective_at}\t{known_at}\t{}\n{body}",
+        request.currency
+    )
 }
 
 struct LinkedScreenRequest<'a> {
@@ -1797,16 +1855,12 @@ fn linked_screen_request<'a>(
     protocol: &str,
     sector_limit: Option<usize>,
 ) -> Result<LinkedScreenRequest<'a>, String> {
-    let comparison = matches!(
-        protocol,
-        GROSS_SECTOR_COMPARISON_PROTOCOL | NET_SECTOR_COMPARISON_PROTOCOL
-    );
-    let max_bytes = if comparison {
-        MAX_GROSS_SECTOR_COMPARISON_REQUEST_BYTES
-    } else if sector_limit.is_some() {
-        MAX_GROSS_SECTOR_HEATMAP_REQUEST_BYTES
-    } else {
-        MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES
+    let comparison = protocol.ends_with("-comparison");
+    let max_bytes = match (comparison, sector_limit.is_some()) {
+        (true, true) => MAX_GROSS_SECTOR_COMPARISON_REQUEST_BYTES,
+        (true, false) => MAX_UNIVERSE_TOTAL_RETURN_COMPARISON_REQUEST_BYTES,
+        (false, true) => MAX_GROSS_SECTOR_HEATMAP_REQUEST_BYTES,
+        (false, false) => MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES,
     };
     if bytes.len() > max_bytes {
         return Err("Universe total-return request exceeds its byte limit.".into());
@@ -2138,14 +2192,7 @@ pub(crate) fn append_rank_comparison_rows(text: &mut String, rows: Vec<ScreenCom
         .unwrap();
         for leg in [&row.before, &row.after] {
             text.push('\t');
-            if let Some(change) = leg.membership {
-                write!(
-                    text,
-                    "{},{},{},{}",
-                    change.action as u8, change.change_id, change.effective_at, change.observed_at
-                )
-                .unwrap();
-            }
+            crate::screen::append_membership_evidence(text, leg.membership);
             text.push('\t');
             if let Some(rank) = leg.rank {
                 write!(text, "{rank}").unwrap();

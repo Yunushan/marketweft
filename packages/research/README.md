@@ -223,6 +223,10 @@ Call `compareSectorTotalReturnHeatmaps(membershipCsv, pricesCsv, sectorsCsv, que
 
 Use `universeNetTotalReturnScreen(membershipCsv, pricesCsv, query)` with the same raw prices, shared baseline, calendar, currency and corporate reports as the gross ranking. The return window uses cash after explicitly reported withholding. `missingWithholdingAt` identifies the affected scheduled close for a `missing-withholding` row. Linked index and return ticks are `bigint`. [Cutoff rules and examples](../../docs/universe-screen.md#net-total-return-ranking).
 
+## Compare linked return ranks
+
+Call `compareUniverseTotalReturnRanks` or `compareUniverseNetTotalReturnRanks` with the common ranking inputs and two independent effective/known cutoff pairs. Each listing retains its membership and ranking evidence on both sides, with a signed places-gained count and exact return change when both windows are complete. [Protocol and cutoff examples](../../docs/research-universe-screen.md#compare-linked-return-ranks).
+
 ## Net total-return sector heatmap
 
 Use `sectorNetTotalReturnHeatmap(membershipCsv, pricesCsv, sectorsCsv, query)` with the same calendar, split, dividend and cutoff inputs as the net rank. The returned `NetSectorHeatmap` contains exact `bigint` attribution, covered and known weights, and a `missingWithholdingAt` value on affected ranking rows. [Net sector methodology and fixture](../../docs/sector-heatmap.md#net-total-return-sector-heatmap).

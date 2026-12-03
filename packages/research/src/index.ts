@@ -13,6 +13,7 @@ export type {
   PortfolioSnapshot,
   OptionUnavailable, OptionUnderlying, PaperConfig, PaperDepthSnapshot, PaperSnapshot, QuarterlyValuation,
   ScreenComparisonLeg, ScreenComparisonRow, ScreenCutoff,
+  UniverseReturnComparisonLeg, UniverseReturnComparisonQuery, UniverseReturnComparisonRow,
   UniverseTotalReturnQuery, UniverseTotalReturnRow, UniverseTotalReturnWindow, UniverseNetTotalReturnRow, GrossHeatmapListing, GrossSectorHeatmap,
   NetHeatmapListing, NetSectorHeatmap, NetSectorHeatmapComparison, SectorReturnComparisonQuery,
   GrossSectorComparisonQuery, GrossSectorHeatmapComparison, Heatmap, HeatmapComparison, HeatmapListing, SectorGroup, MarketBreadth, MarketBreadthPoint, UniverseScreenReport, ScalarPluginPoint, ScreenPrice, ScreenRow, TradeClassification, TradeClassificationQuery, TradeSideBasis, TrailingFourQuarters,
@@ -77,6 +78,8 @@ export interface MarketResearch {
   universeScreenReport: MarketCore['universeScreenReport']
   universeTotalReturnScreen: MarketCore['universeTotalReturnScreen']
   universeNetTotalReturnScreen: MarketCore['universeNetTotalReturnScreen']
+  compareUniverseTotalReturnRanks: MarketCore['compareUniverseTotalReturnRanks']
+  compareUniverseNetTotalReturnRanks: MarketCore['compareUniverseNetTotalReturnRanks']
   sectorTotalReturnHeatmap: MarketCore['sectorTotalReturnHeatmap']
   sectorNetTotalReturnHeatmap: MarketCore['sectorNetTotalReturnHeatmap']
   compareSectorTotalReturnHeatmaps: MarketCore['compareSectorTotalReturnHeatmaps']
@@ -183,6 +186,8 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     universeScreenReport: core.universeScreenReport,
     universeTotalReturnScreen: core.universeTotalReturnScreen,
     universeNetTotalReturnScreen: core.universeNetTotalReturnScreen,
+    compareUniverseTotalReturnRanks: core.compareUniverseTotalReturnRanks,
+    compareUniverseNetTotalReturnRanks: core.compareUniverseNetTotalReturnRanks,
     sectorTotalReturnHeatmap: core.sectorTotalReturnHeatmap,
     sectorNetTotalReturnHeatmap: core.sectorNetTotalReturnHeatmap,
     compareSectorTotalReturnHeatmaps: core.compareSectorTotalReturnHeatmaps,

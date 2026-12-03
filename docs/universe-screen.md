@@ -120,6 +120,22 @@ An absent baseline close takes priority, followed by an absent target close and 
 
 [SDK and native fields](research-universe-screen.md#linked-close-withdrawal-fields).
 
+### Compare total-return ranks
+
+Apply the ranking inputs and open **Compare total-return ranks at two cutoffs**. Choose gross or net total return and enter an effective and known time for each side. Both sides use the same baseline, currency and source files. The result includes every listing active on either side and joins them by stable listing ID. A removed or delisted listing retains the known membership report. An active listing with unavailable return remains visible with its own missing-close, withdrawal, currency or withholding evidence.
+
+Places gained equals before rank minus after rank. Return change equals the after return minus the before return in millionths of a percentage point. Both require complete returns on both sides. The comparison shows an explicit zero when a listing and its return are unchanged.
+
+| Demo | Before | After | Expected result |
+| --- | --- | --- | --- |
+| Linked close withdrawal | Effective 14:05, known 14:05 | Effective 14:20, known 14:24 | BETA-001 joins and ranks first at 5.882353%. |
+| Linked close withdrawal | Effective 14:20, known 14:22:59 | Effective 14:20, known 14:23 | BETA-001 stays a member and loses its rank. The after side records its 14:10 close withdrawal. |
+| Linked close withdrawal | Effective 14:20, known 14:24 | Effective 14:20, known 14:25 | ALFA-001 is removed and BETA-001 retains rank 1 and the same return. |
+| Net total return | Effective 14:10, known 14:12 | Effective 14:10, known 14:13 | BETA-001 goes from unknown withholding to first at 12.6%. |
+| Net total return | Effective 14:10, known 14:13 | Effective 14:10, known 14:18 | BETA-001 loses one place and its net return changes by −11 percentage points. |
+
+The times are UTC on June 2, 2025. When the applied sources permit redistribution, **Download total-return comparison CSV** emits paired before and after rows with both cutoffs, exact rank and return movements, endpoint close observations, report times and source names. Returning to the same cutoffs and inputs reproduces the file byte for byte. [SDK and native protocol](research-universe-screen.md#compare-linked-return-ranks).
+
 ## Net total-return ranking
 
 In **Gross total-return ranking**, expand **Net total-return ranking**. Use the same baseline, effective and knowledge cutoffs, authorized raw closes, calendar and corporate reports. The net ranking links close-to-close returns after subtracting the withholding amount from each applicable dividend per share. Both rankings use the reported split basis and reinvest the appropriate cash at the applicable close. The reported payment date remains part of the source report. [Dividend report format](cash-dividends.md#reported-withholding).

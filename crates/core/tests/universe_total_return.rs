@@ -1,6 +1,6 @@
 use marketweft_core::{
-    parse_exact_utc, parse_universe, PriceBook, UniverseTotalReturnQuery,
-    UniverseTotalReturnStatus as Status,
+    parse_exact_utc, parse_universe, PriceBook, ScreenCutoff, UniverseAction,
+    UniverseTotalReturnQuery, UniverseTotalReturnStatus as Status,
 };
 
 const MEMBERSHIP: &str = include_str!("fixtures/synthetic-universe.csv");
@@ -428,4 +428,101 @@ fn native_net_protocol_preserves_missing_withholding_session_and_gross_wire_shap
     let beta: Vec<_> = output.lines().nth(2).unwrap().split('\t').collect();
     assert_eq!(&beta[10..14], &["112600000000000", "12600000", "1", "1"]);
     assert_eq!(beta[16], "");
+}
+
+#[test]
+fn linked_comparison_joins_stable_ids_and_never_ranks_an_absent_or_uncovered_leg() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let book = PriceBook::parse(&universe, WITHDRAWALS).unwrap();
+    let cutoff = |effective, known| ScreenCutoff {
+        effective_at: at(effective),
+        known_at: at(known),
+    };
+    let run = |effective, known, after| {
+        book.compare_total_return_ranks(
+            UniverseTotalReturnQuery {
+                splits_csv: None,
+                dividends_csv: None,
+                ..query(effective, known)
+            },
+            after,
+        )
+        .unwrap()
+    };
+    let original = run("14:20:00", "14:22:59", cutoff("14:20:00", "14:23:00"));
+    let beta = &original[1];
+    assert_eq!(beta.listing.listing_id, "BETA-001");
+    assert_eq!(beta.before.ranking.as_ref().unwrap().rank, Some(1));
+    let withdrawn = beta.after.ranking.as_ref().unwrap();
+    assert_eq!(withdrawn.status, Status::MissingInterior);
+    assert_eq!(withdrawn.missing_close_at, Some(at("14:10:00")));
+    assert_eq!(withdrawn.missing_close_withdrawn_at, Some(at("14:23:00")));
+    assert_eq!((beta.rank_move, beta.return_change), (None, None));
+    let reversed = run("14:20:00", "14:23:00", cutoff("14:20:00", "14:22:59"));
+    assert_eq!(&reversed[1].before, &beta.after);
+    assert_eq!(&reversed[1].after, &beta.before);
+
+    let removed = run("14:20:00", "14:24:00", cutoff("14:20:00", "14:25:00"));
+    assert_eq!(
+        removed[0].after.membership.unwrap().action,
+        UniverseAction::Remove
+    );
+    assert!(removed[0].after.ranking.is_none());
+    assert_eq!(
+        (removed[1].rank_move, removed[1].return_change),
+        (Some(0), Some(0))
+    );
+    let reused = run("14:20:00", "14:24:00", cutoff("14:45:00", "14:45:00"));
+    assert_eq!(
+        reused[1].after.membership.unwrap().action,
+        UniverseAction::Delist
+    );
+    assert!(reused[1].after.ranking.is_none());
+    assert_eq!(reused[2].listing.listing_id, "BETA-002");
+    assert!(reused[2].before.membership.is_none());
+    assert_eq!(
+        reused[2].after.ranking.as_ref().unwrap().status,
+        Status::MissingBaseline
+    );
+    assert_eq!(
+        run("14:20:00", "14:22:59", cutoff("14:20:00", "14:23:00")),
+        original
+    );
+}
+
+#[test]
+fn net_comparison_reuses_independent_withholding_terms_and_preserves_signed_gain() {
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let book = PriceBook::parse(&universe, PRICES).unwrap();
+    let dividends = include_str!("fixtures/synthetic-universe-net-total-return-dividends.csv");
+    let run = |before, after| {
+        book.compare_net_total_return_ranks(
+            UniverseTotalReturnQuery {
+                dividends_csv: Some(dividends),
+                ..query("14:10:00", before)
+            },
+            ScreenCutoff {
+                effective_at: at("14:10:00"),
+                known_at: at(after),
+            },
+        )
+        .unwrap()
+    };
+    let missed = run("14:12:00", "14:13:00");
+    let before = missed[1].before.ranking.as_ref().unwrap();
+    assert_eq!(before.status, Status::MissingWithholding);
+    assert_eq!(before.missing_withholding_at, Some(at("14:10:00")));
+    assert_eq!(missed[1].after.ranking.as_ref().unwrap().rank, Some(1));
+    assert_eq!((missed[1].rank_move, missed[1].return_change), (None, None));
+    let changed = run("14:13:00", "14:18:00");
+    assert_eq!(
+        (changed[1].rank_move, changed[1].return_change),
+        (Some(-1), Some(-11_000_000))
+    );
+    let reversed = run("14:18:00", "14:13:00");
+    assert_eq!(
+        (reversed[1].rank_move, reversed[1].return_change),
+        (Some(1), Some(11_000_000))
+    );
+    assert_eq!(run("14:12:00", "14:13:00"), missed);
 }

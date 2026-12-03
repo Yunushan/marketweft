@@ -1,7 +1,8 @@
 use marketweft_core::research::{
     american_option_request, candle_pattern_request, compare_sector_heatmaps_request,
     compare_sector_net_total_return_request, compare_sector_total_return_request,
-    compare_universe_ranks_request, dividend_ledger_request, equity_concentration_request,
+    compare_universe_net_total_return_request, compare_universe_ranks_request,
+    compare_universe_total_return_request, dividend_ledger_request, equity_concentration_request,
     equity_target_drift_request, evaluate_formula_request, evaluate_scalar_plugin_request,
     evaluate_scalar_plugin_series_request, financial_snapshot_request,
     listing_downside_risk_request, macro_calendar_request, market_breadth_series_request,
@@ -31,7 +32,8 @@ use marketweft_core::research::{
     MAX_SESSION_TOTAL_RETURN_COMPARISON_BYTES, MAX_SESSION_TOTAL_RETURN_REQUEST_BYTES,
     MAX_SESSION_VOLUME_REQUEST_BYTES, MAX_SESSION_WEEKDAY_REQUEST_BYTES,
     MAX_TRADE_MARKOUTS_REQUEST_BYTES, MAX_TRADE_PRINTS_REQUEST_BYTES,
-    MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES, PROTOCOL_VERSION,
+    MAX_UNIVERSE_TOTAL_RETURN_COMPARISON_REQUEST_BYTES, MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES,
+    PROTOCOL_VERSION,
 };
 use std::io::{self, Read, Write};
 
@@ -43,6 +45,8 @@ fn run() -> Result<(), String> {
     let (evaluate, max_bytes): (ResearchOperation, usize) = match (command, args.next()) {
         (None, None) => (evaluate_formula_request, MAX_REQUEST_BYTES),
         (Some(command), None) if command == "screen" => (screen_universe_request, MAX_SCREEN_REQUEST_BYTES),
+        (Some(command), None) if command == "universe-total-return-compare" => (compare_universe_total_return_request, MAX_UNIVERSE_TOTAL_RETURN_COMPARISON_REQUEST_BYTES),
+        (Some(command), None) if command == "universe-net-total-return-compare" => (compare_universe_net_total_return_request, MAX_UNIVERSE_TOTAL_RETURN_COMPARISON_REQUEST_BYTES),
         (Some(command), None) if command == "universe-total-return" => (screen_universe_total_return_request, MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES),
         (Some(command), None) if command == "universe-net-total-return" => (screen_universe_net_total_return_request, MAX_UNIVERSE_TOTAL_RETURN_REQUEST_BYTES),
         (Some(command), None) if command == "screen-report" => (screen_universe_report_request, MAX_SCREEN_REQUEST_BYTES),
@@ -87,7 +91,7 @@ fn run() -> Result<(), String> {
             println!("marketweft-research {PROTOCOL_VERSION}");
             return Ok(());
         }
-        _ => return Err("Use stdin for formula evaluation, screen for universe screening, universe-total-return for linked gross return ranks, universe-net-total-return for net ranks with reported withholding, screen-report for market breadth, breadth-series for cumulative market breadth, rank-compare for rank comparisons, sector-heatmap for sector breadth and weights, sector-total-return for gross sector attribution, sector-net-total-return for reported net sector attribution, sector-total-return-compare for two gross sector cutoffs, sector-net-total-return-compare for two net sector cutoffs, sector-compare for two sector cutoffs, financial for financial snapshots, options for option snapshots, american-option to price or solve an American contract, scalar-plugin for one Wasm input, scalar-plugin-series for observed closes, monthly-returns for the UTC returns calendar, normal-qq for ranked returns and quantiles, return-distribution for signed adjacent-close bins, candle-patterns for observed candle scans, macro-calendar for economic release snapshots, notional-bars for recorded trade bars, trade-prints for individual recorded trades, price-profile for volume and time-price profiles, trade-markouts for execution-to-quote markouts, dividend-ledger for recorded cash distributions, session-relative-volume for comparable observed volume, session-weekday-returns for trading-date return distributions, session-total-returns for linked gross returns, session-net-total-returns for linked returns after reported withholding, session-total-return-comparison for gross benchmark comparisons, session-net-total-return-comparison for net benchmark comparisons, observed-session-total-returns for gross returns with provider price evidence, observed-session-net-total-returns for net returns with provider price evidence, listing-downside-risk for rolling listing risk, portfolio-scenarios for joint return paths, portfolio-allocation for minimum-variance estimates, portfolio-fx for currency translation, equity-concentration for gross share weights, equity-target-drift for allocation targets, or --version.".into()),
+        _ => return Err("Use stdin for formula evaluation, screen for universe screening, universe-total-return for linked gross return ranks, universe-net-total-return for net ranks with reported withholding, universe-total-return-compare and universe-net-total-return-compare for two linked ranking cutoffs, screen-report for market breadth, breadth-series for cumulative market breadth, rank-compare for rank comparisons, sector-heatmap for sector breadth and weights, sector-total-return for gross sector attribution, sector-net-total-return for reported net sector attribution, sector-total-return-compare for two gross sector cutoffs, sector-net-total-return-compare for two net sector cutoffs, sector-compare for two sector cutoffs, financial for financial snapshots, options for option snapshots, american-option to price or solve an American contract, scalar-plugin for one Wasm input, scalar-plugin-series for observed closes, monthly-returns for the UTC returns calendar, normal-qq for ranked returns and quantiles, return-distribution for signed adjacent-close bins, candle-patterns for observed candle scans, macro-calendar for economic release snapshots, notional-bars for recorded trade bars, trade-prints for individual recorded trades, price-profile for volume and time-price profiles, trade-markouts for execution-to-quote markouts, dividend-ledger for recorded cash distributions, session-relative-volume for comparable observed volume, session-weekday-returns for trading-date return distributions, session-total-returns for linked gross returns, session-net-total-returns for linked returns after reported withholding, session-total-return-comparison for gross benchmark comparisons, session-net-total-return-comparison for net benchmark comparisons, observed-session-total-returns for gross returns with provider price evidence, observed-session-net-total-returns for net returns with provider price evidence, listing-downside-risk for rolling listing risk, portfolio-scenarios for joint return paths, portfolio-allocation for minimum-variance estimates, portfolio-fx for currency translation, equity-concentration for gross share weights, equity-target-drift for allocation targets, or --version.".into()),
     };
     let mut bytes = Vec::new();
     io::stdin()

@@ -1556,3 +1556,47 @@ test('net universe SDK ranks only known withholding and replays zero, missing an
   assert.deepEqual(run('14:12:00'), missing)
   assert.equal(engine.universeTotalReturnScreen(membership, prices, query('14:18:00'))[0].window.percentTicks, 4000000n)
 })
+
+test('linked universe rank comparisons preserve both snapshots, membership and exact signed movements', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, withdrawn, calendarCsv, splitsCsv, dividendsCsv] = await Promise.all(
+    ['universe', 'universe-total-return-prices', 'universe-close-withdrawals', 'universe-total-return-calendar',
+      'universe-total-return-splits', 'universe-net-total-return-dividends'].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const utc = time => '2025-06-02T' + time + 'Z'
+  const cutoff = (effective, known) => ({ effective: utc(effective), known: utc(known) })
+  const basis = { calendarCsv, currency: 'USD', baselineAt: utc('14:00:00') }
+  const before = cutoff('14:20:00', '14:22:59')
+  const after = cutoff('14:20:00', '14:23:00')
+  const gross = (left, right) => engine.compareUniverseTotalReturnRanks(membership, withdrawn, basis, left, right)
+  const rows = gross(before, after)
+  assert.deepEqual(rows.map(row => row.listingId), ['ALFA-001', 'BETA-001'])
+  for (const [side, { effective, known }] of [['before', before], ['after', after]]) {
+    const single = engine.universeTotalReturnScreen(membership, withdrawn, { ...basis, effectiveAt: effective, knownAt: known })
+    assert.deepEqual(rows.map(row => row[side].ranking).sort((left, right) => left.listingId.localeCompare(right.listingId)),
+      single.sort((left, right) => left.listingId.localeCompare(right.listingId)))
+  }
+  assert.equal(rows[1].after.ranking.missingCloseWithdrawnAt, Date.parse(after.known) / 1000)
+  assert.equal(rows[1].returnChangeTicks, null)
+  assert.deepEqual(gross(after, before)[1].before, rows[1].after)
+  assert.deepEqual(gross(before, after), rows)
+  const reused = gross(before, cutoff('14:45:00', '14:45:00'))
+  assert.equal(reused[1].after.membership.state, 'delisted')
+  assert.equal(reused[1].after.ranking, null)
+  assert.equal(reused[2].after.ranking.status, 'missing-baseline')
+  assert.equal(reused[2].before.membership, null)
+  const empty = cutoff('14:30:00', '14:35:00')
+  assert.deepEqual(gross(empty, empty), [])
+  assert.throws(() => gross(before, cutoff('14:20:01', '14:23:00')), /exact session close/)
+
+  const net = (left, right) => engine.compareUniverseNetTotalReturnRanks(membership, prices,
+    { ...basis, splitsCsv, dividendsCsv }, cutoff('14:10:00', left), cutoff('14:10:00', right))
+  assert.equal(net('14:12:00', '14:13:00')[1].before.ranking.status, 'missing-withholding')
+  const change = net('14:13:00', '14:18:00')[1]
+  assert.equal(change.returnChangeTicks, -11000000n)
+  assert.equal(change.rankMove, -1)
+  const reverse = net('14:18:00', '14:13:00')[1]
+  assert.equal(reverse.returnChangeTicks, 11000000n)
+  assert.equal(reverse.rankMove, 1)
+  assert.deepEqual(reverse.before, change.after)
+})

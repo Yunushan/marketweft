@@ -7,7 +7,8 @@ use crate::{
     session_total_return::{
         linked_return_window, KnownReturnActions, LinkedReturnResult, ReturnCashBasis,
     },
-    Instrument, LinkedReturnWindow, PriceBook, PriceObservation, UniverseAction, UniverseChange,
+    Instrument, LinkedReturnWindow, PriceBook, PriceObservation, ScreenCutoff, UniverseAction,
+    UniverseChange,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -62,7 +63,111 @@ pub struct UniverseTotalReturnRow<'a> {
     pub status: UniverseTotalReturnStatus,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub struct UniverseTotalReturnComparisonLeg<'a> {
+    pub membership: Option<&'a UniverseChange>,
+    pub ranking: Option<UniverseTotalReturnRow<'a>>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct UniverseTotalReturnComparisonRow<'a> {
+    pub listing: &'a UniverseChange,
+    pub before: UniverseTotalReturnComparisonLeg<'a>,
+    pub after: UniverseTotalReturnComparisonLeg<'a>,
+    /// Positive means the listing gained places.
+    pub rank_move: Option<i64>,
+    /// After minus before in millionths of a percentage point.
+    pub return_change: Option<i128>,
+}
+
 impl<'a> PriceBook<'a> {
+    /// Compare independently evaluated linked gross rankings on a shared baseline.
+    pub fn compare_total_return_ranks(
+        &self,
+        before: UniverseTotalReturnQuery<'_>,
+        after: ScreenCutoff,
+    ) -> Result<Vec<UniverseTotalReturnComparisonRow<'a>>, String> {
+        self.compare_linked_ranks(before, after, ReturnCashBasis::Gross)
+    }
+
+    /// Compare linked rankings after reported dividend withholding.
+    pub fn compare_net_total_return_ranks(
+        &self,
+        before: UniverseTotalReturnQuery<'_>,
+        after: ScreenCutoff,
+    ) -> Result<Vec<UniverseTotalReturnComparisonRow<'a>>, String> {
+        self.compare_linked_ranks(before, after, ReturnCashBasis::ReportedNet)
+    }
+
+    fn compare_linked_ranks(
+        &self,
+        before: UniverseTotalReturnQuery<'_>,
+        after: ScreenCutoff,
+        basis: ReturnCashBasis,
+    ) -> Result<Vec<UniverseTotalReturnComparisonRow<'a>>, String> {
+        let states = |effective_at, known_at| {
+            self.universe
+                .as_of(effective_at, known_at)
+                .into_iter()
+                .map(|report| (report.listing_id.as_str(), report))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let before_states = states(before.effective_at, before.known_at);
+        let after_states = states(after.effective_at, after.known_at);
+        let after_query = UniverseTotalReturnQuery {
+            effective_at: after.effective_at,
+            known_at: after.known_at,
+            ..before
+        };
+        let mut joined = BTreeMap::new();
+        for row in self.rank_total_returns(before, basis)? {
+            let id = row.listing.listing_id.as_str();
+            joined.entry(id).or_insert((None, None)).0 = Some(row);
+        }
+        for row in self.rank_total_returns(after_query, basis)? {
+            let id = row.listing.listing_id.as_str();
+            joined.entry(id).or_insert((None, None)).1 = Some(row);
+        }
+        joined
+            .into_iter()
+            .map(|(id, (before, after))| {
+                let listing = after
+                    .as_ref()
+                    .or(before.as_ref())
+                    .expect("a comparison row is active at one or both cutoffs")
+                    .listing;
+                let rank_move = before
+                    .as_ref()
+                    .and_then(|row| row.rank)
+                    .zip(after.as_ref().and_then(|row| row.rank))
+                    .map(|(from, to)| from as i64 - to as i64);
+                let return_change = before
+                    .as_ref()
+                    .and_then(|row| row.window.as_ref())
+                    .zip(after.as_ref().and_then(|row| row.window.as_ref()))
+                    .map(|(from, to)| {
+                        to.percent
+                            .checked_sub(from.percent)
+                            .ok_or("Linked return change exceeds the supported precision.")
+                    })
+                    .transpose()?;
+                Ok(UniverseTotalReturnComparisonRow {
+                    listing,
+                    rank_move,
+                    return_change,
+                    before: UniverseTotalReturnComparisonLeg {
+                        membership: before_states.get(id).copied(),
+                        ranking: before,
+                    },
+                    after: UniverseTotalReturnComparisonLeg {
+                        membership: after_states.get(id).copied(),
+                        ranking: after,
+                    },
+                })
+            })
+            .collect()
+    }
+
     /// Rank members effective at the target by their linked window of exact scheduled closes.
     pub fn total_return_screen(
         &self,
@@ -274,6 +379,46 @@ pub(crate) fn screen_report(
     let mut output = String::new();
     for row in prices.rank_total_returns(query, basis)? {
         append_rank_row(&mut output, &row, basis);
+    }
+    Ok((universe.name().to_string(), output))
+}
+
+pub(crate) fn comparison_report(
+    csvs: &str,
+    sizes: [usize; 4],
+    times: [i64; 3],
+    after: ScreenCutoff,
+    currency: &str,
+    basis: ReturnCashBasis,
+) -> Result<(String, String), String> {
+    let (membership, prices, query) = screen_sources(csvs, sizes, times, currency)?;
+    let universe = parse_universe(membership)?;
+    let prices = PriceBook::parse(&universe, prices)?;
+    let mut output = String::new();
+    for row in prices.compare_linked_ranks(query, after, basis)? {
+        write!(
+            output,
+            "R\t{}\t{}\t",
+            row.listing.listing_id, row.listing.instrument
+        )
+        .unwrap();
+        if let Some(value) = row.rank_move {
+            write!(output, "{value}").unwrap();
+        }
+        output.push('\t');
+        if let Some(value) = row.return_change {
+            write!(output, "{value}").unwrap();
+        }
+        output.push('\n');
+        for leg in [row.before, row.after] {
+            crate::screen::append_membership_evidence(&mut output, leg.membership);
+            if let Some(ranking) = leg.ranking {
+                output.push('\t');
+                append_rank_row(&mut output, &ranking, basis);
+            } else {
+                output.push('\n');
+            }
+        }
     }
     Ok((universe.name().to_string(), output))
 }

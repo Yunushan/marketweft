@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.45.0"
+SERVER_VERSION = "0.46.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -38,6 +38,8 @@ GROSS_SECTOR_COMPARISON_TOOL_NAME = "compare_sector_total_return_heatmaps_as_of"
 NET_SECTOR_COMPARISON_TOOL_NAME = "compare_sector_net_total_return_heatmaps_as_of"
 BREADTH_SERIES_TOOL_NAME = "market_breadth_series_as_of"
 RANK_COMPARISON_TOOL_NAME = "compare_universe_ranks_as_of"
+LINKED_RANK_COMPARISON_TOOL_NAME = "compare_universe_total_return_ranks_as_of"
+NET_LINKED_RANK_COMPARISON_TOOL_NAME = "compare_universe_net_total_return_ranks_as_of"
 FINANCIAL_TOOL_NAME = "financial_snapshot_as_of"
 OPTION_SNAPSHOT_TOOL_NAME = "option_snapshot_as_of"
 AMERICAN_OPTION_TOOL_NAME = "american_option_valuation_as_of"
@@ -487,6 +489,48 @@ NET_SECTOR_HEATMAP_TOOL = {
     "description": "Attribute point-in-time net total returns by sector using reported dividend withholding. Each page keeps the full universe and returned sector totals and identifies missing closes and withholding.",
     "outputSchema": _NET_SECTOR_PAGE,
 }
+
+_LINKED_RANK_COMPARISON_PROPERTIES = {
+    **{key: value for key, value in _UNIVERSE_TOTAL_RETURN_INPUT_PROPERTIES.items()
+       if key not in ("effective_at", "known_at")},
+    **{key: _UTC_SCHEMA for key in _RANK_TIMES},
+}
+_LINKED_RANK_COMPARISON_REQUIRED = [
+    key for key in _LINKED_RANK_COMPARISON_PROPERTIES if key not in _SECTOR_RETURN_OPTIONAL
+]
+
+
+def _linked_rank_comparison_tool(name: str, basis: str, rank_output: dict) -> dict:
+    ranking = {**rank_output["rows"]["items"], "type": ["object", "null"]}
+    membership = _object_schema({
+        "state": {"enum": ["member", "removed", "delisted"]},
+        "change_id": _IDENTIFIER_SCHEMA, "effective_at": _TIME_SCHEMA, "observed_at": _TIME_SCHEMA,
+    }, nullable=True)
+    leg = _object_schema({"membership": membership, "ranking": ranking})
+    rows = _object_schema({
+        "listing_id": _IDENTIFIER_SCHEMA, "instrument": {"type": "string"},
+        "before": leg, "after": leg, "rank_move": _RANK_ROW_PROPERTIES["rank_move"],
+        "return_change_ticks": _OPTIONAL_TICKS_SCHEMA,
+    })
+    return {
+        "name": name,
+        "description": f"Compare linked {basis} ranks at independent cutoffs on a common baseline. "
+                       "Reuse the same inputs with next_offset to continue by stable listing ID.",
+        "annotations": TOOL["annotations"],
+        "inputSchema": _object_schema(_LINKED_RANK_COMPARISON_PROPERTIES, optional=_SECTOR_RETURN_OPTIONAL),
+        "outputSchema": _object_schema({
+            **_SCREEN_PAGE_PROPERTIES, **{key: _UTC_SCHEMA for key in _RANK_TIMES},
+            "currency": _CURRENCY_SCHEMA, "rows": {"type": "array", "maxItems": MAX_ROWS, "items": rows},
+        }),
+    }
+
+
+LINKED_RANK_COMPARISON_TOOL = _linked_rank_comparison_tool(
+    LINKED_RANK_COMPARISON_TOOL_NAME, "gross", _UNIVERSE_TOTAL_RETURN_OUTPUT,
+)
+NET_LINKED_RANK_COMPARISON_TOOL = _linked_rank_comparison_tool(
+    NET_LINKED_RANK_COMPARISON_TOOL_NAME, "net", _UNIVERSE_NET_TOTAL_RETURN_OUTPUT,
+)
 
 _SECTOR_COMPARISON_PROPERTIES = {
     **{key: value for key, value in _SECTOR_RETURN_PROPERTIES.items() if key not in ("effective_at", "known_at")},
@@ -1686,7 +1730,8 @@ class ResearchServer:
                 raise RequestError(-32602, "The tool list fits on a single page.")
             return {"tools": [TOOL, SCREEN_TOOL, UNIVERSE_TOTAL_RETURN_TOOL, UNIVERSE_NET_TOTAL_RETURN_TOOL,
                               GROSS_SECTOR_HEATMAP_TOOL, NET_SECTOR_HEATMAP_TOOL, GROSS_SECTOR_COMPARISON_TOOL, NET_SECTOR_COMPARISON_TOOL,
-                              RANK_COMPARISON_TOOL, FINANCIAL_TOOL, OPTION_SNAPSHOT_TOOL,
+                              RANK_COMPARISON_TOOL, LINKED_RANK_COMPARISON_TOOL, NET_LINKED_RANK_COMPARISON_TOOL,
+                              FINANCIAL_TOOL, OPTION_SNAPSHOT_TOOL,
                               AMERICAN_OPTION_TOOL, MONTHLY_RETURNS_TOOL, MACRO_CALENDAR_TOOL, PORTFOLIO_SCENARIOS_TOOL,
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
@@ -1713,6 +1758,8 @@ class ResearchServer:
                 return self._sector_heatmap(arguments)
             if name == BREADTH_SERIES_TOOL_NAME:
                 return self._breadth_series(arguments)
+            if name in (LINKED_RANK_COMPARISON_TOOL_NAME, NET_LINKED_RANK_COMPARISON_TOOL_NAME):
+                return self._linked_rank_comparison(arguments, net=name == NET_LINKED_RANK_COMPARISON_TOOL_NAME)
             if name == RANK_COMPARISON_TOOL_NAME:
                 return self._rank_comparison(arguments)
             if name == FINANCIAL_TOOL_NAME:
@@ -2553,6 +2600,36 @@ class ResearchServer:
             "universe": report.universe, "total_points": len(report.points), "offset": offset,
             "next_offset": end if end < len(report.points) else None,
             "points": [asdict(point) for point in page],
+        })
+
+    def _linked_rank_comparison(self, arguments, *, net: bool) -> dict:
+        inputs = _universe_return_inputs(arguments, _LINKED_RANK_COMPARISON_PROPERTIES,
+                                         _LINKED_RANK_COMPARISON_REQUIRED)
+        offset = _integer(arguments, "offset", 0, 0, 5000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.compare_universe_total_return_ranks(**inputs, net=net)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+
+        def leg(item):
+            membership = ({"state": item.state, "change_id": item.change_id, "effective_at": item.effective_at,
+                           "observed_at": item.observed_at} if item.state is not None else None)
+            return {"membership": membership, "ranking": (
+                _total_return_rank_payload(item.ranking) if item.ranking is not None else None
+            )}
+
+        page = report.rows[offset:offset + limit]
+        end = offset + len(page)
+        return _structured({
+            **{key: inputs[key] for key in (*_RANK_TIMES, "currency")},
+            "universe": report.universe, "total_rows": len(report.rows),
+            "offset": offset, "next_offset": end if end < len(report.rows) else None,
+            "rows": [{
+                "listing_id": row.listing_id, "instrument": row.instrument,
+                "before": leg(row.before), "after": leg(row.after), "rank_move": row.rank_move,
+                "return_change_ticks": None if row.return_change_ticks is None else str(row.return_change_ticks),
+            } for row in page],
         })
 
     def _rank_comparison(self, arguments) -> dict:

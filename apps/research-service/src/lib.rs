@@ -573,6 +573,22 @@ fn route_authority(
             get(websocket::sector_net_total_return_comparison),
         )
         .route("/v1/universe/breadth-series", post(market_breadth_series))
+        .route(
+            "/v1/universe/total-return-comparison",
+            post(universe_total_return_comparison),
+        )
+        .route(
+            "/v1/universe/total-return-comparison/stream",
+            get(websocket::universe_total_return_comparison),
+        )
+        .route(
+            "/v1/universe/net-total-return-comparison",
+            post(universe_net_total_return_comparison),
+        )
+        .route(
+            "/v1/universe/net-total-return-comparison/stream",
+            get(websocket::universe_net_total_return_comparison),
+        )
         .route("/v1/universe/total-return", post(universe_total_return))
         .route(
             "/v1/universe/total-return/stream",
@@ -1260,6 +1276,32 @@ async fn universe_net_total_return(
         request,
         Scope::Screen,
         analytics::universe_net_total_return,
+    )
+    .await
+}
+
+async fn universe_total_return_comparison(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Screen,
+        analytics::universe_total_return_comparison,
+    )
+    .await
+}
+
+async fn universe_net_total_return_comparison(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(
+        state,
+        request,
+        Scope::Screen,
+        analytics::universe_net_total_return_comparison,
     )
     .await
 }
