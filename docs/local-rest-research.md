@@ -26,6 +26,7 @@ The service prints the bound loopback address. The port defaults to 4174. Set `M
 | `POST /v1/universe/sector-total-return-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Gross sector heatmap inputs with a shared baseline and two independent effective and knowledge cutoff pairs |
 | `POST /v1/universe/sector-net-total-return-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Net sector heatmap inputs with two independent cutoff pairs and reported withholding |
 | `POST /v1/universe/breadth-series` | `MARKETWEFT_SCREEN_TOKEN` | Membership and prices CSV, UTC start, end and known cutoffs, and a whole-second interval |
+| `POST /v1/universe/valuation` | `MARKETWEFT_SCREEN_TOKEN` | Membership, issuer links, filings and exact capitalization with independent cutoffs, metric and basis |
 | `POST /v1/universe/total-return` | `MARKETWEFT_SCREEN_TOKEN` | Membership, raw closes and session calendar CSVs with a quote currency, three UTC cutoffs and optional corporate reports |
 | `POST /v1/universe/net-total-return` | `MARKETWEFT_SCREEN_TOKEN` | Net ranking by reported dividend withholding at the selected knowledge cutoff |
 | `POST /v1/universe/total-return-comparison` | `MARKETWEFT_SCREEN_TOKEN` | Linked gross ranks on a shared baseline and two independent cutoff pairs |
@@ -153,6 +154,10 @@ Send the membership and price reports in `membership_csv` and `prices_csv` to `P
 A page contains the universe ID, `total_points`, `offset`, `next_offset` and `points`. Each point has integer UTC seconds for the two endpoints, the four close direction counts, and signed net and cumulative advances. Both advance values are `null` in JSON and absent in gRPC when no listing has both closes. A covered point may have either signed value equal to zero.
 
 The result contains at most 1,000 completed intervals. A final partial interval is excluded. Set `offset` to the returned `next_offset` with the original reports and cutoffs to continue. The sum includes covered intervals from the original start on every page, including when a WebSocket reconnects after a gap. [Exact close-pair and cutoff rules](universe-screen.md#market-breadth-history) · [Read-only MCP tool](local-mcp-research.md#cumulative-market-breadth).
+
+## Universe valuation ranks
+
+Send `POST /v1/universe/valuation` with the screen bearer scope. Supply `membership_csv`, `issuer_links_csv`, `filings_csv`, `capitalization_csv`, `effective_at`, `known_at`, `metric` and `basis`. Each page preserves the full-universe ranks and the same nested issuer, capitalization and filing evidence as read-only MCP. The display multiple and signed monetary amounts use exact decimal strings. For WebSocket, connect to `/v1/universe/valuation/stream` and send the same query. For gRPC, call `ScreenUniverseValuation`. Resume by passing the same inputs and the returned `next_offset`. [Cutoff fixture and status meanings](financial-statements.md#valuation-screen).
 
 ## Universe gross total-return ranks
 

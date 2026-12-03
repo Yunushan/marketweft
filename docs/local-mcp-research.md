@@ -213,6 +213,10 @@ Pass `cash_dividends_csv` to apply dividends known by the cutoff with an ex-date
 
 For the example April American 90-strike call, the USD 16.234568 midpoint yields 31.18% at the 14:04 UTC report and 32.53% after the 14:06 UTC revision. The revised result carries USD 1 and USD 9 cash reports. At 14:07 UTC only the USD 9 report remains. [Cash-dividend option fixtures and replay](option-chain.md#discrete-cash-dividends).
 
+## Universe valuation ranks
+
+Call `screen_universe_valuation_as_of` with the membership, issuer links, filings and capitalization CSVs, exact UTC effective and known times, metric and basis. Each read-only page reports stable listing IDs, ranks and full source evidence. Its signed amounts and multiple ticks are decimal strings. Resume with the same cutoffs, inputs and returned `next_offset`. [Valuation fixture](financial-statements.md#valuation-screen).
+
 ## Universe gross total-return ranks
 
 Call `screen_universe_total_return_as_of` with `membership_csv`, `prices_csv`, `calendar_csv`, `currency`, `baseline_at`, `effective_at` and `known_at`. Optional `splits_csv` and `dividends_csv` begin with `listing_id` followed by the standard corporate reports header. Baseline and effective times must be exact calendar closes. Keep the same inputs and all three cutoffs when passing `next_offset` as `offset`. The default page size is 200 and the maximum is 1,000.

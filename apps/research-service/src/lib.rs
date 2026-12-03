@@ -589,6 +589,11 @@ fn route_authority(
             "/v1/universe/net-total-return-comparison/stream",
             get(websocket::universe_net_total_return_comparison),
         )
+        .route("/v1/universe/valuation", post(universe_valuation))
+        .route(
+            "/v1/universe/valuation/stream",
+            get(websocket::universe_valuation),
+        )
         .route("/v1/universe/total-return", post(universe_total_return))
         .route(
             "/v1/universe/total-return/stream",
@@ -1252,6 +1257,13 @@ async fn market_breadth_series(
         analytics::market_breadth_series,
     )
     .await
+}
+
+async fn universe_valuation(
+    State(state): State<Arc<Server>>,
+    request: Request,
+) -> Result<Json<ResearchPage>, ApiError> {
+    execute(state, request, Scope::Screen, analytics::universe_valuation).await
 }
 
 async fn universe_total_return(

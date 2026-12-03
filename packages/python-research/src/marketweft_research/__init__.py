@@ -989,6 +989,39 @@ class FinancialMarketCap:
 
 
 @dataclass(frozen=True)
+class ValuationIssuerLink:
+    issuer_id: str | None
+    effective_at: int
+    observed_at: int
+
+
+@dataclass(frozen=True)
+class UniverseValuationRow:
+    listing_id: str
+    instrument: str
+    membership_change_id: str
+    membership_effective_at: int
+    membership_observed_at: int
+    issuer_link: ValuationIssuerLink | None
+    rank: int | None
+    status: str
+    multiple_ticks: int | None
+    denominator_ticks: int | None
+    market_cap: FinancialMarketCap | None
+    filings: tuple[FinancialFiling, ...]
+
+
+@dataclass(frozen=True)
+class UniverseValuationReport:
+    universe: str
+    effective_at: int
+    known_at: int
+    metric: str
+    basis: str
+    rows: tuple[UniverseValuationRow, ...]
+
+
+@dataclass(frozen=True)
 class FinancialMultiple:
     kind: str
     units: int | None = None
@@ -3043,6 +3076,14 @@ def _financial_filing(fields: list[str]) -> FinancialFiling:
                            currency, *(_financial_amount(value) if value else None for value in amounts))
 
 
+def _financial_market_cap(fields: list[str]) -> FinancialMarketCap:
+    source, at, observed, currency, amount = fields
+    ticks = _financial_amount(amount)
+    if not _IDENTITY.fullmatch(source) or not _CURRENCY.fullmatch(currency) or ticks <= 0:
+        raise ResearchError("Invalid capitalization row in financial response.")
+    return FinancialMarketCap(source, _whole(at), _whole(observed), currency, ticks)
+
+
 def _financial_multiple(fields: list[str]) -> FinancialMultiple | None:
     if len(fields) == 2 and fields[0] == "value":
         return FinancialMultiple("value", _financial_amount(fields[1]))
@@ -3066,6 +3107,90 @@ def _financial_trailing(fields: list[str]) -> FinancialTrailing:
     raise ResearchError("Invalid trailing coverage row in financial response.")
 
 
+_VALUATION_METRICS = ("price-earnings", "price-sales", "price-book")
+_VALUATION_BASES = ("annual", "trailing")
+_VALUATION_STATUSES = ("complete", "missing-issuer", "missing-filing", "missing-cap", "currency",
+                       "missing-denominator", "nonpositive-denominator", "insufficient-quarters", "noncontiguous-quarters")
+
+
+def _universe_valuation_result(
+    output: bytes, effective: int, known: int, metric: str, basis: str,
+) -> UniverseValuationReport:
+    universe, lines = _response(output, "marketweft-universe-valuation")
+    if (not _IDENTITY.fullmatch(universe) or not lines or len(lines) > 25001
+            or lines[0].split("\t") != ["H", str(effective), str(known), metric, basis]):
+        raise ResearchError("Invalid universe valuation response or cutoffs.")
+    index = 1
+    rows = []
+    seen = set()
+    prior_ratio = prior_rank = None
+    prior_unranked = ""
+    while index < len(lines):
+        fields = lines[index].split("\t")
+        index += 1
+        if len(fields) != 19 or fields[0] != "R":
+            raise ResearchError("Invalid universe valuation row.")
+        (_, listing, instrument, change, member_at, member_seen, issuer, link_at, link_seen,
+         place, status, multiple, denominator, *tail) = fields
+        at, observed, count = _whole(member_at), _whole(member_seen), _whole(tail[5])
+        max_filings = 1 if basis == "annual" or metric == "price-book" else 4
+        if (len(rows) >= 5000 or not _IDENTITY.fullmatch(listing) or listing in seen
+                or not _IDENTITY.fullmatch(change) or not _INSTRUMENT.fullmatch(instrument)
+                or not (_MIN_UTC_SECOND <= at <= effective and _MIN_UTC_SECOND <= observed <= known)
+                or status not in _VALUATION_STATUSES or not 0 <= count <= max_filings or index + count > len(lines)
+                or bool(link_at) != bool(link_seen) or (issuer and (not link_at or not _IDENTITY.fullmatch(issuer)))):
+            raise ResearchError("Invalid universe valuation identity, evidence or cutoff.")
+        seen.add(listing)
+        link = ValuationIssuerLink(issuer or None, _whole(link_at), _whole(link_seen)) if link_at else None
+        if link is not None and not (_MIN_UTC_SECOND <= link.effective_at <= effective
+                                     and _MIN_UTC_SECOND <= link.observed_at <= known):
+            raise ResearchError("Issuer link lies outside its cutoffs.")
+        cap = _financial_market_cap(tail[:5]) if tail[0] else None
+        if (cap is not None and (cap.at != effective or not effective <= cap.observed_at <= known)
+                or cap is None and any(tail[:5])):
+            raise ResearchError("Capitalization lies outside its cutoffs.")
+        filings = []
+        for line in lines[index:index + count]:
+            tag, *filing_fields = line.split("\t")
+            filing = _financial_filing(filing_fields)
+            if (tag != "F" or filing.fiscal_end + 86400 > effective
+                    or not filing.fiscal_end < filing.published_at <= filing.observed_at <= known
+                    or (filings and filing.fiscal_end <= filings[-1].fiscal_end)):
+                raise ResearchError("Unexpected universe valuation filing evidence.")
+            filings.append(filing)
+        index += count
+        rank = _whole(place) if place else None
+        value = _financial_amount(multiple) if multiple else None
+        amount = _financial_amount(denominator) if denominator else None
+        if status == "complete":
+            if (rank is None or value is None or cap is None or amount is None or amount <= 0
+                    or not filings or not issuer or prior_unranked or any(f.currency != cap.currency for f in filings)):
+                raise ResearchError("Incomplete ranked valuation evidence.")
+            rounded, remainder = divmod(cap.ticks * 1000000, amount)
+            if value != rounded + (2 * remainder >= amount):
+                raise ResearchError("Valuation multiple does not match its evidence.")
+            ratio = (cap.ticks, amount)
+            expected = len(rows) + 1
+            if prior_ratio is not None:
+                left, right = prior_ratio[0] * ratio[1], ratio[0] * prior_ratio[1]
+                if left > right or (left == right and rows[-1].listing_id >= listing):
+                    raise ResearchError("Valuation rows are out of rank order.")
+                if left == right:
+                    expected = prior_rank
+            if rank != expected:
+                raise ResearchError("Unexpected valuation competition rank.")
+            prior_ratio, prior_rank = ratio, rank
+        elif (rank is not None or value is not None or prior_unranked >= listing
+              or (status == "missing-issuer") != (not issuer)
+              or not issuer and (cap is not None or filings or amount is not None)):
+            raise ResearchError("Inconsistent unranked valuation evidence.")
+        else:
+            prior_unranked = listing
+        rows.append(UniverseValuationRow(listing, instrument, change, at, observed, link, rank, status,
+                                         value, amount, cap, tuple(filings)))
+    return UniverseValuationReport(universe, effective, known, metric, basis, tuple(rows))
+
+
 def _financial_result(output: bytes, requested_issuer: str) -> FinancialSnapshot:
     issuer, lines = _response(output, "marketweft-financial")
     if issuer != requested_issuer or len(lines) > 13:
@@ -3084,11 +3209,7 @@ def _financial_result(output: bytes, requested_issuer: str) -> FinancialSnapshot
                 raise ResearchError("Quarter rows are not in fiscal order.")
             quarters.append(quarter)
         elif tag == "C" and len(fields) == 5 and market_cap is None:
-            source, at, observed, currency, amount = fields
-            ticks = _financial_amount(amount)
-            if not _IDENTITY.fullmatch(source) or not _CURRENCY.fullmatch(currency) or ticks <= 0:
-                raise ResearchError("Invalid capitalization row in financial response.")
-            market_cap = FinancialMarketCap(source, _whole(at), _whole(observed), currency, ticks)
+            market_cap = _financial_market_cap(fields)
         elif tag == "T" and trailing is None:
             trailing = _financial_trailing(fields)
         elif tag == "R" and len(annual_multiples) < 3:
@@ -4076,6 +4197,27 @@ class ResearchEngine:
         header = "\n".join((f"{_FX_PROTOCOL}\t1", *times, reporting_currency, currency_line, ""))
         output = self._invoke(header.encode("ascii") + rates, "portfolio-fx")
         return _fx_translation(output, reporting_currency, effective, known, subtotals)
+
+    def screen_universe_valuation(
+        self, membership_csv: str, issuer_links_csv: str, filings_csv: str, capitalization_csv: str, *,
+        effective_at: str, known_at: str, metric: str, basis: str,
+    ) -> UniverseValuationReport:
+        """Rank active listings by an annual or trailing valuation multiple."""
+        if metric not in _VALUATION_METRICS or basis not in _VALUATION_BASES:
+            raise ValueError("Choose a supported valuation metric and basis.")
+        if any(not isinstance(at, str) or not _UTC.fullmatch(at) for at in (effective_at, known_at)):
+            raise ValueError("Use exact UTC valuation and knowledge cutoffs.")
+        effective, known = (_epoch_second(datetime.fromisoformat(at[:-1])) for at in (effective_at, known_at))
+        sources = (membership_csv, issuer_links_csv, filings_csv, capitalization_csv)
+        if any(not isinstance(source, str) for source in sources):
+            raise ValueError("Provide valuation sources as CSV text.")
+        csvs = tuple(source.encode("utf-8") for source in sources)
+        if any(len(source) > _MAX_FINANCIAL_CSV for source in csvs):
+            raise ValueError("Each universe valuation CSV accepts at most 1 MiB.")
+        header = "\t".join(("marketweft-universe-valuation", "1", *(str(len(source)) for source in csvs),
+                            effective_at, known_at, metric, basis)).encode("ascii")
+        output = self._invoke(header + b"\n" + b"".join(csvs), "universe-valuation")
+        return _universe_valuation_result(output, effective, known, metric, basis)
 
     def financial_snapshot(
         self,

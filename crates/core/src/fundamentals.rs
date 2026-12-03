@@ -381,7 +381,7 @@ impl FinancialBook {
     }
 }
 
-fn valuation_multiple(
+pub(crate) fn valuation_multiple(
     market_cap: Option<&MarketCap>,
     denominator: Option<(&str, Option<i128>)>,
 ) -> Multiple {
@@ -427,7 +427,7 @@ fn bounded_amount(value: &str) -> Option<i128> {
 
 type CsvRow<'a> = Result<(usize, Vec<&'a str>), String>;
 
-fn csv_rows<'a>(
+pub(crate) fn csv_rows<'a>(
     csv: &'a str,
     headers: &[&str],
     name: &'a str,

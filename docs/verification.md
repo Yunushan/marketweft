@@ -1,5 +1,11 @@
 # MarketWeft verification
 
+## 0.397.0 · Point-in-time universe valuation screen
+
+- Native and WebAssembly responses match across 96 requests spanning annual and trailing P/E, P/S and P/B. The fixtures verify late issuer links and capitalization, restatements, membership changes, missing denominators and stable listing identity. A separate fixture verifies distinct exact ranks for two ratios that display the same rounded multiple.
+- Offline terminal and portable archive checks reproduce the valuation CSV byte for byte on rewind. The terminal continues to show evidence when the source grant disables downloads.
+- Scoped REST, resumed WebSocket and typed gRPC return identical rank and filing evidence. REST and read-only MCP match across 132 valuation pages.
+
 ## 0.396.0 · Compare point-in-time total-return ranks
 
 - Native and WebAssembly comparison rows match across 44 gross and net requests. The fixtures cover additions, removals, delistings, ticker reuse, empty selections, close withdrawals, replacement and unknown withholding. Reversed cutoffs reverse signed movements.

@@ -228,3 +228,17 @@ In Rust, call `PriceBook::compare_total_return_ranks` or `compare_net_total_retu
 Run `marketweft-research universe-total-return-compare` or `universe-net-total-return-compare`. The UTF-8 header starts with `marketweft-universe-total-return-comparison` or `marketweft-universe-net-total-return-comparison` and version 1. Follow with the five single-rank CSV byte lengths, the baseline, before effective, before known, after effective and after known UTC timestamps, and currency. Concatenate the five CSVs after the newline in the same order as the ranking request.
 
 The response echoes the protocol and universe ID, then a `C` line with the five cutoff seconds and currency. Each listing uses three lines. The first starts with `R` and gives the listing ID, instrument, places gained and signed return change in millionths of a percentage point. The next two lines contain the before and after membership evidence as `state,change_id,effective_at,observed_at` with state 0 for member, 1 for removed and 2 for delisted. Unknown membership leaves the field empty. If the listing is active on that side, a tab and the corresponding gross or net ranking fields follow. Both delta fields are empty when either return is unavailable. Rows sort by stable listing ID. [Terminal comparison](universe-screen.md#compare-total-return-ranks) · [Scoped service](local-rest-research.md#compare-universe-total-return-ranks) · [Read-only MCP](local-mcp-research.md#compare-universe-total-return-ranks).
+
+## Valuation screen
+
+Rust exposes `screen_universe_valuation` with a parsed universe and financial book, link CSV, and a query. In TypeScript, call `universeValuationScreen(membershipCsv, issuerLinksCsv, filingsCsv, capitalizationCsv, query)` with `effectiveAt`, `knownAt`, `metric` and `basis`. Python exposes `screen_universe_valuation` with equivalent source arguments and snake-case query keywords. The metric is `price-earnings`, `price-sales` or `price-book`. The basis is `annual` or `trailing`.
+
+Run `marketweft-research universe-valuation`. Send a UTF-8 tab-delimited header containing `marketweft-universe-valuation`, version 1, the four CSV byte lengths, effective and known UTC timestamps, metric and basis. After the newline concatenate membership, issuer links, filings and capitalization CSVs in order. The response begins with the protocol, version and universe ID, followed by an `H` line with both cutoff seconds, metric and basis. Each listing begins with an `R` line containing the following fields after its tag.
+
+1. Listing ID, instrument, membership report ID, membership effective and observed seconds.
+2. Issuer ID, link effective second and link observed second.
+3. Rank, coverage status, multiple ticks and denominator ticks.
+4. Capitalization report ID, effective and observed seconds, currency and amount ticks.
+5. The count of following `F` lines. Each gives the filing ID, fiscal start and end, publication and observation seconds, currency, revenue, common net income, common equity and operating cash flow.
+
+Empty fields indicate unavailable evidence. Amounts use millionths of the reported currency. The multiple uses millionths of one turn. The same issuer and capitalization evidence is available through REST, resumed WebSocket, typed gRPC and read-only MCP. [Valuation fixture and export](financial-statements.md#valuation-screen).

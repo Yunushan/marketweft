@@ -2540,6 +2540,11 @@ pub extern "C" fn mw_financial_as_of(filing_bytes: usize) -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn mw_universe_valuation() -> u32 {
+    process(|input| crate::research::universe_valuation_request(input).map(String::into_bytes))
+}
+
+#[no_mangle]
 pub extern "C" fn mw_financial_snapshot(filing_bytes: usize) -> u32 {
     financial_as_of(filing_bytes, true)
 }

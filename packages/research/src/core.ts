@@ -858,6 +858,42 @@ export interface HeatmapComparison {
   after: Heatmap;
 }
 
+export type UniverseValuationMetric = 'price-earnings' | 'price-sales' | 'price-book';
+export type UniverseValuationBasis = 'annual' | 'trailing';
+const universeValuationStatuses = ['complete', 'missing-issuer', 'missing-filing', 'missing-cap', 'currency',
+  'missing-denominator', 'nonpositive-denominator', 'insufficient-quarters', 'noncontiguous-quarters'] as const;
+
+export type UniverseValuationQuery = {
+  effectiveAt: string;
+  knownAt: string;
+  metric: UniverseValuationMetric;
+  basis: UniverseValuationBasis;
+};
+
+export type UniverseValuationRow = {
+  listingId: string;
+  instrument: string;
+  changeId: string;
+  membershipEffectiveAt: number;
+  membershipObservedAt: number;
+  issuerLink: { issuerId: string | null; effectiveAt: number; observedAt: number } | null;
+  rank: number | null;
+  status: typeof universeValuationStatuses[number];
+  multipleTicks: bigint | null;
+  denominatorTicks: bigint | null;
+  marketCap: MarketCap | null;
+  filings: Filing[];
+};
+
+export type UniverseValuationReport = {
+  universe: string;
+  effectiveAt: number;
+  knownAt: number;
+  metric: UniverseValuationMetric;
+  basis: UniverseValuationBasis;
+  rows: UniverseValuationRow[];
+};
+
 export interface FinancialIssuer {
   id: string;
   suggestedAt: number;
@@ -2040,6 +2076,8 @@ export interface MarketCore {
     effectiveAt: string, knownAt: string): Heatmap;
   compareSectorHeatmaps(membership: string, prices: string, sectors: string, baselineAt: string,
     before: ScreenCutoff, after: ScreenCutoff): HeatmapComparison;
+  universeValuationScreen(membership: string, issuerLinks: string, filings: string, caps: string,
+    query: UniverseValuationQuery): UniverseValuationReport;
   financialIndex(filings: string, caps: string): FinancialIssuer[];
   financialAsOf(filings: string, caps: string, issuer: string, at: string, known: string): Valuation;
   financialSnapshot(filings: string, caps: string, issuer: string, at: string, known: string): FinancialSnapshot;
@@ -2299,6 +2337,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_portfolio_fx_as_of(): number;
   mw_sector_heatmap(membershipBytes: number, priceBytes: number): number;
   mw_compare_sector_heatmaps(membershipBytes: number, priceBytes: number): number;
+  mw_universe_valuation(): number;
   mw_financial_index(filingBytes: number): number;
   mw_financial_as_of(filingBytes: number): number;
   mw_financial_snapshot(filingBytes: number): number;
@@ -2637,6 +2676,58 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       : { price: Number(price), volatility: Number(volatility), dividends };
   }
 
+  const financialAmount = (value: string) => value === '' ? null : BigInt(value);
+
+  function decodeFiling(fields: string[]): Filing {
+    if (fields.length !== 10) throw new Error('Invalid filing evidence from the calculation engine.');
+    const [sourceId, start, end, pub, obs, currency, revenue, income, equity, cash] = fields;
+    return { sourceId, fiscalStart: Number(start), fiscalEnd: Number(end), publishedAt: Number(pub),
+      observedAt: Number(obs), currency, revenue: financialAmount(revenue), commonNetIncome: financialAmount(income),
+      commonEquity: financialAmount(equity), operatingCashFlow: financialAmount(cash) };
+  }
+
+  function decodeMarketCap(fields: string[]): MarketCap {
+    const [sourceId, time, obs, currency, cap] = fields;
+    return { sourceId, at: Number(time), observedAt: Number(obs), currency, ticks: BigInt(cap) };
+  }
+
+  function decodeUniverseValuation(text: string, query: UniverseValuationQuery): UniverseValuationReport {
+    const lines = text.slice(0, -1).split('\n');
+    const [protocol, version, universe] = lines[0]?.split('\t') ?? [];
+    const [tag, effective, known, metric, basis] = lines[1]?.split('\t') ?? [];
+    const effectiveAt = Number(effective), knownAt = Number(known);
+    if (!text.endsWith('\n') || protocol !== 'marketweft-universe-valuation' || version !== '1' || !universe
+      || tag !== 'H' || metric !== query.metric || basis !== query.basis
+      || effectiveAt !== Date.parse(query.effectiveAt) / 1000 || knownAt !== Date.parse(query.knownAt) / 1000) {
+      throw new Error('Invalid universe valuation response or cutoff.');
+    }
+    const rows: UniverseValuationRow[] = [];
+    for (let index = 2; index < lines.length;) {
+      const fields = lines[index++].split('\t');
+      const [kind, listingId, instrument, changeId, memberAt, memberKnown, issuer, linkAt, linkKnown,
+        place, status, multiple, denominator] = fields;
+      const count = Number(fields[18]);
+      if (kind !== 'R' || fields.length !== 19 || !listingId
+        || !universeValuationStatuses.some(item => item === status)
+        || !Number.isSafeInteger(count) || count < 0 || count > 4 || index + count > lines.length) {
+        throw new Error('Invalid universe valuation row or filing count.');
+      }
+      const filings = lines.slice(index, index + count).map(line => {
+        const [tag, ...fields] = line.split('\t');
+        if (tag !== 'F') throw new Error('Invalid universe valuation filing evidence.');
+        return decodeFiling(fields);
+      });
+      const issuerLink = linkAt === '' ? null : { issuerId: issuer || null, effectiveAt: Number(linkAt), observedAt: Number(linkKnown) };
+      rows.push({ listingId, instrument, changeId, membershipEffectiveAt: Number(memberAt),
+        membershipObservedAt: Number(memberKnown), issuerLink, rank: place === '' ? null : Number(place),
+        status: status as UniverseValuationRow['status'], multipleTicks: financialAmount(multiple),
+        denominatorTicks: financialAmount(denominator),
+        marketCap: fields[13] ? decodeMarketCap(fields.slice(13, 18)) : null, filings });
+      index += count;
+    }
+    return { universe, effectiveAt, knownAt, metric, basis, rows };
+  }
+
   function financialQuery(filings: string, caps: string, issuer: string, at: string, known: string,
     includeQuarters: boolean) {
     if (!/^[A-Za-z0-9._-]{1,40}$/.test(issuer)) throw new Error('Select an issuer in the filing history.');
@@ -2653,19 +2744,14 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     const quarters: Filing[] = [];
     const multiples: Multiple[] = [];
     const quarterlyMultiples: (Multiple | null)[] = [];
-    const amount = (value: string) => value === '' ? null : BigInt(value);
     for (const line of text.slice(0, -1).split('\n')) {
       const [type, ...fields] = line.split('\t');
       if (type === 'F' || type === 'Q') {
-        const [sourceId, start, end, pub, obs, currency, revenue, income, equity, cash] = fields;
-        const row = { sourceId, fiscalStart: Number(start), fiscalEnd: Number(end), publishedAt: Number(pub),
-          observedAt: Number(obs), currency, revenue: amount(revenue), commonNetIncome: amount(income),
-          commonEquity: amount(equity), operatingCashFlow: amount(cash) };
+        const row = decodeFiling(fields);
         if (type === 'F') filing = row;
         else quarters.push(row);
       } else if (type === 'C') {
-        const [sourceId, time, obs, currency, cap] = fields;
-        marketCap = { sourceId, at: Number(time), observedAt: Number(obs), currency, ticks: BigInt(cap) };
+        marketCap = decodeMarketCap(fields);
       } else if (type === 'R' || type === 'U') {
         const [kind, value] = fields;
         let multiple: Multiple | null;
@@ -2684,8 +2770,8 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       } else if (type === 'T') {
         const [kind, currency, revenue, income, cash] = fields;
         switch (kind) {
-          case 'available': trailing = { kind, currency, revenue: amount(revenue),
-            commonNetIncome: amount(income), operatingCashFlow: amount(cash) }; break;
+          case 'available': trailing = { kind, currency, revenue: financialAmount(revenue),
+            commonNetIncome: financialAmount(income), operatingCashFlow: financialAmount(cash) }; break;
           case 'insufficient-quarters':
           case 'noncontiguous':
           case 'currency': trailing = { kind }; break;
@@ -5673,6 +5759,18 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       const [left, right] = text.split('\n\n');
       if (right === undefined) throw new Error('Incomplete sector comparison from the calculation engine.');
       return { before: decodeHeatmap(left), after: decodeHeatmap(right) };
+    },
+    universeValuationScreen(membership, issuerLinks, filings, caps, query) {
+      const csvs = [membership, issuerLinks, filings, caps];
+      const lengths = csvs.map(csv => encoder.encode(csv).length);
+      const { effectiveAt, knownAt, metric, basis } = query;
+      if (![effectiveAt, knownAt].every(at => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(at))
+        || !['price-earnings', 'price-sales', 'price-book'].includes(metric) || !['annual', 'trailing'].includes(basis)) {
+        throw new Error('Use exact UTC cutoffs and a supported valuation metric and basis.');
+      }
+      textInput(['marketweft-universe-valuation', 1, ...lengths, effectiveAt, knownAt, metric, basis].join('\t')
+        + '\n' + csvs.join(''));
+      return decodeUniverseValuation(decoder.decode(output(api.mw_universe_valuation())), query);
     },
     financialIndex(filings, caps) {
       textInput(filings + caps);

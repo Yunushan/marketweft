@@ -35,7 +35,8 @@ use crate::{
         UniverseReturnComparisonLeg, UniverseReturnComparisonMembership,
         UniverseReturnComparisonPage, UniverseReturnComparisonQuery, UniverseReturnComparisonRow,
         UniverseTotalReturnPage, UniverseTotalReturnRankRow, UniverseTotalReturnScreenQuery,
-        UniverseTotalReturnWindow,
+        UniverseTotalReturnWindow, UniverseValuationPage, UniverseValuationQuery,
+        UniverseValuationRankRow, ValuationFiling, ValuationIssuerLink, ValuationMarketCap,
     },
     ApiError,
 };
@@ -43,17 +44,19 @@ use axum::http::StatusCode;
 use marketweft_core::{
     monthly_returns, observed_candle_patterns, observed_return_distribution, parse_csv,
     parse_dividend_positions, parse_dividends, parse_exact_utc, parse_replay_dividends,
-    parse_sessions, parse_universe, session_relative_volume, AmericanValuationRequest, Bar,
-    BestQuote, CashOptionError, Classification, DepthStatus, DepthTape, DividendKind,
-    EquityTargetBook, ExerciseStyle, Formula, FormulaFunctionDefinition, FormulaLibrary, FxAmount,
-    FxBook, Instrument, ListingRiskQuery, MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose,
-    ObservedSessionTotalReturn, ObservedSessionTotalReturnSeries, OptionAnalytics, OptionBook,
-    OptionSide, PortfolioBook, PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook,
-    PriceObservation, ProfileArea, ProviderHistory, ReportKind, ScenarioAllocation, ScenarioConfig,
-    ScreenComparisonLeg, ScreenCutoff, SectorTotalReturnGroup, SectorTotalReturnHeatmap,
-    SessionReturnClose, SessionTotalReturn, SessionTotalReturnPriceSource, SessionTotalReturnQuery,
+    parse_sessions, parse_universe, screen_universe_valuation, session_relative_volume,
+    AmericanValuationRequest, Bar, BestQuote, CashOptionError, Classification, DepthStatus,
+    DepthTape, DividendKind, EquityTargetBook, ExerciseStyle, FinancialBook, Formula,
+    FormulaFunctionDefinition, FormulaLibrary, FxAmount, FxBook, Instrument, ListingRiskQuery,
+    MacroCalendar, MarketBreadth, MonthWindow, MonthlyClose, ObservedSessionTotalReturn,
+    ObservedSessionTotalReturnSeries, OptionAnalytics, OptionBook, OptionSide, PortfolioBook,
+    PortfolioScenarioConfig, PortfolioVarianceQuery, PriceBook, PriceObservation, ProfileArea,
+    ProviderHistory, ReportKind, ScenarioAllocation, ScenarioConfig, ScreenComparisonLeg,
+    ScreenCutoff, SectorTotalReturnGroup, SectorTotalReturnHeatmap, SessionReturnClose,
+    SessionTotalReturn, SessionTotalReturnPriceSource, SessionTotalReturnQuery,
     SessionTotalReturnSeries, StampedDepthLevel, ThreeQuantiles, TradeClassificationConfig,
-    TradeTape, UniverseAction, UniverseTotalReturnQuery, UniverseTotalReturnRow, FORMULA_VERSION,
+    TradeTape, UniverseAction, UniverseTotalReturnQuery, UniverseTotalReturnRow,
+    ValuationScreenBasis, ValuationScreenMetric, ValuationScreenQuery, FORMULA_VERSION,
     MAX_AMERICAN_STEPS, MAX_BARS, MAX_CANDLE_PATTERN_HITS, MAX_MONTHLY_RETURN_YEARS,
 };
 use serde::de::DeserializeOwned;
@@ -78,6 +81,7 @@ pub(crate) enum ResearchPage {
     SectorTotalReturnComparison(SectorTotalReturnComparisonPage),
     MarketBreadthSeries(MarketBreadthSeriesPage),
     UniverseTotalReturn(UniverseTotalReturnPage),
+    UniverseValuation(UniverseValuationPage),
     UniverseReturnComparison(UniverseReturnComparisonPage),
     RankComparison(RankComparisonPage),
     RecordedNotionalBars(RecordedNotionalBarsPage),
@@ -604,6 +608,101 @@ impl From<&ScreenComparisonLeg<'_>> for RankComparisonLeg {
             current_withdrawn_at: leg.current_withdrawn_at,
         }
     }
+}
+
+pub(crate) fn universe_valuation(
+    bytes: &[u8],
+    emit: &mut dyn FnMut(ResearchPage) -> bool,
+) -> Result<(), ApiError> {
+    evaluate_universe_valuation(request(bytes)?, &mut |page| {
+        emit(ResearchPage::UniverseValuation(page))
+    })
+}
+
+pub(crate) fn evaluate_universe_valuation(
+    query: UniverseValuationQuery,
+    emit: &mut dyn FnMut(UniverseValuationPage) -> bool,
+) -> Result<(), ApiError> {
+    let (offset, limit) = pagination(query.offset, query.limit, 5000)?;
+    let [Some(effective_at), Some(known_at)] =
+        [&query.effective_at, &query.known_at].map(|cutoff| parse_exact_utc(cutoff))
+    else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Use YYYY-MM-DDTHH:MM:SSZ valuation and knowledge cutoffs.",
+        ));
+    };
+    let options = ValuationScreenQuery {
+        effective_at,
+        known_at,
+        metric: ValuationScreenMetric::parse(&query.metric).map_err(analytical_error)?,
+        basis: ValuationScreenBasis::parse(&query.basis).map_err(analytical_error)?,
+    };
+    let universe = parse_universe(&query.membership_csv).map_err(analytical_error)?;
+    let book = FinancialBook::parse(&query.filings_csv, &query.capitalization_csv)
+        .map_err(analytical_error)?;
+    let rows = screen_universe_valuation(&universe, &book, &query.issuer_links_csv, options)
+        .map_err(analytical_error)?;
+    let amount = |ticks: Option<i128>| ticks.map(|ticks| ticks.to_string());
+    pages(
+        offset,
+        limit,
+        rows.len(),
+        emit,
+        |offset, range, next_offset| UniverseValuationPage {
+            universe: universe.name().to_owned(),
+            effective_at: query.effective_at.clone(),
+            known_at: query.known_at.clone(),
+            metric: query.metric.clone(),
+            basis: query.basis.clone(),
+            total_rows: rows.len() as u32,
+            offset,
+            next_offset,
+            rows: rows[range]
+                .iter()
+                .map(|row| UniverseValuationRankRow {
+                    listing_id: row.membership.listing_id.clone(),
+                    instrument: row.membership.instrument.to_string(),
+                    membership_change_id: row.membership.change_id.clone(),
+                    membership_effective_at: row.membership.effective_at,
+                    membership_observed_at: row.membership.observed_at,
+                    issuer_link: row.issuer_link.map(|link| ValuationIssuerLink {
+                        issuer_id: link.issuer_id.map(str::to_owned),
+                        effective_at: link.effective_at,
+                        observed_at: link.observed_at,
+                    }),
+                    rank: row.rank.map(|rank| rank as u32),
+                    status: row.status.as_str().to_owned(),
+                    multiple_ticks: amount(row.multiple_ticks),
+                    denominator_ticks: amount(row.denominator_ticks),
+                    market_cap: row.market_cap.map(|cap| ValuationMarketCap {
+                        source_id: cap.source_id.clone(),
+                        at: cap.at,
+                        observed_at: cap.observed_at,
+                        currency: cap.currency.clone(),
+                        ticks: cap.ticks.to_string(),
+                    }),
+                    filings: row
+                        .filings
+                        .iter()
+                        .map(|filing| ValuationFiling {
+                            source_id: filing.source_id.clone(),
+                            fiscal_start: filing.fiscal_start,
+                            fiscal_end: filing.fiscal_end,
+                            published_at: filing.published_at,
+                            observed_at: filing.observed_at,
+                            currency: filing.currency.clone(),
+                            revenue: amount(filing.revenue),
+                            common_net_income: amount(filing.common_net_income),
+                            common_equity: amount(filing.common_equity),
+                            operating_cash_flow: amount(filing.operating_cash_flow),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        },
+    );
+    Ok(())
 }
 
 pub(crate) fn universe_total_return(

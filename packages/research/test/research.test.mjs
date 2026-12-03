@@ -1600,3 +1600,30 @@ test('linked universe rank comparisons preserve both snapshots, membership and e
   assert.equal(reverse.rankMove, 1)
   assert.deepEqual(reverse.before, change.after)
 })
+
+test('universe valuation SDK preserves exact caps, restated filings, and late issuer links', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, links, filings, caps] = await Promise.all(
+    ['universe', 'universe-valuation-links', 'universe-valuation-filings', 'universe-valuation-market-caps'].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const utc = time => '2025-06-02T' + time + 'Z'
+  const screen = (effective, known, metric = 'price-earnings', basis = 'annual') => engine.universeValuationScreen(
+    membership, links, filings, caps, { effectiveAt: utc(effective), knownAt: utc(known), metric, basis })
+  const unavailable = screen('14:10:00', '14:11:59')
+  assert.equal(unavailable.rows[1].status, 'missing-cap')
+  assert.equal(unavailable.rows[1].issuerLink.observedAt, Date.parse(utc('14:11:00')) / 1000)
+  assert.equal(screen('14:10:00', '14:12:00').rows[0].listingId, 'BETA-001')
+  const tie = screen('14:20:00', '14:23:00')
+  assert.deepEqual(tie.rows.map(r => [r.listingId, r.rank, r.multipleTicks]), [
+    ['ALFA-001', 1, 15000000n], ['BETA-001', 1, 15000000n],
+  ])
+  assert.equal(tie.rows[0].filings[0].sourceId, 'ALFA-RESTATED')
+  assert.equal(tie.rows[1].marketCap.sourceId, 'BETA-CAP-20-R1')
+  assert.equal(screen('14:25:00', '14:25:00').rows[0].issuerLink.issuerId, null)
+  const ttm = screen('14:10:00', '14:15:00', 'price-sales', 'trailing')
+  assert.deepEqual(ttm.rows[0].filings.map(f => f.sourceId), ['ALFA-Q1', 'ALFA-Q2', 'ALFA-Q3', 'ALFA-Q4'])
+  assert.equal(ttm.rows[0].denominatorTicks, 6000000000000000n)
+  assert.equal(ttm.rows[0].multipleTicks, 2000000n)
+  assert.equal(screen('14:45:00', '14:46:00').rows[0].status, 'nonpositive-denominator')
+  assert.deepEqual(screen('14:10:00', '14:11:59'), unavailable)
+})

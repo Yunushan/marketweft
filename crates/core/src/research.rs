@@ -57,6 +57,8 @@ pub const MAX_RANK_COMPARISON_REQUEST_BYTES: usize = MAX_MEMBERSHIP_BYTES + MAX_
 pub const MAX_SECTOR_REQUEST_BYTES: usize =
     MAX_MEMBERSHIP_BYTES + MAX_PRICE_BYTES + MAX_SECTOR_CSV_BYTES + 256;
 pub const MAX_FINANCIAL_REQUEST_BYTES: usize = 2 * MAX_FINANCIAL_CSV_BYTES + 128;
+pub const MAX_UNIVERSE_VALUATION_REQUEST_BYTES: usize =
+    MAX_MEMBERSHIP_BYTES + 3 * MAX_FINANCIAL_CSV_BYTES + 256;
 pub const MAX_OPTION_REQUEST_BYTES: usize = 2 * MAX_OPTION_CSV_BYTES + 128;
 pub const MAX_AMERICAN_OPTION_REQUEST_BYTES: usize =
     2 * MAX_OPTION_CSV_BYTES + MAX_CASH_DIVIDEND_CSV_BYTES + 256;
@@ -1466,6 +1468,52 @@ pub fn financial_snapshot_request(bytes: &[u8]) -> Result<String, String> {
     Ok(format!(
         "marketweft-financial\t{PROTOCOL_VERSION}\t{issuer}\n{rows}"
     ))
+}
+
+/// Rank active listings against valuation evidence visible at independent cutoffs.
+pub fn universe_valuation_request(bytes: &[u8]) -> Result<String, String> {
+    use crate::{ValuationScreenBasis, ValuationScreenMetric, ValuationScreenQuery};
+    if bytes.len() > MAX_UNIVERSE_VALUATION_REQUEST_BYTES {
+        return Err("Universe valuation request exceeds its byte limit.".into());
+    }
+    let request =
+        std::str::from_utf8(bytes).map_err(|_| "Use a UTF-8 universe valuation request.")?;
+    let (header, payload) = request
+        .split_once('\n')
+        .ok_or("Missing universe valuation request header.")?;
+    let fields: Vec<_> = header.splitn(11, '\t').collect();
+    let ["marketweft-universe-valuation", "1", membership, links, filings, caps, effective, known, metric, basis] =
+        fields.as_slice()
+    else {
+        return Err("Invalid universe valuation request or protocol version.".into());
+    };
+    let lengths = [membership, links, filings, caps].map(|field| {
+        field.parse::<usize>().ok().filter(|size| {
+            *size <= MAX_FINANCIAL_CSV_BYTES && field.bytes().all(|b| b.is_ascii_digit())
+        })
+    });
+    let [Some(membership_bytes), Some(link_bytes), Some(filing_bytes), Some(cap_bytes)] = lengths
+    else {
+        return Err("Invalid universe valuation CSV byte length.".into());
+    };
+    if membership_bytes + link_bytes + filing_bytes + cap_bytes != payload.len() {
+        return Err("Universe valuation CSV lengths do not match the payload.".into());
+    }
+    let [Some(effective_at), Some(known_at)] = [effective, known].map(|at| exact_utc(at)) else {
+        return Err("Use YYYY-MM-DDTHH:MM:SSZ valuation and knowledge cutoffs.".into());
+    };
+    let query = ValuationScreenQuery {
+        effective_at,
+        known_at,
+        metric: ValuationScreenMetric::parse(metric)?,
+        basis: ValuationScreenBasis::parse(basis)?,
+    };
+    let (universe, rows) = crate::universe_valuation::valuation_screen_wire(
+        payload,
+        [membership_bytes, link_bytes, filing_bytes],
+        query,
+    )?;
+    Ok(format!("marketweft-universe-valuation\t{PROTOCOL_VERSION}\t{universe}\nH\t{effective_at}\t{known_at}\t{metric}\t{basis}\n{rows}"))
 }
 
 /// Replay the visible option chain using independent effective and knowledge cutoffs.

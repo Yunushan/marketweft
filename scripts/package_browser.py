@@ -259,6 +259,12 @@ At effective 14:20 UTC, BETA ranks first with a known cutoff of 14:22:59.
 At known 14:23 it is unranked with a missing 14:10 close and a visible
 withdrawal timestamp. At known 14:24 the replacement restores first rank.
 The same calendar and prices drive both gross and net rankings.
+Expand Valuation ranking in the universe screen and load the valuation demo.
+At effective 14:10 UTC, BETA is missing capitalization at known 14:11:59
+and ranks first at 9x at known 14:12. At effective 14:20 and known 14:23
+both members share rank 1 at 15x. Known 14:25 removes ALFA from that result.
+The archive includes the separate universe-valuation links, filings and
+market-cap files. Rewind to reproduce the valuation CSV.
 Expand Compare total-return ranks at two cutoffs to compare linked rankings.
 With the close withdrawal demo, compare the 14:20 UTC effective close at
 known 14:22:59 and 14:23. BETA-001 becomes unranked on the after side.
@@ -531,6 +537,9 @@ def main():
     files["paper-successor-shares.csv"] = (fixture / "synthetic-paper-successor-shares.csv").read_bytes()
     files["paper-capital-returns.csv"] = (fixture / "synthetic-paper-capital-returns.csv").read_bytes()
     files["universe-sectors.csv"] = (fixture / "synthetic-universe-sectors.csv").read_bytes()
+    for name in ("links", "filings", "market-caps"):
+        key = f"universe-valuation-{name}.csv"
+        files[key] = (fixture / f"synthetic-{key}").read_bytes()
     files["financial-filings.csv"] = (fixture / "synthetic-financial-filings.csv").read_bytes()
     files["financial-market-caps.csv"] = (fixture / "synthetic-financial-market-caps.csv").read_bytes()
     files["macro-calendar.csv"] = (fixture / "synthetic-macro-calendar.csv").read_bytes()

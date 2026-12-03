@@ -7,6 +7,7 @@ use hyper::{client::conn::http1, Request};
 use hyper_util::rt::TokioIo;
 use marketweft_research_service::proto::{
     research_client::ResearchClient, UniverseReturnComparisonQuery, UniverseTotalReturnScreenQuery,
+    UniverseValuationQuery,
 };
 use serde_json::{json, Value};
 use support::{ResearchProcess, Settings, FORMULA_TOKEN, IO_DEADLINE, OPTIONS_TOKEN, SCREEN_TOKEN};
@@ -759,4 +760,65 @@ async fn linked_rank_comparison_matches_rest_websocket_and_grpc_at_resumed_offse
             assert!(beta["return_change_ticks"].is_null());
         }
     }
+}
+
+#[tokio::test]
+async fn valuation_preserves_missing_caps_and_exact_ranks_across_resumed_transports() {
+    let server = ResearchProcess::start(Settings::default());
+    let channel = Endpoint::from_shared(server.origin.clone())
+        .unwrap()
+        .connect_timeout(IO_DEADLINE)
+        .timeout(IO_DEADLINE)
+        .connect()
+        .await
+        .unwrap();
+    let mut grpc = ResearchClient::new(channel);
+    let route = "/v1/universe/valuation";
+    let mut settings = json!({
+        "membership_csv": MEMBERSHIP,
+        "issuer_links_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-universe-valuation-links.csv"),
+        "filings_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-universe-valuation-filings.csv"),
+        "capitalization_csv": include_str!("../../../crates/core/tests/fixtures/synthetic-universe-valuation-market-caps.csv"),
+        "effective_at": utc("14:20:00"), "known_at": utc("14:23:00"),
+        "metric": "price-earnings", "basis": "annual", "limit": 1,
+    });
+    assert_eq!(
+        rest(&server, route, Some(FORMULA_TOKEN), &settings).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let expected = frames(&server, route, &settings).await;
+    assert_eq!(expected.len(), 2);
+    for offset in [0, 1] {
+        settings["offset"] = json!(offset);
+        let rest_page = page(&server, route, &settings).await.0;
+        assert_eq!(expected[offset]["page"], rest_page);
+        let mut request = tonic::Request::new(
+            serde_json::from_value::<UniverseValuationQuery>(settings.clone()).unwrap(),
+        );
+        request.metadata_mut().insert(
+            "authorization",
+            format!("Bearer {SCREEN_TOKEN}").parse().unwrap(),
+        );
+        let typed = grpc
+            .screen_universe_valuation(request)
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(serde_json::to_value(typed).unwrap(), rest_page);
+        assert_eq!(rest_page["rows"][0]["multiple_ticks"], "15000000");
+        assert_eq!(rest_page["rows"][0]["rank"], 1);
+    }
+    assert_eq!(frames(&server, route, &settings).await, expected[1..]);
+    settings["effective_at"] = json!(utc("14:10:00"));
+    settings["known_at"] = json!(utc("14:11:59"));
+    let beta = &page(&server, route, &settings).await.0["rows"][0];
+    assert_eq!(beta["status"], "missing-cap");
+    assert_eq!(beta["filings"][0]["source_id"], "BETA-FY24");
+    assert!(beta["market_cap"].is_null());
+    settings["effective_at"] = json!(utc("14:20:00"));
+    settings["known_at"] = json!(utc("14:25:00"));
+    settings["offset"] = json!(0);
+    let after = page(&server, route, &settings).await.0;
+    assert_eq!(after["total_rows"], 1);
+    assert_eq!(after["rows"][0]["listing_id"], "BETA-001");
 }

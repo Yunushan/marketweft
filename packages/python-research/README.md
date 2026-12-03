@@ -414,3 +414,7 @@ Call `sector_net_total_return_heatmap(membership_csv, prices_csv, sectors_csv, c
 The installed MCP server exposes the same net sector snapshot through `sector_net_total_return_heatmap_as_of` with bounded continuation pages. [MCP arguments and paging](../../docs/local-mcp-research.md#net-total-return-sector-heatmap).
 
 Call `compare_sector_net_total_return_heatmaps` with the same inputs and separate before and after cutoff pairs. Its `NetSectorHeatmapComparison` contains both net snapshots. The read-only MCP tool `compare_sector_net_total_return_heatmaps_as_of` provides bounded pages. [Net sector comparison](../../docs/sector-heatmap.md#compare-two-net-sector-heatmaps).
+
+## Valuation screen
+
+`screen_universe_valuation` ranks the active listings. Call with membership, issuer links, financial filings and capitalization CSVs plus exact effective and known cutoffs, selected metric and annual or trailing basis. Exact amounts are returned as integers. [Valuation SDK and fixture](../../docs/research-universe-screen.md#valuation-screen).

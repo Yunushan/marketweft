@@ -52,3 +52,33 @@ In **Valuation results**, choose **Annual filing** or **Trailing twelve months**
 Before the fourth required quarter arrives, trailing P/E and P/S show the coverage reason. Quarterly P/B can appear as soon as the latest quarter and matching capitalization are available. At 14:05 UTC in the demo, trailing P/E, P/S and P/B are 10×, 2× and 4×. At 14:22 UTC the revised quarter leaves P/E and P/B unavailable and changes P/S to 1.5×. Rewind to restore all three original values. [Architecture decision](adr/0009-financial-vintages.md).
 
 The native CLI and Python SDK expose the same snapshot using the same Rust calculations and exact integer units. [Native financial snapshots](../packages/python-research/README.md#financial-snapshots).
+
+## Valuation screen
+
+Open **Historical replay → Open universe replay → Start universe demo**. In the universe screen, expand **Valuation ranking** and select **Load universe valuation demo**. Use the effective and known clocks in the surrounding replay. Select P/E, P/S or P/B and choose the annual filing or trailing basis. The report ranks the active universe by the lowest qualifying multiple and keeps uncovered members visible with a reason.
+
+| Effective UTC | Known UTC | Annual P/E fixture result |
+| --- | --- | --- |
+| 14:05 | 14:05 | ALFA-001 ranks first at 10×. |
+| 14:10 | 14:10 | BETA-001 enters the universe with no known issuer link. |
+| 14:10 | 14:11:59 | BETA-001 has an issuer and filing. Its exact capitalization is still missing. |
+| 14:10 | 14:12 | BETA-001 ranks first at 9×. |
+| 14:20 | 14:22:59 | ALFA's restatement puts it at 15×. BETA remains first at 9×. |
+| 14:20 | 14:23 | BETA's revised capitalization moves it to 15×. Both listings share first rank. |
+| 14:20 | 14:25 | The known removal leaves BETA-001 in first place. |
+| 14:25 | 14:25 | BETA-001 remains active and its selected issuer link has been withdrawn. |
+| 14:45 | 14:46 | BETA-002 uses the reused ticker and its own issuer filing. Negative earnings leave it unranked. |
+
+The times are on June 2, 2025. With effective 14:10 and trailing P/S, advance known 14:14:59 to 14:15. ALFA's late second quarter completes the four-quarter window and yields 2×. The trailing P/B uses the latest eligible quarterly book equity. Every numerator matches the exact valuation timestamp and its own knowledge cutoff. The filing and capitalization used for a multiple must share a currency. The rank compares the exact numerator and positive denominator, with exact ties sharing a rank and leaving a gap at the next rank. Repeated listings for an issuer use their own membership and links.
+
+Apply **Listing issuer links CSV**, **Universe valuation filings CSV**, and **Universe capitalization CSV** for your own data. Use the financial CSV formats above. Each file accepts up to 1 MiB. The link file uses the following header and exact UTC timestamps.
+
+```csv
+listing_id,issuer_id,effective_at,observed_at
+BETA-001,VAL-BETA,2025-06-02T14:10:00Z,2025-06-02T14:11:00Z
+BETA-001,,2025-06-02T14:22:00Z,2025-06-02T14:24:00Z
+```
+
+Each link names a stable listing ID from the membership history and the corresponding issuer ID. Use a blank issuer ID to withdraw the link. At a cutoff, effective time selects the latest eligible link, and observation time selects the latest known revision of that effective link. The screen preserves a known withdrawal time. It requires redistribution permission for the CSV, which carries both cutoffs, the membership and issuer evidence, the exact denominator and capitalization, the filing IDs and observation times, and all source names. The export reproduces the same bytes when rewound to the same inputs and cutoffs.
+
+[Native and SDK contract](research-universe-screen.md#valuation-screen) · [Research service](local-rest-research.md#universe-valuation-ranks) · [Read-only MCP](local-mcp-research.md#universe-valuation-ranks).

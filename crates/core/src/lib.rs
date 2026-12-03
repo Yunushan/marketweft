@@ -101,6 +101,7 @@ mod timeframe;
 mod ultimate;
 mod universe;
 mod universe_total_return;
+mod universe_valuation;
 mod vigor_and_demarker;
 mod volume_bars;
 mod volume_movement;
@@ -347,6 +348,10 @@ pub use universe::{parse_universe, UniverseAction, UniverseBook, UniverseChange}
 pub use universe_total_return::{
     UniverseTotalReturnComparisonLeg, UniverseTotalReturnComparisonRow, UniverseTotalReturnQuery,
     UniverseTotalReturnRow, UniverseTotalReturnStatus,
+};
+pub use universe_valuation::{
+    screen_universe_valuation, ListingIssuerLink, UniverseValuationRow, ValuationScreenBasis,
+    ValuationScreenMetric, ValuationScreenQuery, ValuationScreenStatus,
 };
 pub use vigor_and_demarker::{demarker, relative_vigor, RelativeVigorValue};
 pub use volume_bars::VolumeBar;

@@ -5,7 +5,7 @@ fn optional_number(value: Option<i128>) -> String {
     value.map(|number| number.to_string()).unwrap_or_default()
 }
 
-fn write_financial_filing(text: &mut String, tag: char, filing: &Filing) {
+pub(crate) fn write_financial_filing(text: &mut String, tag: char, filing: &Filing) {
     writeln!(
         text,
         "{tag}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",

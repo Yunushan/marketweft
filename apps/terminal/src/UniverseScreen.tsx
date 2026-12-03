@@ -10,6 +10,7 @@ import { MarketBreadthHistory } from './MarketBreadthHistory'
 import { JointScenarios } from './JointScenarios'
 import { PortfolioAllocation } from './PortfolioAllocation'
 import { UniverseTotalReturnScreen } from './UniverseTotalReturnScreen'
+import { UniverseValuationScreen } from './UniverseValuationScreen'
 import demoPrices from '../../../crates/core/tests/fixtures/synthetic-universe-prices.csv?raw'
 import demoWithdrawals from '../../../crates/core/tests/fixtures/synthetic-universe-close-withdrawals.csv?raw'
 
@@ -183,6 +184,8 @@ export function UniverseScreen({
       )}
       <UniverseTotalReturnScreen core={core} membership={membership} membershipSource={membershipSource}
         prices={prices} demo={demo} initialBaseline={firstCutoff} effective={effective} known={known} />
+      <UniverseValuationScreen core={core} membership={membership} membershipSource={membershipSource}
+        demo={demo} effective={effective} known={known} />
       {prices && <MarketBreadthHistory core={core} membership={membership} membershipSource={membershipSource}
         prices={prices.csv} priceSource={prices.source} baseline={baseline} effective={effective} known={known} />}
       {prices && <RankComparison core={core} membership={membership} membershipSource={membershipSource}

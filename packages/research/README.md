@@ -232,3 +232,7 @@ Call `compareUniverseTotalReturnRanks` or `compareUniverseNetTotalReturnRanks` w
 Use `sectorNetTotalReturnHeatmap(membershipCsv, pricesCsv, sectorsCsv, query)` with the same calendar, split, dividend and cutoff inputs as the net rank. The returned `NetSectorHeatmap` contains exact `bigint` attribution, covered and known weights, and a `missingWithholdingAt` value on affected ranking rows. [Net sector methodology and fixture](../../docs/sector-heatmap.md#net-total-return-sector-heatmap).
 
 Use `compareSectorNetTotalReturnHeatmaps(membershipCsv, pricesCsv, sectorsCsv, query, before, after)` with separate `ScreenCutoff` pairs. Both snapshots carry exact `bigint` attribution and independent withholding evidence. [Net sector comparison](../../docs/sector-heatmap.md#compare-two-net-sector-heatmaps).
+
+## Valuation screen
+
+`universeValuationScreen` ranks the active listings. Call with membership, issuer links, financial filings and capitalization CSVs plus exact effective and known cutoffs, selected metric and annual or trailing basis. Multiple ticks and amounts are returned as bigints. [Valuation SDK and fixture](../../docs/research-universe-screen.md#valuation-screen).

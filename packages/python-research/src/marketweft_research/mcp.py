@@ -22,7 +22,7 @@ from . import (
 
 
 PROTOCOL_VERSION = "2025-11-25"
-SERVER_VERSION = "0.46.0"
+SERVER_VERSION = "0.47.0"
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 MAX_ROWS = 1_000
 MAX_I64 = (1 << 63) - 1
@@ -41,6 +41,7 @@ RANK_COMPARISON_TOOL_NAME = "compare_universe_ranks_as_of"
 LINKED_RANK_COMPARISON_TOOL_NAME = "compare_universe_total_return_ranks_as_of"
 NET_LINKED_RANK_COMPARISON_TOOL_NAME = "compare_universe_net_total_return_ranks_as_of"
 FINANCIAL_TOOL_NAME = "financial_snapshot_as_of"
+UNIVERSE_VALUATION_TOOL_NAME = "screen_universe_valuation_as_of"
 OPTION_SNAPSHOT_TOOL_NAME = "option_snapshot_as_of"
 AMERICAN_OPTION_TOOL_NAME = "american_option_valuation_as_of"
 MONTHLY_RETURNS_TOOL_NAME = "monthly_returns_as_of"
@@ -650,6 +651,39 @@ FINANCIAL_TOOL = {
     "annotations": TOOL["annotations"],
     "inputSchema": FINANCIAL_INPUT_SCHEMA,
     "outputSchema": FINANCIAL_OUTPUT_SCHEMA,
+}
+
+
+_VALUATION_INPUT = _object_schema({
+    "membership_csv": _FINANCIAL_CSV_SCHEMA, "issuer_links_csv": _FINANCIAL_CSV_SCHEMA,
+    "filings_csv": _FINANCIAL_CSV_SCHEMA, "capitalization_csv": _FINANCIAL_CSV_SCHEMA,
+    "effective_at": _UTC_SCHEMA, "known_at": _UTC_SCHEMA,
+    "metric": {"enum": ["price-earnings", "price-sales", "price-book"]}, "basis": {"enum": ["annual", "trailing"]},
+    **{key: SCREEN_INPUT_SCHEMA["properties"][key] for key in ("offset", "limit")},
+}, optional=("offset", "limit"))
+_VALUATION_ROW = _object_schema({
+    "listing_id": _IDENTIFIER_SCHEMA, "instrument": {"type": "string"},
+    **{name: _SCREEN_ROW_PROPERTIES[name] for name in
+       ("membership_change_id", "membership_effective_at", "membership_observed_at", "rank")},
+    "issuer_link": _object_schema({
+        "issuer_id": {**_IDENTIFIER_SCHEMA, "type": ["string", "null"]},
+        "effective_at": _TIME_SCHEMA, "observed_at": _TIME_SCHEMA,
+    }, nullable=True),
+    "status": {"enum": ["complete", "missing-issuer", *_MULTIPLE_STATUSES, "insufficient-quarters", "noncontiguous-quarters"]},
+    "multiple_ticks": _OPTIONAL_TICKS_SCHEMA, "denominator_ticks": _OPTIONAL_TICKS_SCHEMA,
+    "market_cap": FINANCIAL_OUTPUT_SCHEMA["properties"]["market_cap"],
+    "filings": {"type": "array", "maxItems": 4, "items": _object_schema(_FILING_PROPERTIES)},
+})
+UNIVERSE_VALUATION_TOOL = {
+    "name": UNIVERSE_VALUATION_TOOL_NAME,
+    "description": "Rank the effective universe by annual or trailing P/E, P/S or P/B using issuer links, filings and capitalization known at the cutoff.",
+    "annotations": TOOL["annotations"],
+    "inputSchema": _VALUATION_INPUT,
+    "outputSchema": _object_schema({
+        **_SCREEN_PAGE_PROPERTIES,
+        **{key: _VALUATION_INPUT["properties"][key] for key in ("effective_at", "known_at", "metric", "basis")},
+        "rows": {"type": "array", "maxItems": MAX_ROWS, "items": _VALUATION_ROW},
+    }),
 }
 
 
@@ -1731,7 +1765,7 @@ class ResearchServer:
             return {"tools": [TOOL, SCREEN_TOOL, UNIVERSE_TOTAL_RETURN_TOOL, UNIVERSE_NET_TOTAL_RETURN_TOOL,
                               GROSS_SECTOR_HEATMAP_TOOL, NET_SECTOR_HEATMAP_TOOL, GROSS_SECTOR_COMPARISON_TOOL, NET_SECTOR_COMPARISON_TOOL,
                               RANK_COMPARISON_TOOL, LINKED_RANK_COMPARISON_TOOL, NET_LINKED_RANK_COMPARISON_TOOL,
-                              FINANCIAL_TOOL, OPTION_SNAPSHOT_TOOL,
+                              FINANCIAL_TOOL, UNIVERSE_VALUATION_TOOL, OPTION_SNAPSHOT_TOOL,
                               AMERICAN_OPTION_TOOL, MONTHLY_RETURNS_TOOL, MACRO_CALENDAR_TOOL, PORTFOLIO_SCENARIOS_TOOL,
                               PORTFOLIO_FX_TOOL, EQUITY_CONCENTRATION_TOOL, EQUITY_TARGET_TOOL, PORTFOLIO_ALLOCATION_TOOL,
                               NOTIONAL_BARS_TOOL, LISTING_DOWNSIDE_RISK_TOOL, RECORDED_TRADE_PRINTS_TOOL,
@@ -1762,6 +1796,8 @@ class ResearchServer:
                 return self._linked_rank_comparison(arguments, net=name == NET_LINKED_RANK_COMPARISON_TOOL_NAME)
             if name == RANK_COMPARISON_TOOL_NAME:
                 return self._rank_comparison(arguments)
+            if name == UNIVERSE_VALUATION_TOOL_NAME:
+                return self._universe_valuation(arguments)
             if name == FINANCIAL_TOOL_NAME:
                 return self._financial(arguments)
             if name == OPTION_SNAPSHOT_TOOL_NAME:
@@ -2667,6 +2703,32 @@ class ResearchServer:
                  "after": leg(row.after), "rank_move": row.rank_move}
                 for row in page
             ],
+        })
+
+    def _universe_valuation(self, arguments) -> dict:
+        if not isinstance(arguments, dict) or set(arguments) - _VALUATION_INPUT["properties"].keys():
+            raise RequestError(-32602, "Supply only the documented universe valuation arguments.")
+        inputs = {key: arguments.get(key) for key in _VALUATION_INPUT["required"]}
+        if not all(isinstance(value, str) and value for value in inputs.values()):
+            raise RequestError(-32602, "Supply the CSV sources, UTC cutoffs, metric and basis.")
+        offset = _integer(arguments, "offset", 0, 0, 5000)
+        limit = _integer(arguments, "limit", 200, 1, MAX_ROWS)
+        try:
+            report = self._engine.screen_universe_valuation(**inputs)
+        except (ResearchError, ValueError) as error:
+            return {"content": _text(str(error)), "isError": True}
+        page = report.rows[offset:offset + limit]
+        end = offset + len(page)
+        rows = []
+        for row in page:
+            evidence = _fixed_fields(row, "multiple_ticks", "denominator_ticks")
+            evidence["market_cap"] = _fixed_fields(row.market_cap, "ticks")
+            evidence["filings"] = [_fixed_fields(filing, *_FILING_FIELDS) for filing in row.filings]
+            rows.append(evidence)
+        return _structured({
+            **{key: inputs[key] for key in ("effective_at", "known_at", "metric", "basis")},
+            "universe": report.universe, "total_rows": len(report.rows),
+            "offset": offset, "next_offset": end if end < len(report.rows) else None, "rows": rows,
         })
 
     def _financial(self, arguments) -> dict:

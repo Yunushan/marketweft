@@ -6,6 +6,7 @@ export type {
   DigitalCloseFilters, DividendEvent, DividendMovement, GapAndBody,
   CrossSectionActions, CrossSectionConfig, CrossSectionDividendPosting, CrossSectionReport,
   EquityConcentration, EquityTargetDrift, Filing, FinancialIssuer, FinancialSnapshot,
+  UniverseValuationBasis, UniverseValuationMetric, UniverseValuationQuery, UniverseValuationReport, UniverseValuationRow,
   FormulaFunction, FormulaResult, FormulaWalkFold, FormulaWalkObjective, FormulaWalkQuery, FormulaWalkScore, MacroRecord, MacroRelease, MonthlyClose, MonthlyReturn, NotionalBar, OptionAnalytics, OptionCashDividendReport, OptionReport, OptionSnapshot, OptionSource,
   JointScenarioPath, JointScenarioQuery, JointScenarioReport, PortfolioAllocationQuery, PortfolioAllocationReport, PortfolioVarianceQuery, ScenarioAllocation,
   ListingDownsideRiskPoint, ListingRiskQuery, LogVolatility, OhlcVolatility,
@@ -160,6 +161,7 @@ export interface MarketResearch {
   paperDepthReplay: MarketCore['paperDepthReplay']
   financialIndex: MarketCore['financialIndex']
   financialSnapshot: MarketCore['financialSnapshot']
+  universeValuationScreen: MarketCore['universeValuationScreen']
   optionIndex: MarketCore['optionIndex']
   optionSnapshot: MarketCore['optionSnapshot']
   americanOptionPrice: MarketCore['americanOptionPrice']
@@ -284,6 +286,7 @@ export async function createResearchEngine(wasm: ArrayBuffer | Uint8Array): Prom
     paperDepthReplay: core.paperDepthReplay,
     financialIndex: core.financialIndex,
     financialSnapshot: core.financialSnapshot,
+    universeValuationScreen: core.universeValuationScreen,
     optionIndex: core.optionIndex,
     optionSnapshot: core.optionSnapshot,
     americanOptionPrice: core.americanOptionPrice,
