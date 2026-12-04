@@ -1,6 +1,6 @@
 [package]
 name = "marketweft-desktop"
-version = "0.416.0"
+version = "0.417.0"
 edition = "2021"
 license = "0BSD"
 publish = false

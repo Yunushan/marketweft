@@ -1,10 +1,10 @@
-# Platform support · MarketWeft 0.416.0
+# Platform support · MarketWeft 0.417.0
 
 A successful web test validates a specific browser, build and host. Producing a native artifact and validating installation, launch, upgrades and normal operation on its target are separate release gates. Operating system signing and notarization are tracked per platform.
 
 | Target | Current route / available evidence | Required for official native or operational support |
 | --- | --- | --- |
-| Browser / installable PWA | Static React app with a Wasm core. Windows x64 Chromium-family automation covers responsive viewports, offline reload and same-profile upgrades. Linux x64 Playwright Firefox and WebKit cover offline import, research, reload and backup recovery from the portable archive. | Branded Safari and physical mobile-device evidence, additional install/update checks and storage lifecycle acceptance. |
+| Browser / installable PWA | Static React app with a Wasm core. Windows x64 Chromium-family automation covers responsive viewports, offline reload and same-profile upgrades. Windows x64 Playwright WebKit checks the extracted archive’s same-profile offline upgrade. Linux x64 Playwright Firefox and WebKit cover offline import, research, reload and backup recovery from the portable archive. | Branded Safari and physical mobile-device evidence, additional install/update checks and storage lifecycle acceptance. |
 | Windows x64 | Per-user installer, native WebView2 CSV import and same-profile installer upgrade on hosted Windows Server 2022. | Windows client coverage and Authenticode verification. |
 | Windows ARM64 | Per-user installer, installed release startup, same-profile upgrade with an instrumented build and Python research SDK on hosted Windows 11 ARM64. | Authenticode verification. |
 | macOS Apple Silicon / Intel | Per-architecture app archives and read-only disk images. Hosted tests import CSV through the production app's native file picker and verify in-place upgrades with a saved WKWebView workspace in packaged test builds. | Developer ID signing and notarization. |
@@ -21,6 +21,16 @@ A successful web test validates a specific browser, build and host. Producing a 
 Run the updated archive at the same local address and open it in the same browser profile. When the terminal shows **Update ready**, close all MarketWeft tabs for that address and reopen it. The new service worker prepares its cache ahead of time. Open pages continue using their original cached build until they close, and the new worker clears the retired cache when it activates.
 
 The upgrade fixture gives the two builds different entry and replay filenames. After the replacement finishes caching, it stops the launcher and opens the old research view with the original tab still active. Closing that tab lets the already installed update take over. Chromium, Firefox and WebKit then reopen from the new cache without the server, load the new research code, and preserve the imported quote. [Service-worker lifecycle](https://developer.chrome.com/docs/workbox/service-worker-lifecycle).
+
+### Windows WebKit portable upgrade
+
+The Windows x64 verification job extracts the browser ZIP and runs the upgrade with its bundled loopback launcher. The test allows the service-worker update request to retry briefly after the launcher restarts. It checks both build caches and the update notice before stopping the launcher. The original tab then loads its original replay code offline, and a new tab loads the replacement code, preserves the imported quote and confirms the original cache was removed.
+
+```powershell
+npx --no-install playwright install webkit
+$env:MARKETWEFT_PORTABLE_ROOT = 'C:/path/to/extracted/MarketWeft'
+npx --no-install playwright test -c apps/terminal/playwright.config.mjs --browser webkit portable-upgrade.spec.mjs
+```
 
 ### Firefox and WebKit offline verification
 

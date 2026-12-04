@@ -398,6 +398,21 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 xdotool python3-pyatspi at-spi2-core webkit2gtk-driver dpkg-dev desktop-file-utils
       - run: npm ci
       - run: npm run build
+      - name: Verify the portable browser upgrade in Windows WebKit
+        if: matrix.os == 'windows-2022'
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          npx --no-install playwright install webkit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B scripts/package_browser.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = node -p "require('./package.json').version"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:MARKETWEFT_PORTABLE_ROOT = Join-Path $env:RUNNER_TEMP 'marketweft-portable'
+          Expand-Archive -LiteralPath "reports/MarketWeft-browser-$version.zip" -DestinationPath $env:MARKETWEFT_PORTABLE_ROOT
+          npx --no-install playwright test -c apps/terminal/playwright.config.mjs --browser webkit portable-upgrade.spec.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: cargo build --locked --release -p marketweft-core --bin marketweft-research
       - name: Run the Python research fixture against the native executable
         env:

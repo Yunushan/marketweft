@@ -2,7 +2,7 @@
 
 # MarketWeft
 
-**0.416.0 · 0BSD**
+**0.417.0 · 0BSD**
 
 **Documentation languages**
 
@@ -22,13 +22,13 @@ MarketWeft 0.307.0 serves session relative volume over REST, WebSocket, gRPC and
 <!-- section:02 -->
 ## Start with the portable terminal
 
-Open a successful GitHub verification run and download its browser-terminal-attempt-N artifact. Extract the enclosed MarketWeft-browser-0.416.0.zip, keep dist/ beside serve-terminal.mjs and run the following command in that directory. Open http://127.0.0.1:4173/ in a current browser with WebAssembly, Canvas, BigInt and IndexedDB. Node.js 22.12 or later runs the launcher. The portable package needs no npm installation. Wait for Offline ready before disconnecting.
+Open a successful GitHub verification run and download its browser-terminal-attempt-N artifact. Extract the enclosed MarketWeft-browser-0.417.0.zip, keep dist/ beside serve-terminal.mjs and run the following command in that directory. Open http://127.0.0.1:4173/ in a current browser with WebAssembly, Canvas, BigInt and IndexedDB. Node.js 22.12 or later runs the launcher. The portable package needs no npm installation. Wait for Offline ready before disconnecting.
 
 ```sh
 node serve-terminal.mjs
 ```
 
-[GitHub Actions](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml) · [docs/platforms.md](docs/platforms.md) · [Linux native verification](docs/platforms.md#linux-native-verification) · [Ubuntu desktop package](docs/platforms.md#ubuntu-desktop-package) · [Ubuntu upgrade verification](docs/platforms.md#verify-an-ubuntu-package-upgrade) · [Ubuntu package provenance](docs/platforms.md#verify-ubuntu-package-provenance)
+[GitHub Actions](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml) · [docs/platforms.md](docs/platforms.md) · [Windows WebKit](docs/platforms.md#windows-webkit-portable-upgrade) · [Linux native verification](docs/platforms.md#linux-native-verification) · [Ubuntu desktop package](docs/platforms.md#ubuntu-desktop-package) · [Ubuntu upgrade verification](docs/platforms.md#verify-an-ubuntu-package-upgrade) · [Ubuntu package provenance](docs/platforms.md#verify-ubuntu-package-provenance)
 
 <!-- section:03 -->
 ## Replay the NYSE example

@@ -3,12 +3,14 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { cp, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, test } from '@playwright/test'
-import { startTerminal } from '../../../scripts/serve-terminal.mjs'
 
-const dist = process.env.MARKETWEFT_PORTABLE_ROOT ? join(process.env.MARKETWEFT_PORTABLE_ROOT, 'dist') :
-  fileURLToPath(new URL('../dist/', import.meta.url))
+const archiveRoot = process.env.MARKETWEFT_PORTABLE_ROOT
+const dist = archiveRoot ? join(archiveRoot, 'dist') : fileURLToPath(new URL('../dist/', import.meta.url))
+const launcher = archiveRoot ? pathToFileURL(join(archiveRoot, 'serve-terminal.mjs')) :
+  new URL('../../../scripts/serve-terminal.mjs', import.meta.url)
+const { startTerminal } = await import(launcher)
 const activeCache = worker => /const current = prefix \+ '([a-f0-9]+)'/.exec(worker)?.[1]
 
 async function closeServer(server) {
@@ -84,7 +86,11 @@ test('portable browser upgrade keeps each offline page on its own cached build',
 
     await closeServer(server)
     server = await startTerminal(candidate, port)
-    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update() })
+    // WebKit on Windows can reject the first update after the loopback server restarts.
+    // Retry the update request while the replacement is online.
+    await expect(async () => {
+      await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update() })
+    }).toPass({ timeout: 12_000 })
     await expect.poll(() => page.evaluate(async () =>
       (await navigator.serviceWorker.getRegistration())?.waiting?.state)).toBe('installed')
     expect(await page.evaluate(async () => (await caches.keys()).sort())).toEqual([cacheName(firstHash), cacheName(nextHash)].sort())

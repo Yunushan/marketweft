@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.417.0 · Windows WebKit portable upgrade
+
+- The Windows x64 workflow extracts the release ZIP and uses its bundled launcher. The fixture retries the service-worker update request while the replacement is online, then verifies that it installed and is waiting.
+- With both launchers stopped, the original tab loads its own replay chunk. A fresh tab in the same profile loads the replacement entry and replay chunk, keeps the imported quote at 14.00 and sees only the replacement cache.
+
 ## 0.416.0 · Gross capital-return ranking
 
 - Rust verifies a missing close, stable decision prefixes, a same-time split, distinct earnings and capital-return reports, membership addition and removal, foreign-currency exclusion and an explicit zero revision. The strategy test checks that the new signal produces an accepted fill on subsequent raw liquidity.
