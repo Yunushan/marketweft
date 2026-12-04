@@ -200,6 +200,19 @@ impl<'a> PriceBook<'a> {
         self.rank_total_returns(query, ReturnCashBasis::Gross)
     }
 
+    /// Rank effective members with capital returns visible at the supplied knowledge cutoff.
+    pub fn gross_total_return_screen_with_capital_returns(
+        &self,
+        query: UniverseTotalReturnQuery<'_>,
+        capital_returns_csv: &str,
+    ) -> Result<Vec<UniverseTotalReturnRow<'a>>, String> {
+        self.rank_total_returns_with_capital_reports(
+            query,
+            ReturnCashBasis::Gross,
+            Some(capital_returns_csv),
+        )
+    }
+
     /// Rank effective members by supplied cash dividends after reported withholding.
     pub fn net_total_return_screen(
         &self,
@@ -212,6 +225,15 @@ impl<'a> PriceBook<'a> {
         &self,
         query: UniverseTotalReturnQuery<'_>,
         basis: ReturnCashBasis,
+    ) -> Result<Vec<UniverseTotalReturnRow<'a>>, String> {
+        self.rank_total_returns_with_capital_reports(query, basis, None)
+    }
+
+    fn rank_total_returns_with_capital_reports(
+        &self,
+        query: UniverseTotalReturnQuery<'_>,
+        basis: ReturnCashBasis,
+        capital_returns_csv: Option<&str>,
     ) -> Result<Vec<UniverseTotalReturnRow<'a>>, String> {
         let UniverseTotalReturnQuery {
             calendar_csv,
@@ -241,7 +263,11 @@ impl<'a> PriceBook<'a> {
         let last = scheduled(effective_at)
             .map_err(|_| "Choose an effective time at an exact session close.")?;
         let sessions = &calendar[first..=last];
-        let reports = self.prepare_return_actions(splits_csv, dividends_csv, None)?;
+        let capital_returns = capital_returns_csv
+            .map(|csv| parse_capital_return_reports(self.universe, csv))
+            .transpose()?;
+        let reports =
+            self.prepare_return_actions(splits_csv, dividends_csv, capital_returns.as_ref())?;
         self.rank_return_window(sessions, currency, known_at, basis, &reports)
     }
 
@@ -514,12 +540,13 @@ pub(crate) fn screen_report(
     times: [i64; 3],
     currency: &str,
     basis: ReturnCashBasis,
+    capital_returns: Option<&str>,
 ) -> Result<(String, String), String> {
     let (membership, prices, query) = screen_sources(csvs, sizes, times, currency)?;
     let universe = parse_universe(membership)?;
     let prices = PriceBook::parse(&universe, prices)?;
     let mut output = String::new();
-    for row in prices.rank_total_returns(query, basis)? {
+    for row in prices.rank_total_returns_with_capital_reports(query, basis, capital_returns)? {
         append_rank_row(&mut output, &row, basis);
     }
     Ok((universe.name().to_string(), output))

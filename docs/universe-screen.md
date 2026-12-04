@@ -167,9 +167,15 @@ For the synthetic ranking demo on June 2, 2025, set the first decision to 14:05 
 
 Run the same signals against a split-aware ledger in [Total-return paper strategies](cross-sectional-paper.md#total-return-paper-strategies).
 
+## Gross screening with capital returns
+
+In **Gross total-return ranking**, load a **Gross ranking capital returns CSV** with the raw closes and session calendar. The file uses the [paper capital-return CSV](paper-corporate-cash.md#paper-capital-returns) format. Apply the sources and use **Effective time** and **Known time** to reconstruct the screen. The return window ends at the effective session close. Only reports visible at the known time affect the window.
+
+The gross screen reinvests same-currency capital returns at the applicable close alongside dividends. A positive distribution in another currency leaves the member unranked. With permission to redistribute the sources, export the exact result, capital-return report time and source filename as CSV. The TypeScript SDK accepts the same file contents as `capitalReturnsCsv` in `universeTotalReturnScreen`.
+
 ## Gross ranking history with capital returns
 
-Load a **Gross ranking history capital returns CSV** with the raw closes, session calendar and any split and dividend reports. The capital-return source uses the [paper capital-return CSV](paper-corporate-cash.md#paper-capital-returns) format. Run **Total-return ranking history** with **History return basis** set to **Gross**. An authorization to export every selected source is required for the history CSV.
+Load a **Gross ranking capital returns CSV** with the raw closes, session calendar and any split and dividend reports. The capital-return source uses the [paper capital-return CSV](paper-corporate-cash.md#paper-capital-returns) format. Run **Total-return ranking history** with **History return basis** set to **Gross**. An authorization to export every selected source is required for the history CSV.
 
 Each decision uses the latest terms known at its own close. The engine reinvests same-currency capital returns at the applicable ex-time close, alongside ordinary dividends. If a split takes effect at the same time, both distributions use post-split units. A foreign-currency positive payment leaves the affected listing unranked. An explicit zero revision removes the cash amount and retains its latest observation as evidence. The history records the capital-return source, action count and latest observation separately from dividends.
 

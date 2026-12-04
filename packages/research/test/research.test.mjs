@@ -2267,6 +2267,19 @@ test('gross capital-return ranking freezes earlier decisions and reports separat
     currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, fromAt: at('02:00'), throughAt: at('04:00'),
     knownAt: at('04:00'), lookbackSessions: 2, topListings: 5, net: false,
   }
+  const snapshot = (effectiveAt, knownAt) => engine.universeTotalReturnScreen(membership, prices, {
+    currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, capitalReturnsCsv, baselineAt: at('01:00'),
+    effectiveAt: at(effectiveAt), knownAt: at(knownAt),
+  })
+  const originalScreen = snapshot('02:00', '02:29')
+  assert.deepEqual(originalScreen.map(row => row.listingId), ['B', 'A'])
+  const [adjusted] = snapshot('02:00', '02:30')
+  assert.equal(adjusted.listingId, 'A')
+  assert.equal(adjusted.window.percentTicks, 4_000_000n)
+  assert.equal(adjusted.window.capitalReturnReportAt, Date.parse(at('02:30')) / 1000)
+  assert.deepEqual(snapshot('04:00', '04:00').map(row => [row.listingId, row.status]),
+    [['C', 'complete'], ['A', 'currency-mismatch']])
+  assert.deepEqual(snapshot('02:00', '02:29'), originalScreen)
   const early = engine.universeTotalReturnHistory(membership, prices, { ...query, knownAt: at('02:29'), capitalReturnsCsv })
   const baseline = engine.universeTotalReturnHistory(membership, prices, query)
   const ranked = engine.universeTotalReturnHistory(membership, prices, { ...query, capitalReturnsCsv })

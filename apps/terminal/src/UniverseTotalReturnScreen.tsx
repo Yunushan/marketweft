@@ -24,7 +24,7 @@ type Settings = {
   calendar: Source
   splits?: Source
   dividends?: Source
-  historyCapitalReturns?: Source
+  capitalReturns?: Source
   currency: string
   baselineAt: string
   redistribute: boolean
@@ -42,13 +42,15 @@ async function readSource(value: FormDataEntryValue | null, label: string, limit
 
 function exportRanks(rows: ReturnRow[], settings: Settings, membershipSource: string, effective: string, known: string, net = false) {
   const includeWithdrawal = rows.some(row => row.missingCloseWithdrawnAt !== undefined)
+  const capitalSource = net ? undefined : settings.capitalReturns?.source
   const header = ['listing_id', 'instrument', 'membership_change_id', 'membership_effective_at', 'membership_observed_at',
     'baseline_at', 'effective_at', 'known_at', 'currency', 'rank', 'status', 'missing_close_at',
     ...(net ? ['missing_withholding_at', 'net_total_return_percent'] : ['gross_total_return_percent']),
     'linked_index', 'baseline_close', 'baseline_report_at', 'target_close', 'target_report_at', 'split_count',
     'dividend_count', 'latest_split_report_at', 'latest_dividend_report_at', 'membership_source', 'price_source',
     'calendar_source', 'split_source', 'dividend_source',
-    ...(includeWithdrawal ? ['missing_close_withdrawn_at'] : [])]
+    ...(includeWithdrawal ? ['missing_close_withdrawn_at'] : []),
+    ...(capitalSource ? ['capital_return_count', 'latest_capital_return_report_at', 'capital_return_source'] : [])]
   const sources = [membershipSource, settings.prices.source, settings.calendar.source,
     settings.splits?.source ?? '', settings.dividends?.source ?? ''].map(quoteText)
   const lines = rows.map(row => [
@@ -60,12 +62,15 @@ function exportRanks(rows: ReturnRow[], settings: Settings, membershipSource: st
     ...closeEvidence(row.baseline), ...closeEvidence(row.current), row.window?.splitCount ?? '', row.window?.dividendCount ?? '',
     optionalTime(row.window?.splitReportAt), optionalTime(row.window?.dividendReportAt), ...sources,
     ...(includeWithdrawal ? [optionalTime(row.missingCloseWithdrawnAt)] : []),
+    ...(capitalSource ? [row.window?.capitalReturnCount ?? '', optionalTime(row.window?.capitalReturnReportAt), quoteText(capitalSource)] : []),
   ].join(','))
   downloadFile(net ? 'universe-net-total-return-rankings.csv' : 'universe-total-return-rankings.csv', new Blob([[header.join(','), ...lines].join('\r\n') + '\r\n'],
     { type: 'text/csv;charset=utf-8' }))
 }
 
-function RankingTable({ rows, net = false }: { rows: ReturnRow[]; net?: boolean }) {
+function RankingTable({ rows, net = false, includesCapitalReturns = false }: {
+  rows: ReturnRow[]; net?: boolean; includesCapitalReturns?: boolean
+}) {
   if (!rows.length) return <p>No members at these cutoffs.</p>
   return <div className="replay-table-scroll">
     <table className="universe-table" aria-label={net ? 'Universe net total-return rankings' : 'Universe total-return rankings'}>
@@ -73,12 +78,14 @@ function RankingTable({ rows, net = false }: { rows: ReturnRow[]; net?: boolean 
         <th scope="col">{net ? 'Net total return' : 'Gross total return'}</th><th scope="col">Evidence</th></tr></thead>
       <tbody>{rows.map(row => {
         const gap = row.missingCloseAt ?? ('missingWithholdingAt' in row ? row.missingWithholdingAt : null)
-        const status = universeReturnStatuses[row.status]
+        const status = includesCapitalReturns && row.status === 'currency-mismatch'
+          ? 'Distribution currency differs' : universeReturnStatuses[row.status]
         return <tr key={row.listingId}>
           <td>{row.rank ?? 'Unranked'}</td><th scope="row">{row.listingId}</th><td>{row.instrument}</td>
           <td>{row.window ? fixed(row.window.percentTicks, 6) + '%' : 'Unavailable'}</td>
           <td>{status}{gap !== null && <> · <time dateTime={utc(gap)}>{utc(gap)}</time></>}
             {row.missingCloseWithdrawnAt !== undefined && <> · Withdrawn <time dateTime={utc(row.missingCloseWithdrawnAt)}>{utc(row.missingCloseWithdrawnAt)}</time></>}
+            {row.window?.capitalReturnReportAt != null && <> · Capital return <time dateTime={utc(row.window.capitalReturnReportAt)}>{utc(row.window.capitalReturnReportAt)}</time></>}
           </td>
         </tr>
       })}</tbody>
@@ -114,7 +121,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
   const historySources = useMemo(() => settings && ({
     calendarCsv: settings.calendar.csv, currency: settings.currency,
     splitsCsv: settings.splits?.csv, dividendsCsv: settings.dividends?.csv,
-    capitalReturnsCsv: settings.historyCapitalReturns?.csv,
+    capitalReturnsCsv: settings.capitalReturns?.csv,
   }), [settings])
   const comparisonSources = useMemo(() => settings && provenance && ({
     membership, prices: settings.prices.csv, provenance,
@@ -124,7 +131,8 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
   const report = useMemo(() => {
     if (!open || !settings || !query) return null
     try {
-      return { rows: core.universeTotalReturnScreen(membership, settings.prices.csv, query) }
+      return { rows: core.universeTotalReturnScreen(membership, settings.prices.csv,
+        { ...query, capitalReturnsCsv: settings.capitalReturns?.csv }) }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : 'Could not rank the total returns.' }
     }
@@ -166,7 +174,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
   }}>
     <summary>Gross total-return ranking</summary>
     {open && <>
-      <p>Rank members at the replay cutoff using every scheduled close from the baseline. Splits change the share count and gross dividends are reinvested at the applicable close.</p>
+      <p>Rank members at the replay cutoff using every scheduled close from the baseline. Splits change the share count. Gross dividends and reported capital returns are reinvested at the applicable close.</p>
       {demo && <div className="replay-controls">
         <button className="outline" type="button" disabled={busy} onClick={() =>
           loadDemo({ csv: demoDividends, source: 'Synthetic dividend reports' })}>Load total-return ranking demo</button>
@@ -178,12 +186,12 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
         setBusy(true)
         setError('')
         try {
-          const [calendar, explicitPrices, splits, dividends, historyCapitalReturns] = await Promise.all([
+          const [calendar, explicitPrices, splits, dividends, capitalReturns] = await Promise.all([
             readSource(form.get('calendar'), 'Total-return calendar', 1),
             readSource(form.get('prices'), 'Total-return raw closes', 2),
             readSource(form.get('splits'), 'Universe split reports', 1),
             readSource(form.get('dividends'), 'Universe dividend reports', 1),
-            readSource(form.get('historyCapitalReturns'), 'Gross ranking history capital returns', 1),
+            readSource(form.get('capitalReturns'), 'Gross ranking capital returns', 1),
           ])
           const raw = explicitPrices ?? prices
           if (!calendar || !raw) throw new Error('Supply a session calendar and raw close data.')
@@ -192,9 +200,9 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
           const baselineAt = String(form.get('baseline')).trim()
           core.universeTotalReturnScreen(membership, raw.csv, {
             calendarCsv: calendar.csv, currency, baselineAt, effectiveAt: effective, knownAt: known,
-            splitsCsv: splits?.csv, dividendsCsv: dividends?.csv,
+            splitsCsv: splits?.csv, dividendsCsv: dividends?.csv, capitalReturnsCsv: capitalReturns?.csv,
           })
-          setApplied({ membership, prices: raw, calendar, splits, dividends, historyCapitalReturns, currency, baselineAt, redistribute: form.has('redistribute') })
+          setApplied({ membership, prices: raw, calendar, splits, dividends, capitalReturns, currency, baselineAt, redistribute: form.has('redistribute') })
         } catch (cause) {
           setError(cause instanceof Error ? cause.message : 'Could not use these total-return sources.')
         } finally {
@@ -208,7 +216,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
         {prices && <p>With no closes file selected, use the loaded universe prices after confirming their raw basis.</p>}
         <label>Universe split reports CSV <input name="splits" type="file" accept=".csv,text/csv" disabled={busy} /></label>
         <label>Universe dividend reports CSV <input name="dividends" type="file" accept=".csv,text/csv" disabled={busy} /></label>
-        <label>Gross ranking history capital returns CSV <input name="historyCapitalReturns" type="file" accept=".csv,text/csv" disabled={busy} /></label>
+        <label>Gross ranking capital returns CSV <input name="capitalReturns" type="file" accept=".csv,text/csv" disabled={busy} /></label>
         <label><input type="checkbox" name="authorized" required disabled={busy} /> The closes are raw in the selected currency, and I may display and analyze these sources.</label>
         <label><input type="checkbox" name="redistribute" disabled={busy} /> I may redistribute the evidence from every selected source.</label>
         <button className="outline" disabled={busy}>Apply total-return sources</button>
@@ -216,7 +224,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
       {(error || report?.error) && <p className="warning" role="alert">{error || report?.error}</p>}
       {settings && report?.rows && <>
         <p role="status">Baseline {settings.baselineAt} · Effective {effective} · Known {known}.</p>
-        <RankingTable rows={report.rows} />
+        <RankingTable rows={report.rows} includesCapitalReturns={!!settings.capitalReturns} />
         <button className="outline" type="button" disabled={!settings.redistribute} onClick={() => {
           if (settings.redistribute && report.rows) exportRanks(report.rows, settings, membershipSource, effective, known)
         }}>Download total-return rankings CSV</button>
@@ -239,7 +247,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
       </details>
       {settings && provenance && historySources && <UniverseReturnHistory core={core} membership={membership}
         prices={settings.prices.csv} provenance={provenance} throughAt={effective} knownAt={known}
-        sources={historySources} capitalReturnSource={settings.historyCapitalReturns?.source} />}
+        sources={historySources} capitalReturnSource={settings.capitalReturns?.source} />}
       {comparisonSources && <UniverseTotalReturnComparison core={core} sources={comparisonSources}
         current={{ effective, known }} />}
     </>}

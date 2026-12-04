@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.418.0 · Gross capital-return screening
+
+- Native Rust and TypeScript reconstruct the screen before and after a capital-return report. The native fixture also checks a missing close, an added and a removed member, a foreign-currency distribution and an explicit zero revision.
+- The offline terminal checks the ranking at the report boundary, exports the dated capital-return evidence and reproduces the earlier CSV byte for byte after rewind.
+
 ## 0.417.0 · Windows WebKit portable upgrade
 
 - The Windows x64 workflow extracts the release ZIP and uses its bundled launcher. The fixture retries the service-worker update request while the replacement is online, then verifies that it installed and is waiting.

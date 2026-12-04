@@ -1437,9 +1437,27 @@ pub extern "C" fn mw_universe_total_return_screen(
     calendar_bytes: usize,
     split_bytes: usize,
 ) -> u32 {
+    mw_universe_total_return_screen_with_capital_returns(
+        membership_bytes,
+        price_bytes,
+        calendar_bytes,
+        split_bytes,
+        0,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_universe_total_return_screen_with_capital_returns(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    capital_return_bytes: usize,
+) -> u32 {
     universe_total_return_screen(
         [membership_bytes, price_bytes, calendar_bytes, split_bytes],
         ReturnCashBasis::Gross,
+        capital_return_bytes,
     )
 }
 
@@ -1453,6 +1471,7 @@ pub extern "C" fn mw_universe_net_total_return_screen(
     universe_total_return_screen(
         [membership_bytes, price_bytes, calendar_bytes, split_bytes],
         ReturnCashBasis::ReportedNet,
+        0,
     )
 }
 
@@ -1500,13 +1519,7 @@ pub extern "C" fn mw_universe_total_return_history_with_capital_returns(
         let (currency, csvs) = csvs
             .split_once('\n')
             .ok_or("Supply the quote currency and universe CSVs.")?;
-        let capital_start = csvs
-            .len()
-            .checked_sub(capital_return_bytes)
-            .ok_or("Invalid capital return report boundary.")?;
-        let (csvs, capital_returns) = csvs
-            .split_at_checked(capital_start)
-            .ok_or("Invalid capital return report boundary.")?;
+        let (csvs, capital_returns) = split_capital_return_reports(csvs, capital_return_bytes)?;
         let (membership, prices, query) = crate::universe_total_return::screen_sources(
             csvs,
             [membership_bytes, price_bytes, calendar_bytes, split_bytes],
@@ -1549,14 +1562,35 @@ pub extern "C" fn mw_universe_total_return_history_with_capital_returns(
     })
 }
 
-fn universe_total_return_screen(sizes: [usize; 4], basis: ReturnCashBasis) -> u32 {
+fn split_capital_return_reports(
+    csvs: &str,
+    capital_return_bytes: usize,
+) -> Result<(&str, &str), String> {
+    csvs.len()
+        .checked_sub(capital_return_bytes)
+        .and_then(|start| csvs.split_at_checked(start))
+        .ok_or_else(|| "Invalid capital return report boundary.".into())
+}
+
+fn universe_total_return_screen(
+    sizes: [usize; 4],
+    basis: ReturnCashBasis,
+    capital_return_bytes: usize,
+) -> u32 {
     process(|input| {
         let (times, csvs) = screen_inputs(input)?;
         let (currency, csvs) = csvs
             .split_once('\n')
             .ok_or("Supply the quote currency and universe CSVs.")?;
-        let (_, rows) =
-            crate::universe_total_return::screen_report(csvs, sizes, times, currency, basis)?;
+        let (csvs, capital_returns) = split_capital_return_reports(csvs, capital_return_bytes)?;
+        let (_, rows) = crate::universe_total_return::screen_report(
+            csvs,
+            sizes,
+            times,
+            currency,
+            basis,
+            (!capital_returns.is_empty()).then_some(capital_returns),
+        )?;
         Ok(rows.into_bytes())
     })
 }

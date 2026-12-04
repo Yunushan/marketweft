@@ -593,3 +593,69 @@ fn ranking_history_freezes_decisions_across_membership_and_action_revisions() {
     assert_eq!(net_beta.2, Some(first + 19 * 60));
     assert_eq!(run(10, 5, 1, false), frozen);
 }
+
+#[test]
+fn gross_screen_reinvests_capital_returns_at_their_report_cutoffs() {
+    let universe = parse_universe(include_str!(
+        "fixtures/synthetic-gross-capital-ranks-membership.csv"
+    ))
+    .unwrap();
+    let book = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-gross-capital-ranks-prices.csv"),
+    )
+    .unwrap();
+    let capital = include_str!("fixtures/synthetic-gross-capital-ranks-capital-returns.csv");
+    let run = |effective, known, reports: &str| {
+        book.gross_total_return_screen_with_capital_returns(
+            UniverseTotalReturnQuery {
+                calendar_csv: include_str!("fixtures/synthetic-gross-capital-ranks-calendar.csv"),
+                baseline_at: at("14:01:00"),
+                splits_csv: Some(include_str!(
+                    "fixtures/synthetic-gross-capital-ranks-splits.csv"
+                )),
+                dividends_csv: Some(include_str!(
+                    "fixtures/synthetic-gross-capital-ranks-dividends.csv"
+                )),
+                ..query(effective, known)
+            },
+            reports,
+        )
+        .unwrap()
+    };
+    let missing = run("14:02:00", "14:02:00", capital);
+    assert_eq!(missing[1].listing.listing_id, "B");
+    assert_eq!(missing[1].status, Status::MissingTarget);
+    let before = run("14:02:00", "14:02:29", capital);
+    assert_eq!(before[0].listing.listing_id, "B");
+    assert_eq!(before[1].window.as_ref().unwrap().percent, -1_000_000);
+    let after = run("14:02:00", "14:02:30", capital);
+    assert_eq!(after[0].listing.listing_id, "A");
+    let window = after[0].window.as_ref().unwrap();
+    assert_eq!(
+        (
+            window.percent,
+            window.dividend_count,
+            window.capital_return_count
+        ),
+        (4_000_000, 1, 1)
+    );
+    assert_eq!(window.capital_return_report_at, Some(at("14:02:30")));
+    let added = run("14:03:00", "14:03:00", capital);
+    assert_eq!(added[2].listing.listing_id, "C");
+    let removed = run("14:04:00", "14:04:00", capital);
+    assert_eq!(removed.len(), 2);
+    assert_eq!(removed[0].listing.listing_id, "C");
+    assert_eq!(removed[1].listing.listing_id, "A");
+    assert_eq!(removed[1].status, Status::CurrencyMismatch);
+    let zero = run("14:04:00", "14:04:00", &capital.replace("EUR,1", "EUR,0"));
+    let window = zero
+        .iter()
+        .find(|row| row.listing.listing_id == "A")
+        .unwrap()
+        .window
+        .as_ref()
+        .unwrap();
+    assert_eq!(window.capital_return_report_at, Some(at("14:03:30")));
+    assert_eq!(run("14:02:00", "14:02:29", capital), before);
+}

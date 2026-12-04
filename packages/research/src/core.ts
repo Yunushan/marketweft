@@ -2175,7 +2175,7 @@ export interface MarketCore {
   universeScreen(membership: string, prices: string, baselineAt: string,
     effectiveAt: string, knownAt: string): ScreenRow[];
   universeTotalReturnHistory(membership: string, prices: string, query: UniverseReturnHistoryQuery): UniverseReturnDecision[];
-  universeTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseTotalReturnRow[];
+  universeTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery & { capitalReturnsCsv?: string }): UniverseTotalReturnRow[];
   universeNetTotalReturnScreen(membership: string, prices: string, query: UniverseTotalReturnQuery): UniverseNetTotalReturnRow[];
   sectorTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): GrossSectorHeatmap;
   sectorNetTotalReturnHeatmap(membership: string, prices: string, sectors: string, query: UniverseTotalReturnQuery): NetSectorHeatmap;
@@ -2471,6 +2471,7 @@ interface MarketExports extends WebAssembly.Exports {
   mw_universe_total_return_history(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number,
     lookbackSessions: number, topListings: number, net: number): number;
   mw_universe_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
+  mw_universe_total_return_screen_with_capital_returns(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number, capitalReturnBytes: number): number;
   mw_universe_net_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
   mw_compare_sector_total_return_heatmaps(membershipBytes: number, priceBytes: number, calendarBytes: number,
     splitBytes: number, sectorBytes: number): number;
@@ -5821,8 +5822,12 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       return decisions;
     },
     universeTotalReturnScreen(membership, prices, query) {
-      const sizes = totalReturnScreenInput(membership, prices, query);
-      const text = decoder.decode(output(api.mw_universe_total_return_screen(...sizes)));
+      const { capitalReturnsCsv = '' } = query;
+      const sizes = totalReturnScreenInput(membership, prices, query, '', undefined, capitalReturnsCsv);
+      const result = capitalReturnsCsv
+        ? api.mw_universe_total_return_screen_with_capital_returns(...sizes, encoder.encode(capitalReturnsCsv).length)
+        : api.mw_universe_total_return_screen(...sizes);
+      const text = decoder.decode(output(result));
       return text ? text.slice(0, -1).split('\n').map(line => decodeUniverseTotalReturnRow(line.split('\t'))) : [];
     },
     universeNetTotalReturnScreen(membership, prices, query) {
