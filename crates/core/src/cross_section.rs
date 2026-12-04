@@ -316,10 +316,23 @@ pub struct CrossSectionReport {
 struct PaperPositionObservation {
     shares: u32,
     event_index: usize,
-    post_split_shares: Option<u32>,
+    post_split: Option<(u32, usize)>,
 }
 
 type PaperHoldings = BTreeMap<String, BTreeMap<i64, PaperPositionObservation>>;
+
+fn cash_entitlement(holdings: &PaperHoldings, listing: &str, ex_at: i64) -> Option<(u32, usize)> {
+    let history = holdings.get(listing)?;
+    // Splits take effect before fills at the same second. Cash uses the new
+    // split units, while a fill at the ex-time does not change entitlement.
+    history
+        .get(&ex_at)
+        .and_then(|row| row.post_split)
+        .or_else(|| {
+            let (_, row) = history.range(..ex_at).next_back()?;
+            Some((row.shares, row.event_index))
+        })
+}
 
 struct ReplayOutcome {
     report: CrossSectionReport,
@@ -389,16 +402,18 @@ impl Replay<'_> {
                 .positions()
                 .get(&self.aliases[listing_id].to_string())
                 .map_or(0, |position| position.shares as u32);
-            let (holding_at, post_split_shares) = match event.action {
-                PaperAction::Split { effective_at, .. } => (effective_at, Some(shares)),
-                _ => (at, history.get(&at).and_then(|row| row.post_split_shares)),
+            let (holding_at, post_split) = match event.action {
+                PaperAction::Split { effective_at, .. } => {
+                    (effective_at, Some((shares, self.events.len())))
+                }
+                _ => (at, history.get(&at).and_then(|row| row.post_split)),
             };
             history.insert(
                 holding_at,
                 PaperPositionObservation {
                     shares,
                     event_index: self.events.len(),
-                    post_split_shares,
+                    post_split,
                 },
             );
             self.record_successor_vintage(
@@ -449,6 +464,7 @@ impl Replay<'_> {
         };
         let instrument = &self.aliases[listing];
         let history = holdings.entry(listing.to_owned()).or_default();
+        let amendment_index = self.events.len() - 1;
         let seed = self.ledger.split_basis_seed(instrument, from);
         let start = seed.map_or(i64::MIN, |posting| posting.effective_at);
         let mut shares = seed.map_or(0, |posting| posting.shares_after as u32);
@@ -456,13 +472,14 @@ impl Replay<'_> {
         if seed.is_some() {
             let event_index = obsolete
                 .get(&start)
-                .map_or(self.events.len() - 1, |row| row.event_index);
+                .and_then(|row| row.post_split)
+                .map_or(amendment_index, |(_, receipt_index)| receipt_index);
             history.insert(
                 start,
                 PaperPositionObservation {
                     shares,
                     event_index,
-                    post_split_shares: Some(shares),
+                    post_split: Some((shares, event_index)),
                 },
             );
         }
@@ -479,14 +496,20 @@ impl Replay<'_> {
         let mut movements = movements.into_iter().peekable();
         let mut retired = false;
         loop {
-            let (at, event_index, post_split_shares) = if let Some(split) =
-                splits.next_if(|split| {
-                    movements
-                        .peek()
-                        .is_none_or(|row| split.effective_at <= row.at)
-                }) {
+            let (at, post_split) = if let Some(split) = splits.next_if(|split| {
+                movements
+                    .peek()
+                    .is_none_or(|row| split.effective_at <= row.at)
+            }) {
                 shares = split.shares_after as u32;
-                (split.effective_at, self.events.len() - 1, Some(shares))
+                let evidence = obsolete
+                    .get(&split.effective_at)
+                    .and_then(|row| row.post_split)
+                    .filter(|&(previous, _)| previous == shares);
+                (
+                    split.effective_at,
+                    Some(evidence.unwrap_or((shares, amendment_index))),
+                )
             } else if let Some(row) = movements.next() {
                 use crate::paper::SplitBasisChange;
                 match row.change {
@@ -500,20 +523,21 @@ impl Replay<'_> {
                     },
                     SplitBasisChange::CorporatePosition { retired: state } => retired = state,
                 }
-                (
-                    row.at,
-                    row.event_index,
-                    history.get(&row.at).and_then(|row| row.post_split_shares),
-                )
+                (row.at, history.get(&row.at).and_then(|row| row.post_split))
             } else {
                 break;
             };
+            let visible_shares = if retired { 0 } else { shares };
+            let event_index = obsolete
+                .get(&at)
+                .filter(|row| row.shares == visible_shares)
+                .map_or(amendment_index, |row| row.event_index);
             history.insert(
                 at,
                 PaperPositionObservation {
-                    shares: if retired { 0 } else { shares },
+                    shares: visible_shares,
                     event_index,
-                    post_split_shares,
+                    post_split,
                 },
             );
         }
@@ -536,15 +560,14 @@ impl Replay<'_> {
                     .filter(|at| !history.contains_key(at))
                     .map(|&at| (at, None)),
             );
-            let receipt_index = self.events.len() - 1;
-            let observed_at = self.events[receipt_index].event.observed_at;
+            let observed_at = self.events[amendment_index].event.observed_at;
             for (effective, shares) in changes {
                 self.record_successor_vintage(
                     listing,
                     effective,
                     observed_at,
                     shares,
-                    receipt_index,
+                    amendment_index,
                 )?;
             }
         }
@@ -1085,6 +1108,9 @@ impl PriceBook<'_> {
                         if let Some(dividends) = dividends.as_mut() {
                             dividends.restate(replay, listing, from, at, config.through_at)?;
                         }
+                        if let Some(returns) = capital_returns.as_mut() {
+                            returns.restate(replay, listing, from, at, config.through_at)?;
+                        }
                         if let Some(delistings) = delistings.as_mut() {
                             delistings.restate(replay, listing, config.through_at, at)?;
                         }
@@ -1247,12 +1273,8 @@ impl PriceBook<'_> {
                     .known_reports(config.known_at)
                     .filter(|row| row.ex_at <= cutoff)
                 {
-                    let observation = holdings
-                        .get(listing)
-                        .and_then(|history| history.range(..row.ex_at).next_back())
-                        .map(|(_, observation)| observation);
-                    let entitled_shares =
-                        observation.map_or(0, |position| u64::from(position.shares));
+                    let entitlement = cash_entitlement(holdings, listing, row.ex_at);
+                    let entitled_shares = entitlement.map_or(0, |(shares, _)| u64::from(shares));
                     let amount = i128::from(entitled_shares) * i128::from(row.amount_per_share);
                     let state = if amount == 0 {
                         PortfolioDividendState::NoPayment
@@ -1271,8 +1293,9 @@ impl PriceBook<'_> {
                         currency: row.currency.clone(),
                         amount,
                         state,
-                        position_receipt_id: observation
-                            .map(|position| replay.events[position.event_index].event.id.clone()),
+                        position_receipt_id: entitlement.map(|(_, receipt_index)| {
+                            replay.events[receipt_index].event.id.clone()
+                        }),
                     });
                 }
             }

@@ -466,7 +466,7 @@ test('offline strategy cash-in-lieu posts observed payment revisions and rewinds
   expect(await csv()).toBe(beforeDelayedRebase)
 })
 
-test('offline total-return replay rebases paid delisting cash and delivered successor shares', async ({ page, context }) => {
+test('offline split-aware replay restates delisting cash, successor shares and capital returns', async ({ page, context }) => {
   const upload = async (label, name) => {
     const buffer = await readFile(new URL('../../../crates/core/tests/fixtures/synthetic-cross-section-' + name + '.csv', import.meta.url))
     await page.getByLabel(label, { exact: true }).setInputFiles({ name: name + '.csv', mimeType: 'text/csv', buffer })
@@ -491,6 +491,7 @@ test('offline total-return replay rebases paid delisting cash and delivered succ
   await upload('Strategy dividends CSV', 'return-dividends')
   await upload('Strategy delisting terms CSV', 'return-delisting-terms')
   await upload('Strategy successor share terms CSV', 'return-successors')
+  await upload('Strategy capital returns CSV', 'return-capital-returns')
   await replay.getByLabel('First decision (UTC)').fill(utc(1))
   await page.getByLabel('Effective time (UTC)').fill(utc(4))
   const at = async time => {
@@ -513,6 +514,18 @@ test('offline total-return replay rebases paid delisting cash and delivered succ
     return readFile(await file.path(), 'utf8')
   }
 
+  const capital = replay.getByRole('table', { name: 'Paper capital returns' })
+  const capitalRow = amount => capital.getByRole('row').filter({
+    has: page.getByRole('cell', { name: amount, exact: true }),
+  })
+  const capitalCsv = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      replay.getByRole('button', { name: 'Download paper capital returns' }).click(),
+    ])
+    expect(file.suggestedFilename()).toBe('paper-capital-returns.csv')
+    return readFile(await file.path(), 'utf8')
+  }
   const journalTitle = 'Strategy successor delivery journal'
   const journal = replay.getByRole('table', { name: journalTitle })
   const journalRows = journal.locator('tbody tr')
@@ -529,7 +542,9 @@ test('offline total-return replay rebases paid delisting cash and delivered succ
   await at('06:29')
   await replay.getByRole('button', { name: 'Run ranking replay' }).click()
   await expect(claim.getByRole('cell', { name: '2', exact: true })).toBeVisible()
-  await expect(cash).toHaveText('950.9')
+  await expect(cash).toHaveText('958.4')
+  await expect(capitalRow('7.5')).toHaveCount(2)
+  const originalCapital = await capitalCsv()
   const before = await download()
   await replay.getByText(journalTitle, { exact: true }).click()
   await expect(journalRows).toHaveCount(1)
@@ -539,7 +554,9 @@ test('offline total-return replay rebases paid delisting cash and delivered succ
   await at('06:30')
   await expect(claim.getByRole('cell', { name: '10', exact: true })).toBeVisible()
   await expect(movement('1000')).toHaveCount(1)
-  await expect(cash).toHaveText('1952.9')
+  await expect(cash).toHaveText('1982.9')
+  await expect(capitalRow('22.5')).toHaveCount(1)
+  await expect(capital.getByRole('row', { name: /^Claim/ }).getByRole('cell', { name: '12', exact: true })).toBeVisible()
   await expect(positions).toHaveCount(0)
   await expect(journalRows).toHaveCount(2)
   await expect(journalRows.nth(1)).toContainText('8/3')
@@ -548,6 +565,10 @@ test('offline total-return replay rebases paid delisting cash and delivered succ
   await at('07:00')
   await expect(movement('50')).toHaveCount(1)
   await expect(journalRows.nth(2)).toContainText('5/3')
+  await expect(capitalRow('-30')).toHaveCount(1)
+  await expect(capitalRow('36.000012')).toHaveCount(2)
+  await at('07:30')
+  await expect(capitalRow('-36.000012')).toHaveCount(1)
   await at('08:00')
   await expect(claim).toHaveCount(0)
   await expect(movement('-1300')).toHaveCount(1)
@@ -559,4 +580,12 @@ test('offline total-return replay rebases paid delisting cash and delivered succ
   await at('06:29')
   expect(await download()).toBe(before)
   expect(await journalCsv()).toBe(originalDeliveries)
+  expect(await capitalCsv()).toBe(originalCapital)
+
+  await at('06:30')
+  await replay.getByLabel('Paper ranking signal').selectOption('split-price-return')
+  await replay.getByRole('button', { name: 'Run ranking replay' }).click()
+  await expect(capitalRow('22.5')).toHaveCount(1)
+  await expect(capital.getByRole('row', { name: /^Claim/ }).getByRole('cell', { name: '30', exact: true })).toBeVisible()
+  await expect(journal).toHaveCount(0)
 })

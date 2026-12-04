@@ -1,4 +1,4 @@
-use super::{PaperHoldings, Replay};
+use super::{cash_entitlement, PaperHoldings, Replay};
 use crate::{dividend::DividendSchedule, portfolio::PortfolioIncomeReports};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -155,20 +155,8 @@ impl<'a> DividendReplay<'a> {
     ) -> Vec<CrossSectionDividendPosting> {
         let report = event.row;
         let key = (listing, report.id.as_str());
-        let entitled_shares = holdings
-            .get(listing)
-            .and_then(|history| {
-                history
-                    .get(&report.ex_at)
-                    .and_then(|observation| observation.post_split_shares)
-                    .or_else(|| {
-                        history
-                            .range(..report.ex_at)
-                            .next_back()
-                            .map(|(_, observation)| observation.shares)
-                    })
-            })
-            .map_or(0, u64::from);
+        let entitled_shares = cash_entitlement(holdings, listing, report.ex_at)
+            .map_or(0, |(shares, _)| u64::from(shares));
         let due = report.pay_at <= effective.min(at);
         if self.defer_unknown_withholding
             && due

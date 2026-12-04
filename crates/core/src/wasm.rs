@@ -2147,6 +2147,35 @@ pub extern "C" fn mw_cross_section_total_return_with_distributions(
     lookback_sessions: usize,
     net: u32,
 ) -> u32 {
+    mw_cross_section_total_return_with_capital_returns(
+        membership_bytes,
+        price_bytes,
+        calendar_bytes,
+        split_bytes,
+        dividend_bytes,
+        settlement_bytes,
+        delisting_bytes,
+        successor_bytes,
+        0,
+        lookback_sessions,
+        net,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_cross_section_total_return_with_capital_returns(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    dividend_bytes: usize,
+    settlement_bytes: usize,
+    delisting_bytes: usize,
+    successor_bytes: usize,
+    capital_return_bytes: usize,
+    lookback_sessions: usize,
+    net: u32,
+) -> u32 {
     process(|input| {
         if net > 1 {
             return Err("Choose gross or reported-net total returns.".into());
@@ -2164,6 +2193,7 @@ pub extern "C" fn mw_cross_section_total_return_with_distributions(
                     settlement_bytes,
                     delisting_bytes,
                     successor_bytes,
+                    capital_return_bytes,
                 ],
                 lookback_sessions,
                 net: net == 1,
@@ -2179,25 +2209,42 @@ pub extern "C" fn mw_cross_section_split_settlements(
     split_bytes: usize,
     settlement_bytes: usize,
 ) -> u32 {
+    mw_cross_section_split_capital_returns(
+        membership_bytes,
+        price_bytes,
+        split_bytes,
+        settlement_bytes,
+        0,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_cross_section_split_capital_returns(
+    membership_bytes: usize,
+    price_bytes: usize,
+    split_bytes: usize,
+    settlement_bytes: usize,
+    capital_return_bytes: usize,
+) -> u32 {
     process(|input| {
         cross_section_input(
             input,
             membership_bytes,
             price_bytes,
             None,
-            CrossSectionOutput::SplitSettlements(split_bytes, settlement_bytes),
+            CrossSectionOutput::SplitCash(split_bytes, settlement_bytes, capital_return_bytes),
         )
     })
 }
 
 enum CrossSectionOutput {
     TotalReturn {
-        lengths: [usize; 6],
+        lengths: [usize; 7],
         lookback_sessions: usize,
         net: bool,
     },
     Splits(usize),
-    SplitSettlements(usize, usize),
+    SplitCash(usize, usize, usize),
     Valuation([usize; 3], bool),
     Replay,
     Walk,
@@ -2221,7 +2268,7 @@ fn cross_section_input(
     let (currency, csvs) = if reports.is_some()
         || matches!(
             mode,
-            CrossSectionOutput::TotalReturn { .. } | CrossSectionOutput::SplitSettlements(..)
+            CrossSectionOutput::TotalReturn { .. } | CrossSectionOutput::SplitCash(..)
         ) {
         csvs.split_once('\n')
             .ok_or("Supply the paper account currency.")?
@@ -2271,7 +2318,7 @@ fn cross_section_input(
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
     if let CrossSectionOutput::TotalReturn {
-        lengths: [calendar, splits, dividends, settlements, delistings, successors],
+        lengths: [calendar, splits, dividends, settlements, delistings, successors, capital_returns],
         lookback_sessions,
         net,
     } = mode
@@ -2292,11 +2339,14 @@ fn cross_section_input(
         let (delistings, rest) = rest
             .split_at_checked(delistings)
             .ok_or("Invalid delisting report boundary.")?;
-        let (successors, liquidity) = rest
+        let (successors, rest) = rest
             .split_at_checked(successors)
             .ok_or("Invalid successor share report boundary.")?;
+        let (capital_returns, liquidity) = rest
+            .split_at_checked(capital_returns)
+            .ok_or("Invalid capital return report boundary.")?;
         let tape = crate::LiquidityTape::parse(&universe, liquidity)?;
-        let result = book.cross_section_total_return_with_distributions(
+        let result = book.cross_section_total_return_with_capital_returns(
             &tape,
             query,
             crate::CrossSectionTotalReturnSources {
@@ -2312,6 +2362,7 @@ fn cross_section_input(
                 delistings_csv: (!delistings.is_empty()).then_some(delistings),
                 successor_shares_csv: (!successors.is_empty()).then_some(successors),
             },
+            (!capital_returns.is_empty()).then_some(capital_returns),
         )?;
         let basis = if net {
             ReturnCashBasis::ReportedNet
@@ -2332,17 +2383,31 @@ fn cross_section_input(
         }
         return Ok(text.into_bytes());
     }
-    if let CrossSectionOutput::SplitSettlements(split_bytes, settlement_bytes) = mode {
+    if let CrossSectionOutput::SplitCash(split_bytes, settlement_bytes, capital_return_bytes) = mode
+    {
         let (splits, rest) = rest
             .split_at_checked(split_bytes)
             .ok_or("Invalid paper split report boundary.")?;
-        let (settlements, liquidity) = rest
+        let (settlements, rest) = rest
             .split_at_checked(settlement_bytes)
             .ok_or("Invalid split settlement report boundary.")?;
+        let (capital_returns, liquidity) = rest
+            .split_at_checked(capital_return_bytes)
+            .ok_or("Invalid capital return report boundary.")?;
         let tape = crate::LiquidityTape::parse(&universe, liquidity)?;
-        return book
-            .cross_section_with_split_settlements(&tape, query, splits, currency, settlements)
-            .map(|report| encode_cross_section(report).into_bytes());
+        let report = if capital_return_bytes == 0 {
+            book.cross_section_with_split_settlements(&tape, query, splits, currency, settlements)?
+        } else {
+            book.cross_section_with_split_capital_returns(
+                &tape,
+                query,
+                splits,
+                currency,
+                (!settlements.is_empty()).then_some(settlements),
+                capital_returns,
+            )?
+        };
+        return Ok(encode_cross_section(report).into_bytes());
     }
     if let CrossSectionOutput::Splits(split_bytes) = mode {
         let (splits, liquidity) = rest

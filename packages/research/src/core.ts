@@ -1263,7 +1263,7 @@ export interface CrossSectionSuccessorClaim {
 }
 
 export type CrossSectionTotalReturnSources = Pick<UniverseReturnHistoryQuery,
-  'lookbackSessions' | 'calendarCsv' | 'currency' | 'net' | 'splitsCsv' | 'dividendsCsv'> & { settlementsCsv?: string; delistingsCsv?: string; successorSharesCsv?: string };
+  'lookbackSessions' | 'calendarCsv' | 'currency' | 'net' | 'splitsCsv' | 'dividendsCsv'> & { settlementsCsv?: string; delistingsCsv?: string; successorSharesCsv?: string; capitalReturnsCsv?: string };
 
 export interface CrossSectionTotalReturnSelection {
   at: number;
@@ -2200,7 +2200,8 @@ export interface MarketCore {
     through: string, known: string, config: Omit<CrossSectionConfig, 'decisionSeconds' | 'lookbackSeconds'>,
     sources: CrossSectionTotalReturnSources): CrossSectionTotalReturnReport;
   crossSectionSplitReplay(membership: string, prices: string, liquidity: string, splits: string, from: string,
-    through: string, known: string, config: CrossSectionConfig, settlements?: CrossSectionSplitSettlements): CrossSectionReport;
+    through: string, known: string, config: CrossSectionConfig, settlements?: CrossSectionSplitSettlements,
+    capitalReturns?: { currency: string; csv: string }): CrossSectionReport;
   crossSectionReplay(membership: string, prices: string, liquidity: string, from: string,
     through: string, known: string, config: CrossSectionConfig, actions?: CrossSectionActions): CrossSectionReport;
   crossSectionValuationReplay(membership: string, prices: string, liquidity: string, from: string,
@@ -2509,6 +2510,9 @@ interface MarketExports extends WebAssembly.Exports {
   mw_paper_depth_index(controlsBytes: number): number;
   mw_paper_depth_replay(controlsBytes: number): number;
   mw_cross_section_split_settlements(membership: number, prices: number, splits: number, settlements: number): number;
+  mw_cross_section_total_return_with_capital_returns(membership: number, prices: number, calendar: number, splits: number,
+    dividends: number, settlements: number, delistings: number, successors: number, capitalReturns: number, lookbackSessions: number, net: number): number;
+  mw_cross_section_split_capital_returns(membership: number, prices: number, splits: number, settlements: number, capitalReturns: number): number;
   mw_cross_section_total_return_with_distributions(membership: number, prices: number, calendar: number, splits: number,
     dividends: number, settlements: number, delistings: number, successors: number, lookbackSessions: number, net: number): number;
   mw_cross_section_total_return_with_delistings(membership: number, prices: number, calendar: number, splits: number,
@@ -5927,19 +5931,24 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       });
     },
     crossSectionTotalReturnReplay(membership, prices, liquidity, from, through, known, config, sources) {
-      const { currency, calendarCsv, lookbackSessions, net, splitsCsv = '', dividendsCsv = '', settlementsCsv = '', delistingsCsv = '', successorSharesCsv = '' } = sources;
+      const { currency, calendarCsv, lookbackSessions, net, splitsCsv = '', dividendsCsv = '', settlementsCsv = '', delistingsCsv = '', successorSharesCsv = '', capitalReturnsCsv = '' } = sources;
       if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
       if (!Number.isInteger(lookbackSessions) || lookbackSessions < 1 || lookbackSessions > 252) {
         throw new Error('Use 1–252 lookback sessions.');
       }
       screenInput([from, through, known], crossSectionSettings({ ...config, decisionSeconds: '0', lookbackSeconds: '0' }),
-        currency + '\n', membership, prices, calendarCsv, splitsCsv, dividendsCsv, settlementsCsv, delistingsCsv, successorSharesCsv, liquidity);
+        currency + '\n', membership, prices, calendarCsv, splitsCsv, dividendsCsv, settlementsCsv, delistingsCsv, successorSharesCsv, capitalReturnsCsv, liquidity);
       const lengths = [
         encoder.encode(membership).length, encoder.encode(prices).length, encoder.encode(calendarCsv).length,
         encoder.encode(splitsCsv).length, encoder.encode(dividendsCsv).length, encoder.encode(settlementsCsv).length,
       ] as const;
       let result: number;
-      if (successorSharesCsv) {
+      if (capitalReturnsCsv) {
+        result = api.mw_cross_section_total_return_with_capital_returns(
+          ...lengths, encoder.encode(delistingsCsv).length, encoder.encode(successorSharesCsv).length,
+          encoder.encode(capitalReturnsCsv).length, lookbackSessions, Number(net),
+        );
+      } else if (successorSharesCsv) {
         result = api.mw_cross_section_total_return_with_distributions(
           ...lengths, encoder.encode(delistingsCsv).length, encoder.encode(successorSharesCsv).length, lookbackSessions, Number(net),
         );
@@ -5968,7 +5977,20 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       }).join('\n') + '\n';
       return { ...decodeCrossSectionReplay(ledger), returnSelections, successorDeliveries };
     },
-    crossSectionSplitReplay(membership, prices, liquidity, splits, from, through, known, config, settlements) {
+    crossSectionSplitReplay(membership, prices, liquidity, splits, from, through, known, config, settlements, capitalReturns) {
+      if (capitalReturns) {
+        const { currency, csv } = capitalReturns;
+        if (!csv.trim()) throw new Error('Supply the strategy capital returns CSV.');
+        if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase paper account currency.');
+        if (settlements && settlements.currency !== currency) throw new Error('Use the same paper account currency for split cash reports.');
+        const cashInLieu = settlements?.csv ?? '';
+        screenInput([from, through, known], crossSectionSettings(config), currency + '\n',
+          membership, prices, splits, cashInLieu, csv, liquidity);
+        return decodeCrossSectionReplay(decoder.decode(output(api.mw_cross_section_split_capital_returns(
+          encoder.encode(membership).length, encoder.encode(prices).length, encoder.encode(splits).length,
+          encoder.encode(cashInLieu).length, encoder.encode(csv).length,
+        ))));
+      }
       if (settlements) {
         if (!/^[A-Z]{3}$/.test(settlements.currency)) throw new Error('Use a three-letter uppercase paper account currency.');
         screenInput([from, through, known], crossSectionSettings(config), settlements.currency + '\n',

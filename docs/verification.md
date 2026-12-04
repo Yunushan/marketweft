@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.415.0 · Split-aware strategy capital returns
+
+- Rust verifies the split-price and total-return paths across ex-time, receivable, payment, a late split and its withdrawal, a currency revision and explicit zero. A split and fill at the exact ex-time exercise the claim and receipt evidence.
+- The TypeScript SDK and offline Chromium verify original payments, split adjustments, separate USD and EUR movements and byte-identical CSV rewind. The portable archive includes the dated capital-return fixture.
+
 ## 0.414.0 · Total-return strategy successor deliveries
 
 - Native replay checks successor terms becoming known, a previously delivered rational quantity, a split and its withdrawal while retired, a later successor ratio revision and delisting cancellation. It verifies marks and receipt provenance at each cutoff.

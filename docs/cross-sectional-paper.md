@@ -104,7 +104,7 @@ Use the [total-return strategy demo](#verify-the-total-return-strategy-demo), ch
 
 Submit another revision with the same listing, action ID and effective time and a later observation. At that observation the ledger recomputes whole shares and the fractional basis from the original pre-split position. It cancels affected working orders, reverses any previous cash-in-lieu payment and reapplies the latest eligible terms to the corrected fraction. The movement CSV includes the original fraction on the reversal and the corrected fraction on the new payment. The paper receipt CSV identifies the correction as `correct-split`. Past rankings and fill receipts are preserved.
 
-When the position has traded since the split, replay [revalues the remaining basis through the accepted fills](#strategy-split-revisions-after-fills) and [recalculates later split postings](#strategy-revisions-across-later-splits). Non-dividend corporate position changes on the same listing still require reconciliation.
+When the position has traded since the split, replay [revalues the remaining basis through the accepted fills](#strategy-split-revisions-after-fills) and [recalculates later split postings](#strategy-revisions-across-later-splits). Cash delisting and successor claims follow the [delisting cash](#strategy-delisting-cash-after-split-corrections) and [successor delivery](#strategy-successor-deliveries-after-split-revisions) rules.
 
 In the reported-net demo with cash-in-lieu reports, upload [the split corrections CSV](../crates/core/tests/fixtures/synthetic-cross-section-return-split-corrections.csv) as **Paper split reports CSV**. The portable archive includes it as `cross-section-return-split-corrections.csv`. Keep the effective cutoff at 14:04 UTC on June 2, 2025.
 
@@ -213,3 +213,16 @@ Use the preceding delisting example and also upload **cross-section-return-succe
 - At 14:06:30 the late split makes the pre-delisting holding ten shares. A new journal entry adds 8/3 successor shares, bringing the delivered balance to 10/3 and its marked value to 340 USD.
 - At 14:07 the terms change to one successor share for every two old shares. The journal adds 5/3, leaving a balance of five. At 14:08 the delisting cancellation reverses all five shares and restores the original listing's revised position.
 - Rewind to 14:06:29 to reproduce the CSV containing the original 2/3 delivery.
+
+## Strategy capital returns after split revisions
+
+Split-adjusted price, gross total-return and reported-net total-return strategies accept the [paper capital-return terms](paper-corporate-cash.md#paper-capital-returns) format through **Strategy capital returns CSV**. These terms supply gross distributions for the paper account. Strategy rankings use their existing price and dividend inputs. Acquisition basis follows the existing fill and split rules.
+
+The claim uses the holding immediately before the ex-time, in post-split units if a split takes effect in the same second. A fill priced at that boundary follows the entitlement calculation. The claim and payment use the same quantity and the claim links to the holding receipt. A late split that changes an already paid claim preserves the original cash receipt and posts the difference at the split report's observation. A same-currency receivable contributes to equity until payment. Currency revisions record the reversal and the replacement separately, and foreign movements retain their currency without increasing available account cash.
+
+Use the preceding delisting example and upload **cross-section-return-capital-returns.csv** from the portable archive. Keep the effective cutoff at 14:04 UTC on June 2, 2025.
+
+- At knowledge 14:03:59, three shares are entitled to a 7.5 USD receivable. At 14:04 replay credits that payment.
+- At 14:06:30 the late split makes twelve shares eligible at the ex-time. The claim becomes 30 USD, and a separate receipt credits the additional 22.5 USD.
+- At 14:07 a revision changes the currency and per-share amount. Replay reverses 30 USD and records a 36.000012 EUR movement. At 14:07:30 the zero revision reverses the EUR movement.
+- Rewind to 14:06:29 to reproduce the original capital-return CSV. The split-adjusted price strategy uses the same entitlement and payment rules.

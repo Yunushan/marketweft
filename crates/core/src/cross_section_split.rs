@@ -404,7 +404,7 @@ impl PriceBook<'_> {
         splits: &str,
     ) -> Result<CrossSectionReport, String> {
         let reports = SplitReports::parse(self, splits)?;
-        self.cross_section_split_reports(liquidity, config, &reports)
+        self.cross_section_split_reports(liquidity, config, &reports, None)
     }
 
     /// Price-return strategy with reported cash-in-lieu for split fractions.
@@ -417,7 +417,35 @@ impl PriceBook<'_> {
         settlements: &str,
     ) -> Result<CrossSectionReport, String> {
         let reports = SplitReports::parse(self, splits)?.with_settlements(currency, settlements)?;
-        self.cross_section_split_reports(liquidity, config, &reports)
+        self.cross_section_split_reports(liquidity, config, &reports, None)
+    }
+
+    /// Replay capital returns against split-adjusted holdings and raw executions.
+    pub fn cross_section_with_split_capital_returns(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        splits: &str,
+        currency: &str,
+        settlements: Option<&str>,
+        capital_returns: &str,
+    ) -> Result<CrossSectionReport, String> {
+        let reports = SplitReports::parse(self, splits)?;
+        let reports = match settlements {
+            Some(csv) => reports.with_settlements(currency, csv)?,
+            None => reports,
+        };
+        let corporate = super::CorporateReports::parse(
+            self,
+            crate::CrossSectionActionSources {
+                dividends: "",
+                delistings: "",
+                account_currency: currency,
+            },
+            "",
+            capital_returns,
+        )?;
+        self.cross_section_split_reports(liquidity, config, &reports, Some(&corporate))
     }
 
     fn cross_section_split_reports(
@@ -425,12 +453,13 @@ impl PriceBook<'_> {
         liquidity: &LiquidityTape,
         config: CrossSectionConfig,
         reports: &SplitReports,
+        corporate: Option<&super::CorporateReports<'_>>,
     ) -> Result<CrossSectionReport, String> {
         let count = config.decisions()?;
         self.run_ranked_cross_section(
             liquidity,
             config,
-            None,
+            corporate,
             Some(reports),
             config.decision_times(count),
             |at| reports.rank(self, at, config),

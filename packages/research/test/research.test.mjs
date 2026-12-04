@@ -2205,3 +2205,53 @@ test('successor deliveries retain their original prefix through split and terms 
   assert.deepEqual(canceled.successorClaims, [])
   assert.deepEqual(run('06:29'), before)
 })
+
+test('split-aware capital returns preserve paid receipts and record currency changes at observation', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, calendarCsv, splitsCsv, capitalReturnsCsv] = await Promise.all([
+    'listing-risk-membership', 'cross-section-split-prices', 'cross-section-split-delayed-liquidity',
+    'cross-section-return-calendar', 'cross-section-return-delisting-splits', 'cross-section-return-capital-returns',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const modes = [
+    known => engine.crossSectionTotalReturnReplay(
+      membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
+      { currency: 'USD', calendarCsv, splitsCsv, capitalReturnsCsv, net: true, lookbackSessions: 1 },
+    ),
+    known => engine.crossSectionSplitReplay(
+      membership, prices, liquidity, splitsCsv, at('01:00'), at('04:00'), at(known), config,
+      undefined, { currency: 'USD', csv: capitalReturnsCsv },
+    ),
+  ]
+  for (const run of modes) {
+    const paid = run('06:29')
+    assert.equal(paid.capitalReturnClaims[0].shares, 3n)
+    assert.equal(paid.capitalReturnPostings[0].cashDelta, 7_500_000n)
+    const changed = run('06:30')
+    assert.deepEqual(changed.receipts.slice(0, paid.receipts.length), paid.receipts)
+    assert.deepEqual(changed.capitalReturnPostings[0], paid.capitalReturnPostings[0])
+    const claim = changed.capitalReturnClaims[0]
+    assert.equal(claim.shares, 12n)
+    assert.equal(claim.amount, 30_000_000n)
+    assert.equal(changed.receipts.find(row => row.id === claim.positionReceiptId).kind, 'late-split')
+    assert.equal(changed.capitalReturnPostings[1].cashDelta, 22_500_000n)
+    assert.equal(changed.cash, paid.cash + 22_500_000n)
+
+    const foreign = run('07:00')
+    assert.equal(foreign.capitalReturnPostings[2].cashDelta, -30_000_000n)
+    assert.deepEqual(
+      foreign.capitalReturnPostings.slice(3).map(row => [row.currency, row.cashDelta, row.receiptId]),
+      [['EUR', 36_000_012n, null]],
+    )
+    const zero = run('07:30')
+    assert.equal(zero.capitalReturnClaims[0].amount, 0n)
+    assert.equal(zero.capitalReturnPostings[4].cashDelta, -36_000_012n)
+    assert.equal(zero.cash, foreign.cash)
+    assert.deepEqual(run('06:29'), paid)
+  }
+})

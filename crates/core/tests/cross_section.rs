@@ -15,6 +15,154 @@ const SUCCESSORS: &str = include_str!("fixtures/synthetic-paper-successor-shares
 const CAPITAL_RETURNS: &str = include_str!("fixtures/synthetic-paper-capital-returns.csv");
 
 #[test]
+fn split_rankings_agree_on_capital_returns_at_the_ex_boundary_and_after_late_reports() {
+    use marketweft_core::{CrossSectionTotalReturnActions, CrossSectionTotalReturnSources};
+    let universe = parse_universe(MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-prices.csv"),
+    )
+    .unwrap();
+    let tape = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-delayed-liquidity.csv"),
+    )
+    .unwrap();
+    let start = universe.checkpoints()[0];
+    let split_reports =
+        include_str!("fixtures/synthetic-cross-section-return-delisting-splits.csv");
+    let capital_reports =
+        include_str!("fixtures/synthetic-cross-section-return-capital-returns.csv");
+
+    for total_return in [None, Some(false), Some(true)] {
+        let replay = |known, splits, capital_returns| {
+            let config = CrossSectionConfig {
+                through_at: start + 240,
+                known_at: start + known,
+                ..settings(start, 4)
+            };
+            if let Some(net) = total_return {
+                prices
+                    .cross_section_total_return_with_capital_returns(
+                        &tape,
+                        config,
+                        CrossSectionTotalReturnSources {
+                            calendar_csv: include_str!(
+                                "fixtures/synthetic-cross-section-return-calendar.csv"
+                            ),
+                            currency: "USD",
+                            splits_csv: Some(splits),
+                            dividends_csv: None,
+                            lookback_sessions: 1,
+                            net,
+                        },
+                        CrossSectionTotalReturnActions::default(),
+                        Some(capital_returns),
+                    )
+                    .unwrap()
+                    .replay
+            } else {
+                prices
+                    .cross_section_with_split_capital_returns(
+                        &tape,
+                        config,
+                        splits,
+                        "USD",
+                        None,
+                        capital_returns,
+                    )
+                    .unwrap()
+            }
+        };
+        let before_ex = replay(118, split_reports, capital_reports);
+        assert!(before_ex.capital_return_claims.is_empty());
+        let receivable = replay(239, split_reports, capital_reports);
+        let claim = &receivable.capital_return_claims[0];
+        assert_eq!((claim.entitled_shares, claim.amount), (3, 7_500_000));
+        assert_eq!(claim.state, PortfolioDividendState::Receivable);
+        assert!(receivable.capital_return_postings.is_empty());
+
+        let paid = replay(389, split_reports, capital_reports);
+        assert_eq!(
+            paid.capital_return_claims[0].state,
+            PortfolioDividendState::Paid
+        );
+        assert_eq!(paid.cash, receivable.cash + 7_500_000);
+        assert_eq!(paid.capital_return_postings[0].cash_delta, 7_500_000);
+        assert_eq!(paid.capital_return_postings[0].posted_at, start + 240);
+
+        let revised = replay(390, split_reports, capital_reports);
+        assert_eq!(&revised.events[..paid.events.len()], paid.events);
+        assert_eq!(revised.decisions, paid.decisions);
+        assert_eq!(
+            revised.capital_return_postings[0],
+            paid.capital_return_postings[0]
+        );
+        let claim = &revised.capital_return_claims[0];
+        assert_eq!((claim.entitled_shares, claim.amount), (12, 30_000_000));
+        let receipt = revised
+            .events
+            .iter()
+            .find(|row| claim.position_receipt_id.as_ref() == Some(&row.event.id))
+            .unwrap();
+        assert!(matches!(
+            receipt.event.action,
+            PaperAction::LateSplit { .. }
+        ));
+        assert_eq!(revised.capital_return_postings[1].posted_at, start + 390);
+        assert_eq!(revised.capital_return_postings[1].cash_delta, 22_500_000);
+        assert_eq!(revised.cash, paid.cash + 22_500_000);
+
+        let foreign = replay(420, split_reports, capital_reports);
+        assert_eq!(foreign.capital_return_postings[2].cash_delta, -30_000_000);
+        assert_eq!(foreign.capital_return_postings[3].cash_delta, 36_000_012);
+        assert_eq!(foreign.capital_return_postings[3].currency, "EUR");
+        assert!(foreign.capital_return_postings[3].receipt_id.is_none());
+        let zero = replay(450, split_reports, capital_reports);
+        assert_eq!(
+            zero.capital_return_claims[0].state,
+            PortfolioDividendState::NoPayment
+        );
+        assert_eq!(zero.capital_return_postings[4].cash_delta, -36_000_012);
+        assert_eq!(foreign.cash, zero.cash);
+
+        let withdrawal = split_reports.replace("14:09:00Z", "14:06:45Z");
+        let withdrawn = replay(405, &withdrawal, capital_reports);
+        assert_eq!(withdrawn.capital_return_claims[0].entitled_shares, 4);
+        assert_eq!(withdrawn.capital_return_postings[2].cash_delta, -20_000_000);
+        assert_eq!(replay(389, split_reports, capital_reports), paid);
+
+        let early_split = split_reports.replace("14:06:30Z", "14:03:30Z");
+        let amended_receivable = replay(239, &early_split, capital_reports);
+        assert_eq!(
+            amended_receivable.capital_return_claims[0].amount,
+            30_000_000
+        );
+        assert!(amended_receivable.capital_return_postings.is_empty());
+        let amended_payment = replay(240, &early_split, capital_reports);
+        assert_eq!(
+            amended_payment.capital_return_postings[0].cash_delta,
+            30_000_000
+        );
+
+        let same_second = split_reports.replace("14:01:59Z", "14:01:50Z");
+        let same_ex = capital_reports.replace("14:01:59Z", "14:01:50Z");
+        let at_boundary = replay(390, &same_second, &same_ex);
+        let claim = &at_boundary.capital_return_claims[0];
+        assert_eq!((claim.entitled_shares, claim.amount), (9, 22_500_000));
+        let receipt = at_boundary
+            .events
+            .iter()
+            .find(|row| claim.position_receipt_id.as_ref() == Some(&row.event.id))
+            .unwrap();
+        assert!(matches!(
+            receipt.event.action,
+            PaperAction::LateSplit { .. }
+        ));
+    }
+}
+
+#[test]
 fn total_return_successor_delivery_journal_posts_split_revisions_at_observation() {
     use marketweft_core::{CrossSectionTotalReturnActions, CrossSectionTotalReturnSources};
     let universe = parse_universe(ACTION_MEMBERSHIP).unwrap();

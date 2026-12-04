@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     parse_delistings,
-    portfolio::{parse_successor_terms, PortfolioIncomeReports},
+    portfolio::{parse_capital_return_reports, parse_successor_terms, PortfolioIncomeReports},
     DelistingBook, LiquidityTape, PaperAction, PriceBook, UniverseReturnDecision,
     UniverseReturnHistoryQuery,
 };
@@ -89,6 +89,20 @@ impl<'a> PriceBook<'a> {
         sources: CrossSectionTotalReturnSources<'_>,
         actions: CrossSectionTotalReturnActions<'_>,
     ) -> Result<CrossSectionTotalReturnReport<'a>, String> {
+        self.cross_section_total_return_with_capital_returns(
+            liquidity, config, sources, actions, None,
+        )
+    }
+
+    /// Include gross capital-return distributions in the paper account.
+    pub fn cross_section_total_return_with_capital_returns(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        sources: CrossSectionTotalReturnSources<'_>,
+        actions: CrossSectionTotalReturnActions<'_>,
+        capital_returns: Option<&str>,
+    ) -> Result<CrossSectionTotalReturnReport<'a>, String> {
         let CrossSectionTotalReturnActions {
             settlements_csv: settlements,
             delistings_csv: delistings,
@@ -122,7 +136,8 @@ impl<'a> PriceBook<'a> {
             .transpose()?;
         let corporate = (sources.dividends_csv.is_some()
             || delistings.is_some()
-            || successors.is_some())
+            || successors.is_some()
+            || capital_returns.is_some())
         .then(|| {
             let income = sources
                 .dividends_csv
@@ -138,7 +153,9 @@ impl<'a> PriceBook<'a> {
             };
             Ok::<_, String>(CorporateReports {
                 income,
-                capital_returns: None,
+                capital_returns: capital_returns
+                    .map(|csv| parse_capital_return_reports(self.universe, csv))
+                    .transpose()?,
                 delistings,
                 successors: successors
                     .map(|csv| parse_successor_terms(self.universe, csv))
