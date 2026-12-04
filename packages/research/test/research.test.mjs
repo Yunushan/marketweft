@@ -2164,3 +2164,44 @@ test('total-return replay revalues a paid delisting when an earlier split is rep
   assert.equal(run('09:00').positions[0].shares, 2n)
   assert.deepEqual(run('06:29'), paid)
 })
+
+test('successor deliveries retain their original prefix through split and terms restatement', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, liquidity, calendarCsv, dividendsCsv, splitsCsv, delistingsCsv, successorSharesCsv] = await Promise.all([
+    'cross-section-membership', 'cross-section-split-prices', 'cross-section-split-delayed-liquidity',
+    'cross-section-return-calendar', 'cross-section-return-dividends',
+    'cross-section-return-delisting-splits', 'cross-section-return-delisting-terms', 'cross-section-return-successors',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    decisionSeconds: '60', lookbackSeconds: '60', topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = known => engine.crossSectionTotalReturnReplay(
+    membership, prices, liquidity, at('01:00'), at('04:00'), at(known), config,
+    { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, delistingsCsv, successorSharesCsv, net: true, lookbackSessions: 1 },
+  )
+  const before = run('06:29')
+  assert.deepEqual(run('05:29').successorDeliveries, [])
+  assert.deepEqual(before.successorDeliveries[0].balance, { numerator: 2n, denominator: 3 })
+  assert.equal(before.successorClaims[0].value, 68_000_000n)
+
+  const late = run('06:30')
+  assert.deepEqual(late.successorDeliveries[0], before.successorDeliveries[0])
+  const change = late.successorDeliveries[1]
+  assert.equal(change.positionEffectiveAt, Date.parse(at('02:01')) / 1000)
+  assert.equal(change.positionObservedAt, Date.parse(at('06:30')) / 1000)
+  assert.deepEqual(change.delta, { numerator: 8n, denominator: 3 })
+  assert.deepEqual(change.balance, { numerator: 10n, denominator: 3 })
+  assert.equal(late.receipts.find(row => row.id === change.positionReceiptId).kind, 'late-split')
+  assert.equal(late.successorClaims[0].value, 340_000_000n)
+
+  const revised = run('07:00')
+  assert.deepEqual(revised.successorDeliveries[2].delta, { numerator: 5n, denominator: 3 })
+  assert.equal(revised.successorClaims[0].value, 510_000_000n)
+  const canceled = run('08:00')
+  assert.deepEqual(canceled.successorDeliveries[3].delta, { numerator: -5n, denominator: 1 })
+  assert.deepEqual(canceled.successorClaims, [])
+  assert.deepEqual(run('06:29'), before)
+})

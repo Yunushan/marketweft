@@ -2120,6 +2120,33 @@ pub extern "C" fn mw_cross_section_total_return_with_delistings(
     lookback_sessions: usize,
     net: u32,
 ) -> u32 {
+    mw_cross_section_total_return_with_distributions(
+        membership_bytes,
+        price_bytes,
+        calendar_bytes,
+        split_bytes,
+        dividend_bytes,
+        settlement_bytes,
+        delisting_bytes,
+        0,
+        lookback_sessions,
+        net,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_cross_section_total_return_with_distributions(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    dividend_bytes: usize,
+    settlement_bytes: usize,
+    delisting_bytes: usize,
+    successor_bytes: usize,
+    lookback_sessions: usize,
+    net: u32,
+) -> u32 {
     process(|input| {
         if net > 1 {
             return Err("Choose gross or reported-net total returns.".into());
@@ -2136,6 +2163,7 @@ pub extern "C" fn mw_cross_section_total_return_with_delistings(
                     dividend_bytes,
                     settlement_bytes,
                     delisting_bytes,
+                    successor_bytes,
                 ],
                 lookback_sessions,
                 net: net == 1,
@@ -2164,7 +2192,7 @@ pub extern "C" fn mw_cross_section_split_settlements(
 
 enum CrossSectionOutput {
     TotalReturn {
-        lengths: [usize; 5],
+        lengths: [usize; 6],
         lookback_sessions: usize,
         net: bool,
     },
@@ -2243,7 +2271,7 @@ fn cross_section_input(
     let universe = parse_universe(membership)?;
     let book = PriceBook::parse(&universe, prices)?;
     if let CrossSectionOutput::TotalReturn {
-        lengths: [calendar, splits, dividends, settlements, delistings],
+        lengths: [calendar, splits, dividends, settlements, delistings, successors],
         lookback_sessions,
         net,
     } = mode
@@ -2261,11 +2289,14 @@ fn cross_section_input(
         let (settlements, rest) = rest
             .split_at_checked(settlements)
             .ok_or("Invalid split settlement report boundary.")?;
-        let (delistings, liquidity) = rest
+        let (delistings, rest) = rest
             .split_at_checked(delistings)
             .ok_or("Invalid delisting report boundary.")?;
+        let (successors, liquidity) = rest
+            .split_at_checked(successors)
+            .ok_or("Invalid successor share report boundary.")?;
         let tape = crate::LiquidityTape::parse(&universe, liquidity)?;
-        let result = book.cross_section_total_return_with_delistings(
+        let result = book.cross_section_total_return_with_distributions(
             &tape,
             query,
             crate::CrossSectionTotalReturnSources {
@@ -2276,8 +2307,11 @@ fn cross_section_input(
                 splits_csv: (!splits.is_empty()).then_some(splits),
                 dividends_csv: (!dividends.is_empty()).then_some(dividends),
             },
-            (!settlements.is_empty()).then_some(settlements),
-            (!delistings.is_empty()).then_some(delistings),
+            crate::CrossSectionTotalReturnActions {
+                settlements_csv: (!settlements.is_empty()).then_some(settlements),
+                delistings_csv: (!delistings.is_empty()).then_some(delistings),
+                successor_shares_csv: (!successors.is_empty()).then_some(successors),
+            },
         )?;
         let basis = if net {
             ReturnCashBasis::ReportedNet
@@ -2290,6 +2324,11 @@ fn cross_section_input(
                 write!(&mut text, "T\t{}\t{}\t", decision.baseline_at, decision.at).unwrap();
                 crate::universe_total_return::append_rank_row(&mut text, &row, basis);
             }
+        }
+        for row in result.successor_deliveries {
+            text.push_str("L\t");
+            write_successor_delivery(&mut text, &row.delivery);
+            writeln!(&mut text, "\t{}", row.position_receipt_id).unwrap();
         }
         return Ok(text.into_bytes());
     }

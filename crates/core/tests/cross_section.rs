@@ -15,6 +15,161 @@ const SUCCESSORS: &str = include_str!("fixtures/synthetic-paper-successor-shares
 const CAPITAL_RETURNS: &str = include_str!("fixtures/synthetic-paper-capital-returns.csv");
 
 #[test]
+fn total_return_successor_delivery_journal_posts_split_revisions_at_observation() {
+    use marketweft_core::{CrossSectionTotalReturnActions, CrossSectionTotalReturnSources};
+    let universe = parse_universe(ACTION_MEMBERSHIP).unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-prices.csv"),
+    )
+    .unwrap();
+    let tape = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-cross-section-split-delayed-liquidity.csv"),
+    )
+    .unwrap();
+    let start = universe.checkpoints()[0];
+    let delayed_mark = include_str!("fixtures/synthetic-cross-section-split-prices.csv").replace(
+        "B,2025-06-02T14:04:00Z,2025-06-02T14:04:00Z,102",
+        "B,2025-06-02T14:04:00Z,2025-06-02T14:06:31Z,102",
+    );
+    let delayed_mark = PriceBook::parse(&universe, &delayed_mark).unwrap();
+    let replay_with = |known, splits, delay_mark| {
+        let book = if delay_mark { &delayed_mark } else { &prices };
+        book.cross_section_total_return_with_distributions(
+            &tape,
+            CrossSectionConfig {
+                through_at: start + 240,
+                known_at: start + known,
+                ..settings(start, 4)
+            },
+            CrossSectionTotalReturnSources {
+                calendar_csv: include_str!("fixtures/synthetic-cross-section-return-calendar.csv"),
+                currency: "USD",
+                splits_csv: Some(splits),
+                dividends_csv: Some(include_str!(
+                    "fixtures/synthetic-cross-section-return-dividends.csv"
+                )),
+                lookback_sessions: 1,
+                net: true,
+            },
+            CrossSectionTotalReturnActions {
+                delistings_csv: Some(include_str!(
+                    "fixtures/synthetic-cross-section-return-delisting-terms.csv"
+                )),
+                successor_shares_csv: Some(include_str!(
+                    "fixtures/synthetic-cross-section-return-successors.csv"
+                )),
+                ..CrossSectionTotalReturnActions::default()
+            },
+        )
+        .unwrap()
+    };
+    let run = |known, splits| replay_with(known, splits, false);
+    let splits = include_str!("fixtures/synthetic-cross-section-return-delisting-splits.csv");
+    let unobserved = run(329, splits);
+    assert!(unobserved.successor_deliveries.is_empty());
+    assert!(unobserved.replay.successor_claims.is_empty());
+
+    let original = run(389, splits);
+    let delivery = &original.successor_deliveries[0];
+    assert_eq!(delivery.delivery.posted_at, start + 330);
+    assert_eq!(delivery.delivery.entitled_shares, 2);
+    assert_eq!(
+        (
+            delivery.delivery.delta.numerator,
+            delivery.delivery.delta.denominator
+        ),
+        (2, 3)
+    );
+    assert_eq!(original.replay.successor_claims[0].value, Some(68_000_000));
+    assert_eq!(
+        original.replay.equity,
+        Some(original.replay.cash + 68_000_000)
+    );
+
+    let amended = run(390, splits);
+    assert_eq!(
+        &amended.replay.events[..original.replay.events.len()],
+        original.replay.events
+    );
+    assert_eq!(amended.successor_deliveries[0], *delivery);
+    let change = &amended.successor_deliveries[1];
+    assert_eq!(change.delivery.position_effective_at, start + 121);
+    assert_eq!(change.delivery.position_observed_at, start + 390);
+    assert_eq!(change.delivery.posted_at, start + 390);
+    assert_eq!(change.delivery.entitled_shares, 10);
+    assert_eq!(
+        (
+            change.delivery.delta.numerator,
+            change.delivery.delta.denominator
+        ),
+        (8, 3)
+    );
+    let evidence = amended
+        .replay
+        .events
+        .iter()
+        .find(|row| row.event.id == change.position_receipt_id)
+        .unwrap();
+    assert!(matches!(
+        evidence.event.action,
+        PaperAction::LateSplit { .. }
+    ));
+    assert_eq!(amended.replay.successor_claims[0].value, Some(340_000_000));
+
+    let unmarked = replay_with(390, splits, true);
+    assert_eq!(unmarked.successor_deliveries, amended.successor_deliveries);
+    assert_eq!(unmarked.replay.successor_claims[0].value, None);
+    assert_eq!(unmarked.replay.equity, None);
+    let marked = replay_with(391, splits, true);
+    assert_eq!(marked.replay.successor_claims[0].value, Some(340_000_000));
+
+    let revised = run(420, splits);
+    assert_eq!(
+        (
+            revised.successor_deliveries[2].delivery.delta.numerator,
+            revised.successor_deliveries[2].delivery.delta.denominator
+        ),
+        (5, 3)
+    );
+    assert_eq!(revised.replay.successor_claims[0].value, Some(510_000_000));
+
+    let canceled = run(480, splits);
+    assert!(canceled.replay.successor_claims.is_empty());
+    assert_eq!(
+        canceled.successor_deliveries[3].delivery.delta.numerator,
+        -5
+    );
+    assert_eq!(
+        canceled.successor_deliveries[3].delivery.balance.numerator,
+        0
+    );
+    assert_eq!(canceled.replay.positions[0].shares, 10);
+
+    let withdrawn_early = splits.replace("14:09:00Z", "14:06:45Z");
+    let after_withdrawal = run(405, &withdrawn_early);
+    assert_eq!(
+        &after_withdrawal.successor_deliveries[..2],
+        amended.successor_deliveries
+    );
+    let reversal = &after_withdrawal.successor_deliveries[2].delivery;
+    assert_eq!(
+        (reversal.delta.numerator, reversal.delta.denominator),
+        (-8, 3)
+    );
+    assert_eq!(reversal.position_observed_at, start + 405);
+    assert_eq!(
+        after_withdrawal.replay.successor_claims[0].entitled_shares,
+        2
+    );
+    assert_eq!(
+        run(389, splits).successor_deliveries,
+        original.successor_deliveries
+    );
+}
+
+#[test]
 fn a_late_split_revalues_paid_delisting_shares_and_restores_revised_basis_on_cancellation() {
     use marketweft_core::CrossSectionTotalReturnSources;
     let universe = parse_universe(ACTION_MEMBERSHIP).unwrap();

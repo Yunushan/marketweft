@@ -361,8 +361,9 @@ impl<'a> SplitReplay<'a> {
             ));
         }
         replay.pending.remove(listing);
-        let entitlement_from =
-            amended_from.map(|from| replay.restate_split_holdings(listing, from));
+        let entitlement_from = amended_from
+            .map(|from| replay.restate_split_holdings(listing, from))
+            .transpose()?;
         if let Some(settlements) = settlements {
             for posting in &previous {
                 settlements.record_split_reversal(replay, listing, posting);

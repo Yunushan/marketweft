@@ -5,7 +5,8 @@ use crate::{
     parse_delistings,
     portfolio::{
         parse_capital_return_reports, parse_successor_terms,
-        successor_delivery_postings_from_observed_positions, value_successor_shares,
+        successor_delivery_postings_from_observed_positions,
+        successor_delivery_postings_from_vintages, value_successor_shares, PaperSuccessorVintages,
         PortfolioIncomeReports, SuccessorReports,
     },
     screen::rounded_div,
@@ -42,7 +43,9 @@ use split::{SplitReplay, SplitReports};
 
 #[path = "cross_section_total_return.rs"]
 mod total_return;
-pub use total_return::{CrossSectionTotalReturnReport, CrossSectionTotalReturnSources};
+pub use total_return::{
+    CrossSectionTotalReturnActions, CrossSectionTotalReturnReport, CrossSectionTotalReturnSources,
+};
 
 #[path = "cross_section_split_settlement.rs"]
 mod settlement;
@@ -160,6 +163,7 @@ struct CorporateReports<'a> {
     successors: Option<SuccessorReports>,
     currency: &'a str,
     defer_unknown_withholding: bool,
+    journal_successors: bool,
 }
 
 impl<'a> CorporateReports<'a> {
@@ -191,6 +195,7 @@ impl<'a> CorporateReports<'a> {
                 .transpose()?,
             currency: sources.account_currency,
             defer_unknown_withholding: false,
+            journal_successors: false,
         })
     }
 }
@@ -319,6 +324,7 @@ type PaperHoldings = BTreeMap<String, BTreeMap<i64, PaperPositionObservation>>;
 struct ReplayOutcome {
     report: CrossSectionReport,
     holdings: Option<PaperHoldings>,
+    successor_deliveries: Vec<CrossSectionSuccessorPosting>,
 }
 
 struct Replay<'a> {
@@ -328,6 +334,8 @@ struct Replay<'a> {
     pending: BTreeMap<&'a str, String>,
     events: Vec<CrossSectionEvent>,
     holdings: Option<PaperHoldings>,
+    successor_vintages: Option<PaperSuccessorVintages>,
+    successor_version_count: usize,
 }
 
 impl Replay<'_> {
@@ -393,6 +401,13 @@ impl Replay<'_> {
                     post_split_shares,
                 },
             );
+            self.record_successor_vintage(
+                listing_id,
+                holding_at,
+                at,
+                Some(shares),
+                self.events.len(),
+            )?;
         }
         self.events.push(CrossSectionEvent {
             listing_id: listing_id.to_owned(),
@@ -403,19 +418,44 @@ impl Replay<'_> {
         Ok(receipt)
     }
 
-    fn restate_split_holdings(&mut self, listing: &str, from: i64) -> i64 {
+    fn record_successor_vintage(
+        &mut self,
+        listing: &str,
+        effective: i64,
+        observed: i64,
+        shares: Option<u32>,
+        receipt_index: usize,
+    ) -> Result<(), String> {
+        let Some(vintages) = &mut self.successor_vintages else {
+            return Ok(());
+        };
+        let rows = vintages
+            .entry(listing.to_owned())
+            .or_default()
+            .entry(effective)
+            .or_default();
+        if rows.insert(observed, (shares, receipt_index)).is_none() {
+            self.successor_version_count += 1;
+        }
+        if self.successor_version_count > 2_000_000 {
+            return Err("Paper successor delivery history exceeds two million holding observations. Use an earlier knowledge cutoff.".into());
+        }
+        Ok(())
+    }
+
+    fn restate_split_holdings(&mut self, listing: &str, from: i64) -> Result<i64, String> {
         let Some(holdings) = &mut self.holdings else {
-            return from;
+            return Ok(from);
         };
         let instrument = &self.aliases[listing];
         let history = holdings.entry(listing.to_owned()).or_default();
         let seed = self.ledger.split_basis_seed(instrument, from);
         let start = seed.map_or(i64::MIN, |posting| posting.effective_at);
         let mut shares = seed.map_or(0, |posting| posting.shares_after as u32);
-        let mut obsolete = history.split_off(&start);
+        let obsolete = history.split_off(&start);
         if seed.is_some() {
             let event_index = obsolete
-                .remove(&start)
+                .get(&start)
                 .map_or(self.events.len() - 1, |row| row.event_index);
             history.insert(
                 start,
@@ -479,9 +519,36 @@ impl Replay<'_> {
         }
         debug_assert_eq!(
             if retired { 0 } else { u64::from(shares) },
-            self.shares(listing)
+            self.ledger
+                .positions()
+                .get(&instrument.to_string())
+                .map_or(0, |position| position.shares)
         );
-        entitlement_from
+        if self.successor_vintages.is_some() {
+            let mut changes: Vec<_> = history
+                .range(start..)
+                .filter(|(at, row)| obsolete.get(at).is_none_or(|old| old.shares != row.shares))
+                .map(|(&at, row)| (at, Some(row.shares)))
+                .collect();
+            changes.extend(
+                obsolete
+                    .keys()
+                    .filter(|at| !history.contains_key(at))
+                    .map(|&at| (at, None)),
+            );
+            let receipt_index = self.events.len() - 1;
+            let observed_at = self.events[receipt_index].event.observed_at;
+            for (effective, shares) in changes {
+                self.record_successor_vintage(
+                    listing,
+                    effective,
+                    observed_at,
+                    shares,
+                    receipt_index,
+                )?;
+            }
+        }
+        Ok(entitlement_from)
     }
 
     fn fill(&mut self, quote: &crate::ReplayLiquidity, participation: u16) -> Result<(), String> {
@@ -851,8 +918,9 @@ impl PriceBook<'_> {
             .successors
             .as_ref()
             .ok_or("Supply successor share terms for the paper delivery journal.")?;
-        let ReplayOutcome { report, holdings } =
-            self.run_cross_section(liquidity, config, Some(&reports))?;
+        let ReplayOutcome {
+            report, holdings, ..
+        } = self.run_cross_section(liquidity, config, Some(&reports))?;
         let holdings = holdings.expect("successor replay records observed holdings");
         let positions = holdings.iter().flat_map(|(listing, history)| {
             history
@@ -972,6 +1040,10 @@ impl PriceBook<'_> {
             events: Vec::new(),
             holdings: (dividends.is_some() || successors.is_some() || capital_returns.is_some())
                 .then(BTreeMap::new),
+            successor_vintages: corporate
+                .is_some_and(|reports| reports.journal_successors)
+                .then(BTreeMap::new),
+            successor_version_count: 0,
         };
         let observed = liquidity.through(config.known_at);
         let first = observed.partition_point(|quote| quote.observed_at < config.from_at);
@@ -1146,7 +1218,13 @@ impl PriceBook<'_> {
                     effective_at: change.effective_at,
                     observed_at: change.observed_at,
                     terms: terms.clone(),
-                    position_at,
+                    position_at: replay
+                        .successor_vintages
+                        .as_ref()
+                        .and_then(|vintages| vintages.get(listing))
+                        .and_then(|versions| versions.get(&position_at))
+                        .and_then(|rows| rows.last_key_value().map(|(&observed, _)| observed))
+                        .unwrap_or(position_at),
                     entitled_shares: u64::from(observation.shares),
                     shares,
                     state,
@@ -1254,6 +1332,28 @@ impl PriceBook<'_> {
             .as_ref()
             .map_or(0, DividendReplay::unresolved_count);
         let equity = equity.filter(|_| unresolved_dividends == 0);
+        let successor_deliveries =
+            if let (Some(holdings), Some(terms)) = (&replay.successor_vintages, successors) {
+                successor_delivery_postings_from_vintages(
+                    self.universe,
+                    holdings,
+                    terms,
+                    config.through_at,
+                    config.known_at,
+                )?
+                .into_iter()
+                .map(|delivery| {
+                    let (_, index) = holdings[&delivery.listing_id]
+                        [&delivery.position_effective_at][&delivery.position_observed_at];
+                    CrossSectionSuccessorPosting {
+                        delivery,
+                        position_receipt_id: replay.events[index].event.id.clone(),
+                    }
+                })
+                .collect()
+            } else {
+                Vec::new()
+            };
         let report = CrossSectionReport {
             config,
             split_postings,
@@ -1281,6 +1381,7 @@ impl PriceBook<'_> {
         Ok(ReplayOutcome {
             report,
             holdings: replay.holdings,
+            successor_deliveries,
         })
     }
 }

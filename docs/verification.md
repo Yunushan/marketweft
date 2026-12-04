@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.414.0 · Total-return strategy successor deliveries
+
+- Native replay checks successor terms becoming known, a previously delivered rational quantity, a split and its withdrawal while retired, a later successor ratio revision and delisting cancellation. It verifies marks and receipt provenance at each cutoff.
+- The TypeScript SDK and offline Chromium verify preserved earlier deliveries, an incremental share adjustment and the exact reversal. The browser reproduces the earlier journal CSV byte for byte after rewind. The portable archive includes the source fixture.
+
 ## 0.413.0 · Total-return strategy delisting cash
 
 - Native replay verifies payment for the original retired shares, recalculation on a late split, withdrawal of the split while retired, and reversal of proceeds when the delisting is canceled.

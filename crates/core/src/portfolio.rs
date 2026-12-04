@@ -52,7 +52,8 @@ pub use spinoff::{
 };
 pub(crate) use successor::{
     parse_successor_terms, successor_delivery_postings_from_observed_positions,
-    value_successor_shares, SuccessorReports,
+    successor_delivery_postings_from_vintages, value_successor_shares, PaperSuccessorVintages,
+    SuccessorReports,
 };
 #[cfg(target_arch = "wasm32")]
 pub(crate) use targets::compare_equity_target_reports;

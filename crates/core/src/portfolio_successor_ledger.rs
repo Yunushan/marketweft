@@ -4,10 +4,7 @@ use crate::{
     history::valid_second, ChildShares, SuccessorShareState, SuccessorShareTerms, UniverseAction,
     UniverseBook, UniverseChange,
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    ops::Bound::Excluded,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_EVALUATIONS: usize = 2_000_000;
 const EMPTY_BALANCE: ChildShares = ChildShares {
@@ -106,7 +103,15 @@ pub fn portfolio_successor_delivery_ledger(
     }
     let holdings = parse_holdings(universe, holdings)?;
     let reports = parse_successor_terms(universe, terms)?;
-    delivery_postings(universe, &holdings, &reports, effective_at, known_at)
+    delivery_postings(
+        universe,
+        &holdings,
+        &reports,
+        effective_at,
+        known_at,
+        |series| &series.quantities,
+        |shares| Some(*shares),
+    )
 }
 
 pub(crate) fn successor_delivery_postings_from_observed_positions<'a>(
@@ -127,15 +132,46 @@ pub(crate) fn successor_delivery_postings_from_observed_positions<'a>(
             .quantities
             .insert(at, BTreeMap::from([(at, shares)]));
     }
-    delivery_postings(universe, &holdings, reports, effective_at, known_at)
+    delivery_postings(
+        universe,
+        &holdings,
+        reports,
+        effective_at,
+        known_at,
+        |series| &series.quantities,
+        |shares| Some(*shares),
+    )
 }
 
-fn delivery_postings(
+type HoldingVintages<T> = BTreeMap<i64, BTreeMap<i64, T>>;
+pub(crate) type PaperSuccessorVintages = BTreeMap<String, HoldingVintages<(Option<u32>, usize)>>;
+
+pub(crate) fn successor_delivery_postings_from_vintages(
     universe: &UniverseBook,
-    holdings: &BTreeMap<String, PositionSeries>,
+    holdings: &PaperSuccessorVintages,
     reports: &SuccessorReports,
     effective_at: i64,
     known_at: i64,
+) -> Result<Vec<SuccessorDeliveryPosting>, String> {
+    delivery_postings(
+        universe,
+        holdings,
+        reports,
+        effective_at,
+        known_at,
+        |series| series,
+        |row| row.0,
+    )
+}
+
+fn delivery_postings<S, V>(
+    universe: &UniverseBook,
+    holdings: &BTreeMap<String, S>,
+    reports: &SuccessorReports,
+    effective_at: i64,
+    known_at: i64,
+    versions: impl Fn(&S) -> &HoldingVintages<V>,
+    quantity: impl Fn(&V) -> Option<u32>,
 ) -> Result<Vec<SuccessorDeliveryPosting>, String> {
     let mut listings: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for (listing, change_id) in universe.delisting_ids() {
@@ -170,25 +206,20 @@ fn delivery_postings(
         let Some(membership) = universe.for_listing_observed_by(listing, known_at) else {
             continue;
         };
-        let source = &holdings[listing];
-        let position = PositionSeries {
-            currency: source.currency.clone(),
-            quantities: source
-                .quantities
-                .range(..effective_at)
-                .filter_map(|(&effective, vintages)| {
-                    let visible: BTreeMap<_, _> = vintages
-                        .range(..=known_at)
-                        .map(|(&at, &qty)| (at, qty))
-                        .collect();
-                    (!visible.is_empty()).then_some((effective, visible))
-                })
-                .collect(),
-        };
+        let source = versions(&holdings[listing]);
+        let position: HoldingVintages<Option<u32>> = source
+            .range(..effective_at)
+            .filter_map(|(&effective, vintages)| {
+                let visible: BTreeMap<_, _> = vintages
+                    .range(..=known_at)
+                    .map(|(&at, row)| (at, quantity(row)))
+                    .collect();
+                (!visible.is_empty()).then_some((effective, visible))
+            })
+            .collect();
         let mut checkpoints: BTreeSet<_> = membership.checkpoints().into_iter().collect();
         checkpoints.extend(
             position
-                .quantities
                 .values()
                 .flat_map(|vintages| vintages.keys().copied()),
         );
@@ -200,7 +231,7 @@ fn delivery_postings(
             .range(first_possible_delivery..=known_at)
             .copied()
             .collect();
-        work += checkpoints.len() * (membership.report_count() + position.quantities.len());
+        work += checkpoints.len() * (membership.report_count() + position.len());
         if work > MAX_EVALUATIONS {
             return Err("Successor delivery replay exceeds two million membership and holding evaluations. Use fewer reports or an earlier knowledge cutoff.".into());
         }
@@ -213,7 +244,12 @@ fn delivery_postings(
                     return None;
                 }
                 let terms = reports.known_terms(&change.change_id, at)?;
-                let holding = position.position(Excluded(change.effective_at), at)?;
+                let holding = position.range(..change.effective_at).rev().find_map(
+                    |(&effective, vintages)| {
+                        let (&observed, &shares) = vintages.range(..=at).next_back()?;
+                        Some((effective, observed, shares?))
+                    },
+                )?;
                 let (shares, state) =
                     value_successor_shares(Some(holding.2), Some(terms), effective);
                 (state == SuccessorShareState::Delivered).then(|| DeliveredClaim {

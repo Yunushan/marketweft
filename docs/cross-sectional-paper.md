@@ -200,3 +200,16 @@ To reproduce the example, load the portable archive's **cross-section-membership
 - At 14:06:30, the late split raises the retired quantity to ten, and replay posts an additional 1000 USD. The linked dividend adjustment adds 2 USD.
 - At 14:07, the observed per-share change from 125 to 130 adds 50 USD. At 14:08, the delisting is canceled. Replay reverses 1300 USD and restores ten whole shares with 352.416667 of basis.
 - At 14:09, the split withdrawal restores two active shares with 211.45 of basis. Rewind to 14:06:29 to reproduce the original corporate cash export.
+
+## Strategy successor deliveries after split revisions
+
+Gross and reported-net strategies accept [successor share terms](paper-corporate-cash.md) through **Strategy successor share terms CSV**. Keep the ordinary delisting, cash terms and price inputs for the rest of the account. Successor claims carry their own observed terms and exact rational quantities. Their marked value contributes to ending equity when the successor has a visible close. The account tracks successor claims separately from positions opened by fills.
+
+The **Strategy successor delivery journal** records deliveries once the reported schedule and observation allow them. It preserves each original posting and adds a signed difference when a split revision changes the pre-delisting holding. Each entry identifies the holding's effective time, when that quantity became known and the receipt that supplies the evidence. If terms are revised or canceled later, replay applies the difference at that observation. The same rule applies when a delisting is canceled. Earlier cutoffs reproduce the original delivery and its receipt.
+
+Use the preceding delisting example and also upload **cross-section-return-successors.csv** from the portable archive. Keep the effective cutoff at 14:04 UTC on June 2, 2025.
+
+- At knowledge 14:05:29 the successor terms are still unknown. At 14:05:30 they become visible. The original two-share holding delivers 2/3 successor shares, marked at 68 USD.
+- At 14:06:30 the late split makes the pre-delisting holding ten shares. A new journal entry adds 8/3 successor shares, bringing the delivered balance to 10/3 and its marked value to 340 USD.
+- At 14:07 the terms change to one successor share for every two old shares. The journal adds 5/3, leaving a balance of five. At 14:08 the delisting cancellation reverses all five shares and restores the original listing's revised position.
+- Rewind to 14:06:29 to reproduce the CSV containing the original 2/3 delivery.
