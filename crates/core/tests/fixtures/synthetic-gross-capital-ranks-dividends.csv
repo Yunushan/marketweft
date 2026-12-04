@@ -1,0 +1,2 @@
+listing_id,instrument,dividend_id,announced_at,ex_at,pay_at,observed_at,currency,amount_per_share
+A,DEMO:ALFA,DISTR-1,2025-06-02T14:00:00Z,2025-06-02T14:01:20Z,2025-06-02T14:07:00Z,2025-06-02T14:02:30Z,USD,0.5

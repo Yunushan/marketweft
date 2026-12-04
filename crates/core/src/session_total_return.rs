@@ -144,6 +144,7 @@ pub struct ObservedSessionTotalReturnComparison {
 enum Event<'a> {
     Split(&'a Split),
     Cash(&'a Dividend, Option<i64>),
+    CapitalReturn(&'a Dividend),
 }
 
 #[derive(Clone, Copy, Default)]
@@ -157,6 +158,7 @@ pub(crate) enum ReturnCashBasis {
 pub(crate) struct KnownReturnActions {
     splits: Vec<Split>,
     dividends: Option<std::sync::Arc<DividendBook>>,
+    capital_returns: Option<std::sync::Arc<DividendBook>>,
     basis: ReturnCashBasis,
 }
 
@@ -180,6 +182,7 @@ enum ReturnSplits {
 pub(crate) struct ReturnActionReports {
     splits: Option<ReturnSplits>,
     dividends: Option<std::sync::Arc<DividendBook>>,
+    capital_returns: Option<std::sync::Arc<DividendBook>>,
 }
 
 impl ReturnActionReports {
@@ -204,7 +207,16 @@ impl ReturnActionReports {
         let dividends = dividends
             .map(|csv| parse_return_dividends(csv, instrument).map(std::sync::Arc::new))
             .transpose()?;
-        Ok(Self { splits, dividends })
+        Ok(Self {
+            splits,
+            dividends,
+            capital_returns: None,
+        })
+    }
+
+    pub(crate) fn with_capital_returns(mut self, book: Option<&DividendBook>) -> Self {
+        self.capital_returns = book.cloned().map(std::sync::Arc::new);
+        self
     }
 
     pub(crate) fn known(&self, known: i64, basis: ReturnCashBasis) -> KnownReturnActions {
@@ -216,6 +228,7 @@ impl ReturnActionReports {
         KnownReturnActions {
             splits,
             dividends: self.dividends.clone(),
+            capital_returns: self.capital_returns.clone(),
             basis,
         }
     }
@@ -225,6 +238,8 @@ struct SessionReturnResult {
     observed: ObservedSessionTotalReturn,
     gross: Option<Ratio>,
     index: Option<u128>,
+    capital_return_count: u16,
+    capital_return_report_at: Option<i64>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -233,6 +248,8 @@ pub struct LinkedReturnWindow {
     pub percent: i128,
     pub split_count: u32,
     pub dividend_count: u32,
+    pub capital_return_count: u32,
+    pub capital_return_report_at: Option<i64>,
     pub split_report_at: Option<i64>,
     pub dividend_report_at: Option<i64>,
 }
@@ -283,6 +300,8 @@ pub(crate) fn linked_return_window(
         percent,
         split_count: 0,
         dividend_count: 0,
+        capital_return_count: 0,
+        capital_return_report_at: None,
         split_report_at: None,
         dividend_report_at: None,
     };
@@ -290,6 +309,10 @@ pub(crate) fn linked_return_window(
         let row = result.observed.row;
         window.split_count += u32::from(row.split_count);
         window.dividend_count += u32::from(row.dividend_count);
+        window.capital_return_count += u32::from(result.capital_return_count);
+        window.capital_return_report_at = window
+            .capital_return_report_at
+            .max(result.capital_return_report_at);
         window.split_report_at = window.split_report_at.max(row.split_report_at);
         window.dividend_report_at = window.dividend_report_at.max(row.dividend_report_at);
     }
@@ -300,7 +323,7 @@ impl Event<'_> {
     fn key(&self) -> (i64, u8) {
         match self {
             Event::Split(split) => (split.effective_at, 0),
-            Event::Cash(report, _) => (report.ex_at, 1),
+            Event::Cash(report, _) | Event::CapitalReturn(report) => (report.ex_at, 1),
         }
     }
 }
@@ -605,6 +628,13 @@ fn calculate_total_returns(
                 }),
         );
     }
+    if let Some(book) = &reports.capital_returns {
+        events.extend(
+            book.known_reports(known_through)
+                .filter(|report| report.ex_at <= known_through)
+                .map(Event::CapitalReturn),
+        );
+    }
     events.sort_by_key(Event::key);
     let interval = i64::from(interval_seconds);
     for split in &reports.splits {
@@ -732,6 +762,8 @@ fn calculate_total_returns(
             },
             gross: gross_ratio,
             index,
+            capital_return_count: adjustment.capital_return_count,
+            capital_return_report_at: adjustment.capital_return_report_at,
         });
         prior = current;
         prior_price_observation = current_price_observation;
@@ -795,6 +827,8 @@ struct SessionAdjustments {
     cash: Ratio,
     split_count: u16,
     dividend_count: u16,
+    capital_return_count: u16,
+    capital_return_report_at: Option<i64>,
     split_report_at: Option<i64>,
     dividend_report_at: Option<i64>,
     currency_mismatch: bool,
@@ -808,6 +842,8 @@ impl SessionAdjustments {
             cash: ZERO,
             split_count: 0,
             dividend_count: 0,
+            capital_return_count: 0,
+            capital_return_report_at: None,
             split_report_at: None,
             dividend_report_at: None,
             currency_mismatch: false,
@@ -833,24 +869,41 @@ impl SessionAdjustments {
                     result.dividend_count += 1;
                     result.dividend_report_at =
                         result.dividend_report_at.max(Some(report.observed_at));
-                    if report.currency != currency && *reinvested != Some(0) {
-                        result.currency_mismatch = true;
-                    } else if let Some(amount) = reinvested {
-                        result.cash = add(
-                            result.cash,
-                            Ratio {
-                                numerator: *amount as u128,
-                                denominator: 1,
-                            },
-                        )
-                        .ok_or(PRECISION_ERROR)?;
-                    } else {
-                        result.missing_withholding = true;
-                    }
+                    result.include_cash(report, *reinvested, currency)?;
+                }
+                Event::CapitalReturn(report) => {
+                    result.capital_return_count += 1;
+                    result.capital_return_report_at = result
+                        .capital_return_report_at
+                        .max(Some(report.observed_at));
+                    result.include_cash(report, Some(report.amount_per_share), currency)?;
                 }
             }
         }
         Ok(result)
+    }
+
+    fn include_cash(
+        &mut self,
+        report: &Dividend,
+        reinvested: Option<i64>,
+        currency: &str,
+    ) -> Result<(), String> {
+        if report.currency != currency && reinvested != Some(0) {
+            self.currency_mismatch = true;
+        } else if let Some(amount) = reinvested {
+            self.cash = add(
+                self.cash,
+                Ratio {
+                    numerator: amount as u128,
+                    denominator: 1,
+                },
+            )
+            .ok_or(PRECISION_ERROR)?;
+        } else {
+            self.missing_withholding = true;
+        }
+        Ok(())
     }
 
     fn gross_ratio(&self, prior: u128, current: u128) -> Result<Ratio, String> {

@@ -1,5 +1,10 @@
 # MarketWeft verification
 
+## 0.416.0 · Gross capital-return ranking
+
+- Rust verifies a missing close, stable decision prefixes, a same-time split, distinct earnings and capital-return reports, membership addition and removal, foreign-currency exclusion and an explicit zero revision. The strategy test checks that the new signal produces an accepted fill on subsequent raw liquidity.
+- The TypeScript SDK and offline Chromium verify the report time, rankings and selection evidence, including byte-identical ranking history CSV rewind. The portable archive includes the full fixture set.
+
 ## 0.415.0 · Split-aware strategy capital returns
 
 - Rust verifies the split-price and total-return paths across ex-time, receivable, payment, a late split and its withdrawal, a currency revision and explicit zero. A split and fill at the exact ex-time exercise the claim and receipt evidence.

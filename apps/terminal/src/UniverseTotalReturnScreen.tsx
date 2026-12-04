@@ -24,6 +24,7 @@ type Settings = {
   calendar: Source
   splits?: Source
   dividends?: Source
+  historyCapitalReturns?: Source
   currency: string
   baselineAt: string
   redistribute: boolean
@@ -113,6 +114,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
   const historySources = useMemo(() => settings && ({
     calendarCsv: settings.calendar.csv, currency: settings.currency,
     splitsCsv: settings.splits?.csv, dividendsCsv: settings.dividends?.csv,
+    capitalReturnsCsv: settings.historyCapitalReturns?.csv,
   }), [settings])
   const comparisonSources = useMemo(() => settings && provenance && ({
     membership, prices: settings.prices.csv, provenance,
@@ -176,11 +178,12 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
         setBusy(true)
         setError('')
         try {
-          const [calendar, explicitPrices, splits, dividends] = await Promise.all([
+          const [calendar, explicitPrices, splits, dividends, historyCapitalReturns] = await Promise.all([
             readSource(form.get('calendar'), 'Total-return calendar', 1),
             readSource(form.get('prices'), 'Total-return raw closes', 2),
             readSource(form.get('splits'), 'Universe split reports', 1),
             readSource(form.get('dividends'), 'Universe dividend reports', 1),
+            readSource(form.get('historyCapitalReturns'), 'Gross ranking history capital returns', 1),
           ])
           const raw = explicitPrices ?? prices
           if (!calendar || !raw) throw new Error('Supply a session calendar and raw close data.')
@@ -191,7 +194,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
             calendarCsv: calendar.csv, currency, baselineAt, effectiveAt: effective, knownAt: known,
             splitsCsv: splits?.csv, dividendsCsv: dividends?.csv,
           })
-          setApplied({ membership, prices: raw, calendar, splits, dividends, currency, baselineAt, redistribute: form.has('redistribute') })
+          setApplied({ membership, prices: raw, calendar, splits, dividends, historyCapitalReturns, currency, baselineAt, redistribute: form.has('redistribute') })
         } catch (cause) {
           setError(cause instanceof Error ? cause.message : 'Could not use these total-return sources.')
         } finally {
@@ -205,6 +208,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
         {prices && <p>With no closes file selected, use the loaded universe prices after confirming their raw basis.</p>}
         <label>Universe split reports CSV <input name="splits" type="file" accept=".csv,text/csv" disabled={busy} /></label>
         <label>Universe dividend reports CSV <input name="dividends" type="file" accept=".csv,text/csv" disabled={busy} /></label>
+        <label>Gross ranking history capital returns CSV <input name="historyCapitalReturns" type="file" accept=".csv,text/csv" disabled={busy} /></label>
         <label><input type="checkbox" name="authorized" required disabled={busy} /> The closes are raw in the selected currency, and I may display and analyze these sources.</label>
         <label><input type="checkbox" name="redistribute" disabled={busy} /> I may redistribute the evidence from every selected source.</label>
         <button className="outline" disabled={busy}>Apply total-return sources</button>
@@ -235,7 +239,7 @@ export function UniverseTotalReturnScreen({ core, membership, membershipSource, 
       </details>
       {settings && provenance && historySources && <UniverseReturnHistory core={core} membership={membership}
         prices={settings.prices.csv} provenance={provenance} throughAt={effective} knownAt={known}
-        sources={historySources} />}
+        sources={historySources} capitalReturnSource={settings.historyCapitalReturns?.source} />}
       {comparisonSources && <UniverseTotalReturnComparison core={core} sources={comparisonSources}
         current={{ effective, known }} />}
     </>}

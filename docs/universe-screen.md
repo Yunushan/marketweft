@@ -166,3 +166,18 @@ Each decision uses its scheduled close for both effective and knowledge time. Th
 For the synthetic ranking demo on June 2, 2025, set the first decision to 14:05 UTC, the last to 14:25 UTC and the lookback to one session. At 14:10 knowledge, the history has two decisions. ALFA is the sole member at 14:05. BETA joins by 14:10 and is unranked because its close arrives at 14:12. Advance knowledge to 14:30 to reveal four decisions. Both listings rank at 14:20. At 14:25 ALFA's removal is known and BETA's close is missing, so the decision has zero ranked and one unranked listing. Rewinding to 14:10 reproduces the first download.
 
 Run the same signals against a split-aware ledger in [Total-return paper strategies](cross-sectional-paper.md#total-return-paper-strategies).
+
+## Gross ranking history with capital returns
+
+Load a **Gross ranking history capital returns CSV** with the raw closes, session calendar and any split and dividend reports. The capital-return source uses the [paper capital-return CSV](paper-corporate-cash.md#paper-capital-returns) format. Run **Total-return ranking history** with **History return basis** set to **Gross**. An authorization to export every selected source is required for the history CSV.
+
+Each decision uses the latest terms known at its own close. The engine reinvests same-currency capital returns at the applicable ex-time close, alongside ordinary dividends. If a split takes effect at the same time, both distributions use post-split units. A foreign-currency positive payment leaves the affected listing unranked. An explicit zero revision removes the cash amount and retains its latest observation as evidence. The history records the capital-return source, action count and latest observation separately from dividends.
+
+Load the portable archive's **gross-capital-ranks-membership.csv** and **gross-capital-ranks-prices.csv** in Universe Replay. Use the matching calendar, splits, dividends and capital-return sources. Set the first decision to 14:02 UTC, the effective cutoff to 14:04 UTC and the lookback to two sessions on June 2, 2025.
+
+- At 14:02, A is the sole ranked listing with −1%. B's close arrives at 14:02:15, after that decision.
+- At 14:03, A ranks first at 4%. The late reports contribute one dividend and one capital return. B ranks second and newly added C ranks third.
+- At 14:04, B has left the universe. A's positive EUR capital return leaves it unranked, and C is the sole ranked listing.
+- Rewind the knowledge cutoff to 14:02:29 to reproduce the first decision and its CSV.
+
+The same fixture can drive [gross paper strategy replay](cross-sectional-paper.md#strategy-gross-capital-return-rankings).

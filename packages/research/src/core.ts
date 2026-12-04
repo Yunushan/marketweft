@@ -727,6 +727,7 @@ export type UniverseReturnHistoryQuery = Omit<UniverseTotalReturnQuery, 'baselin
   lookbackSessions: number;
   topListings: number;
   net: boolean;
+  capitalReturnsCsv?: string;
 };
 
 export type UniverseReturnDecision = {
@@ -745,6 +746,8 @@ export type UniverseTotalReturnWindow = {
   dividendCount: number;
   splitReportAt: number | null;
   dividendReportAt: number | null;
+  capitalReturnCount?: number;
+  capitalReturnReportAt?: number;
 };
 
 export type UniverseTotalReturnRow = {
@@ -1263,7 +1266,7 @@ export interface CrossSectionSuccessorClaim {
 }
 
 export type CrossSectionTotalReturnSources = Pick<UniverseReturnHistoryQuery,
-  'lookbackSessions' | 'calendarCsv' | 'currency' | 'net' | 'splitsCsv' | 'dividendsCsv'> & { settlementsCsv?: string; delistingsCsv?: string; successorSharesCsv?: string; capitalReturnsCsv?: string };
+  'lookbackSessions' | 'calendarCsv' | 'currency' | 'net' | 'splitsCsv' | 'dividendsCsv'> & { settlementsCsv?: string; delistingsCsv?: string; successorSharesCsv?: string; capitalReturnsCsv?: string; rankCapitalReturns?: boolean };
 
 export interface CrossSectionTotalReturnSelection {
   at: number;
@@ -2463,6 +2466,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_universe_screen_report(membershipBytes: number): number;
   mw_compare_universe_total_return_ranks(membershipBytes: number, priceBytes: number, calendarBytes: number,
     splitBytes: number, net: number): number;
+  mw_universe_total_return_history_with_capital_returns(membershipBytes: number, priceBytes: number,
+    calendarBytes: number, splitBytes: number, capitalReturnBytes: number, lookbackSessions: number, topListings: number, net: number): number;
   mw_universe_total_return_history(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number,
     lookbackSessions: number, topListings: number, net: number): number;
   mw_universe_total_return_screen(membershipBytes: number, priceBytes: number, calendarBytes: number, splitBytes: number): number;
@@ -2510,6 +2515,9 @@ interface MarketExports extends WebAssembly.Exports {
   mw_paper_depth_index(controlsBytes: number): number;
   mw_paper_depth_replay(controlsBytes: number): number;
   mw_cross_section_split_settlements(membership: number, prices: number, splits: number, settlements: number): number;
+  mw_cross_section_total_return_rank_capital_returns(membership: number, prices: number, calendar: number, splits: number,
+    dividends: number, settlements: number, delistings: number, successors: number, capitalReturns: number,
+    lookbackSessions: number, net: number, rankCapitalReturns: number): number;
   mw_cross_section_total_return_with_capital_returns(membership: number, prices: number, calendar: number, splits: number,
     dividends: number, settlements: number, delistings: number, successors: number, capitalReturns: number, lookbackSessions: number, net: number): number;
   mw_cross_section_split_capital_returns(membership: number, prices: number, splits: number, settlements: number, capitalReturns: number): number;
@@ -3154,12 +3162,12 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     textInput([...times, files.join('')].join('\n'));
   }
 
-  function totalReturnScreenInput(membership: string, prices: string, query: UniverseTotalReturnQuery, sectors = '', after?: ScreenCutoff) {
+  function totalReturnScreenInput(membership: string, prices: string, query: UniverseTotalReturnQuery, sectors = '', after?: ScreenCutoff, capitalReturns = '') {
     const { calendarCsv, currency, baselineAt, effectiveAt, knownAt, splitsCsv = '', dividendsCsv = '' } = query;
     if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
     const times = [baselineAt, effectiveAt, knownAt];
     if (after) times.push(after.effective, after.known);
-    screenInput(times, currency + '\n', sectors, membership, prices, calendarCsv, splitsCsv, dividendsCsv);
+    screenInput(times, currency + '\n', sectors, membership, prices, calendarCsv, splitsCsv, dividendsCsv, capitalReturns);
     return [encoder.encode(membership).length, encoder.encode(prices).length,
       encoder.encode(calendarCsv).length, encoder.encode(splitsCsv).length] as const;
   }
@@ -3168,6 +3176,18 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
   const optionalHeatmapBigInt = (value: string) => value === '' ? null : BigInt(value);
 
   function decodeReturnRankFields(fields: string[], allowNet = false): UniverseNetTotalReturnRow {
+    let capitalEvidence: Pick<UniverseTotalReturnWindow, 'capitalReturnCount' | 'capitalReturnReportAt'> = {};
+    const extension = fields.at(-1);
+    if (extension?.startsWith('K,')) {
+      const [, rawCount, rawObserved, ...extra] = extension.split(',');
+      const count = Number(rawCount);
+      const observed = Number(rawObserved);
+      if (extra.length || !rawObserved || !Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(observed)) {
+        throw new Error('Invalid capital-return evidence from the calculation engine.');
+      }
+      capitalEvidence = { capitalReturnCount: count, capitalReturnReportAt: observed };
+      fields = fields.slice(0, -1);
+    }
     const [listingId, instrument, changeId, effective, observed, rank, status, missing, baseline, current,
       index, percent, splitCount, dividendCount, splitAt, dividendAt] = fields;
     const rankFields = allowNet ? 17 : 16;
@@ -3194,6 +3214,7 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       window: index === '' ? null : {
         indexTicks: BigInt(index), percentTicks: BigInt(percent), splitCount: Number(splitCount),
         dividendCount: Number(dividendCount), splitReportAt: optionalHeatmapNumber(splitAt), dividendReportAt: optionalHeatmapNumber(dividendAt),
+        ...capitalEvidence,
       },
     };
   }
@@ -5772,13 +5793,19 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         rows: decodeScreenRows(text.slice(firstBreak + 1)) };
     },
     universeTotalReturnHistory(membership, prices, query) {
-      const { fromAt, throughAt, lookbackSessions, topListings, net } = query;
+      const { fromAt, throughAt, lookbackSessions, topListings, net, capitalReturnsCsv = '' } = query;
       if (!Number.isInteger(lookbackSessions) || lookbackSessions < 1 || lookbackSessions > 252 ||
           !Number.isInteger(topListings) || topListings < 1 || topListings > 64) {
         throw new Error('Use 1–252 lookback sessions and 1–64 top listings.');
       }
-      const sizes = totalReturnScreenInput(membership, prices, { ...query, baselineAt: fromAt, effectiveAt: throughAt });
-      const text = decoder.decode(output(api.mw_universe_total_return_history(...sizes, lookbackSessions, topListings, Number(net))));
+      const sizes = totalReturnScreenInput(membership, prices,
+        { ...query, baselineAt: fromAt, effectiveAt: throughAt }, '', undefined, capitalReturnsCsv);
+      const result = capitalReturnsCsv
+        ? api.mw_universe_total_return_history_with_capital_returns(
+          ...sizes, encoder.encode(capitalReturnsCsv).length, lookbackSessions, topListings, Number(net),
+        )
+        : api.mw_universe_total_return_history(...sizes, lookbackSessions, topListings, Number(net));
+      const text = decoder.decode(output(result));
       const decisions: UniverseReturnDecision[] = [];
       for (const line of text.slice(0, -1).split('\n').filter(Boolean)) {
         const [tag, ...fields] = line.split('\t');
@@ -5931,7 +5958,7 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       });
     },
     crossSectionTotalReturnReplay(membership, prices, liquidity, from, through, known, config, sources) {
-      const { currency, calendarCsv, lookbackSessions, net, splitsCsv = '', dividendsCsv = '', settlementsCsv = '', delistingsCsv = '', successorSharesCsv = '', capitalReturnsCsv = '' } = sources;
+      const { currency, calendarCsv, lookbackSessions, net, splitsCsv = '', dividendsCsv = '', settlementsCsv = '', delistingsCsv = '', successorSharesCsv = '', capitalReturnsCsv = '', rankCapitalReturns = false } = sources;
       if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Use a three-letter uppercase quote currency.');
       if (!Number.isInteger(lookbackSessions) || lookbackSessions < 1 || lookbackSessions > 252) {
         throw new Error('Use 1–252 lookback sessions.');
@@ -5943,7 +5970,12 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         encoder.encode(splitsCsv).length, encoder.encode(dividendsCsv).length, encoder.encode(settlementsCsv).length,
       ] as const;
       let result: number;
-      if (capitalReturnsCsv) {
+      if (rankCapitalReturns) {
+        result = api.mw_cross_section_total_return_rank_capital_returns(
+          ...lengths, encoder.encode(delistingsCsv).length, encoder.encode(successorSharesCsv).length,
+          encoder.encode(capitalReturnsCsv).length, lookbackSessions, Number(net), 1,
+        );
+      } else if (capitalReturnsCsv) {
         result = api.mw_cross_section_total_return_with_capital_returns(
           ...lengths, encoder.encode(delistingsCsv).length, encoder.encode(successorSharesCsv).length,
           encoder.encode(capitalReturnsCsv).length, lookbackSessions, Number(net),

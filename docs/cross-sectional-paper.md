@@ -216,7 +216,7 @@ Use the preceding delisting example and also upload **cross-section-return-succe
 
 ## Strategy capital returns after split revisions
 
-Split-adjusted price, gross total-return and reported-net total-return strategies accept the [paper capital-return terms](paper-corporate-cash.md#paper-capital-returns) format through **Strategy capital returns CSV**. These terms supply gross distributions for the paper account. Strategy rankings use their existing price and dividend inputs. Acquisition basis follows the existing fill and split rules.
+Split-adjusted price, gross total-return and reported-net total-return strategies accept the [paper capital-return terms](paper-corporate-cash.md#paper-capital-returns) format through **Strategy capital returns CSV**. These terms supply gross distributions for the paper account. Gross strategies can also use the reports for [ranking](#strategy-gross-capital-return-rankings). Acquisition basis follows the existing fill and split rules.
 
 The claim uses the holding immediately before the ex-time, in post-split units if a split takes effect in the same second. A fill priced at that boundary follows the entitlement calculation. The claim and payment use the same quantity and the claim links to the holding receipt. A late split that changes an already paid claim preserves the original cash receipt and posts the difference at the split report's observation. A same-currency receivable contributes to equity until payment. Currency revisions record the reversal and the replacement separately, and foreign movements retain their currency without increasing available account cash.
 
@@ -226,3 +226,9 @@ Use the preceding delisting example and upload **cross-section-return-capital-re
 - At 14:06:30 the late split makes twelve shares eligible at the ex-time. The claim becomes 30 USD, and a separate receipt credits the additional 22.5 USD.
 - At 14:07 a revision changes the currency and per-share amount. Replay reverses 30 USD and records a 36.000012 EUR movement. At 14:07:30 the zero revision reverses the EUR movement.
 - Rewind to 14:06:29 to reproduce the original capital-return CSV. The split-adjusted price strategy uses the same entitlement and payment rules.
+
+## Strategy gross capital-return rankings
+
+Select **Gross total return**, supply **Strategy capital returns CSV**, and check **Include capital returns in gross rankings** to use the [gross rank signal](universe-screen.md#gross-ranking-history-with-capital-returns). The ledger uses the same file for dated capital-return claims and payments. Signal reinvestment occurs at the applicable close, while paper cash posts under the payment and observation cutoffs.
+
+Use the gross ranking history fixtures and **gross-capital-ranks-liquidity.csv**. Start at the 14:02 UTC close with a two-session lookback. The first decision still picks A with B unranked. Including capital returns makes A the 14:03 selection, and replay fills four shares from the later raw liquidity. The strategy export records the ranking source and the capital-return observation for that decision.

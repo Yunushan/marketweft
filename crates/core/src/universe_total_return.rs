@@ -4,6 +4,7 @@ use crate::{
     dividend::{GROSS_HEADER, WITHHOLDING_HEADER},
     history::valid_second,
     parse_sessions, parse_universe,
+    portfolio::{parse_capital_return_reports, PortfolioIncomeReports},
     session_total_return::{
         linked_return_window, KnownReturnActions, LinkedReturnResult, ReturnActionReports,
         ReturnCashBasis,
@@ -240,7 +241,7 @@ impl<'a> PriceBook<'a> {
         let last = scheduled(effective_at)
             .map_err(|_| "Choose an effective time at an exact session close.")?;
         let sessions = &calendar[first..=last];
-        let reports = self.prepare_return_actions(splits_csv, dividends_csv)?;
+        let reports = self.prepare_return_actions(splits_csv, dividends_csv, None)?;
         self.rank_return_window(sessions, currency, known_at, basis, &reports)
     }
 
@@ -249,6 +250,27 @@ impl<'a> PriceBook<'a> {
         &self,
         query: UniverseReturnHistoryQuery<'_>,
     ) -> Result<Vec<UniverseReturnDecision<'a>>, String> {
+        self.ranking_history_with_capital_reports(query, None)
+    }
+
+    /// Reinvest reported capital returns in gross historical ranking windows.
+    pub fn gross_ranking_history_with_capital_returns(
+        &self,
+        query: UniverseReturnHistoryQuery<'_>,
+        capital_returns_csv: &str,
+    ) -> Result<Vec<UniverseReturnDecision<'a>>, String> {
+        let reports = parse_capital_return_reports(self.universe, capital_returns_csv)?;
+        self.ranking_history_with_capital_reports(query, Some(&reports))
+    }
+
+    pub(crate) fn ranking_history_with_capital_reports(
+        &self,
+        query: UniverseReturnHistoryQuery<'_>,
+        capital_returns: Option<&PortfolioIncomeReports>,
+    ) -> Result<Vec<UniverseReturnDecision<'a>>, String> {
+        if query.net && capital_returns.is_some() {
+            return Err("Use gross return rankings with the capital-return amount reports.".into());
+        }
         if !valid_currency(query.currency)
             || ![query.from_at, query.through_at, query.known_at]
                 .into_iter()
@@ -279,7 +301,8 @@ impl<'a> PriceBook<'a> {
                 "Ranking history exceeds eight million membership and session evaluations.".into(),
             );
         }
-        let reports = self.prepare_return_actions(query.splits_csv, query.dividends_csv)?;
+        let reports =
+            self.prepare_return_actions(query.splits_csv, query.dividends_csv, capital_returns)?;
         let basis = if query.net {
             ReturnCashBasis::ReportedNet
         } else {
@@ -309,6 +332,7 @@ impl<'a> PriceBook<'a> {
         &self,
         splits_csv: Option<&'s str>,
         dividends_csv: Option<&'s str>,
+        capital_returns: Option<&'s PortfolioIncomeReports>,
     ) -> Result<BTreeMap<&'s str, ReturnActionReports>, String> {
         let instruments = self.universe.listing_instruments();
         let split_groups = reports_by_listing(
@@ -323,9 +347,14 @@ impl<'a> PriceBook<'a> {
             [GROSS_HEADER, WITHHOLDING_HEADER],
             "dividend",
         )?;
+        let capital_groups: BTreeMap<_, _> = capital_returns
+            .into_iter()
+            .flat_map(PortfolioIncomeReports::dividend_books)
+            .collect();
         split_groups
             .keys()
             .chain(dividend_groups.keys())
+            .chain(capital_groups.keys())
             .copied()
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -333,7 +362,12 @@ impl<'a> PriceBook<'a> {
                 let splits = split_groups.get(id).map(String::as_str);
                 let dividends = dividend_groups.get(id).map(String::as_str);
                 ReturnActionReports::parse(instruments[id], splits, dividends)
-                    .map(|reports| (id, reports))
+                    .map(|reports| {
+                        (
+                            id,
+                            reports.with_capital_returns(capital_groups.get(id).copied()),
+                        )
+                    })
                     .map_err(|message| format!("Listing {id}: {message}"))
             })
             .collect()
@@ -544,6 +578,14 @@ pub(crate) fn append_rank_row(
         }
     }
     crate::screen::append_withdrawal_times(output, &[row.missing_close_withdrawn_at]);
+    let capital_evidence = row.window.as_ref().and_then(|window| {
+        window
+            .capital_return_report_at
+            .map(|at| (window.capital_return_count, at))
+    });
+    if let Some((count, at)) = capital_evidence {
+        write!(output, "\tK,{count},{at}").unwrap();
+    }
     output.push('\n');
 }
 

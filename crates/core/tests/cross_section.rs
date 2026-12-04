@@ -15,6 +15,139 @@ const SUCCESSORS: &str = include_str!("fixtures/synthetic-paper-successor-shares
 const CAPITAL_RETURNS: &str = include_str!("fixtures/synthetic-paper-capital-returns.csv");
 
 #[test]
+fn gross_capital_return_reports_choose_future_signals_without_rewriting_the_earlier_decision() {
+    use marketweft_core::{
+        CrossSectionTotalReturnActions, CrossSectionTotalReturnSources, UniverseReturnHistoryQuery,
+    };
+    let universe = parse_universe(include_str!(
+        "fixtures/synthetic-gross-capital-ranks-membership.csv"
+    ))
+    .unwrap();
+    let prices = PriceBook::parse(
+        &universe,
+        include_str!("fixtures/synthetic-gross-capital-ranks-prices.csv"),
+    )
+    .unwrap();
+    let liquidity = LiquidityTape::parse(
+        &universe,
+        include_str!("fixtures/synthetic-gross-capital-ranks-liquidity.csv"),
+    )
+    .unwrap();
+    let start = universe.checkpoints()[0];
+    let calendar = include_str!("fixtures/synthetic-gross-capital-ranks-calendar.csv");
+    let splits = include_str!("fixtures/synthetic-gross-capital-ranks-splits.csv");
+    let dividends = include_str!("fixtures/synthetic-gross-capital-ranks-dividends.csv");
+    let capital = include_str!("fixtures/synthetic-gross-capital-ranks-capital-returns.csv");
+    let query = |known| UniverseReturnHistoryQuery {
+        calendar_csv: calendar,
+        currency: "USD",
+        from_at: start + 120,
+        through_at: start + 240,
+        known_at: start + known,
+        splits_csv: Some(splits),
+        dividends_csv: Some(dividends),
+        lookback_sessions: 2,
+        top_listings: 4,
+        net: false,
+    };
+    let early = prices
+        .gross_ranking_history_with_capital_returns(query(149), capital)
+        .unwrap();
+    let baseline = prices.total_return_ranking_history(query(240)).unwrap();
+    let revised = prices
+        .gross_ranking_history_with_capital_returns(query(240), capital)
+        .unwrap();
+    assert_eq!(early.len(), 1);
+    assert_eq!((early[0].ranked, early[0].unranked), (1, 1));
+    assert_eq!(early[0], revised[0]);
+    assert_eq!(early[0].selected[0].listing.listing_id, "A");
+    assert_eq!(
+        early[0].selected[0]
+            .window
+            .as_ref()
+            .unwrap()
+            .capital_return_count,
+        0
+    );
+    assert_eq!(baseline[1].selected[0].listing.listing_id, "B");
+    assert_eq!(
+        revised[1]
+            .selected
+            .iter()
+            .map(|row| row.listing.listing_id.as_str())
+            .collect::<Vec<_>>(),
+        ["A", "B", "C"]
+    );
+    let window = revised[1].selected[0].window.as_ref().unwrap();
+    assert_eq!(window.percent, 4_000_000);
+    assert_eq!(window.capital_return_count, 1);
+    assert_eq!(window.dividend_count, 1);
+    assert_eq!(window.capital_return_report_at, Some(start + 150));
+    assert_eq!((revised[2].ranked, revised[2].unranked), (1, 1));
+    assert_eq!(revised[2].selected[0].listing.listing_id, "C");
+    let zero = capital.replace("EUR,1", "EUR,0");
+    let zero = prices
+        .gross_ranking_history_with_capital_returns(query(240), &zero)
+        .unwrap();
+    let zero_window = zero[2].selected[1].window.as_ref().unwrap();
+    assert_eq!(zero_window.percent, 0);
+    assert_eq!(zero_window.capital_return_report_at, Some(start + 210));
+    let canceled = format!("{capital}CAP,A,DISTR-1,2025-06-02T14:00:00Z,2025-06-02T14:01:20Z,2025-06-02T14:06:00Z,2025-06-02T14:02:45Z,USD,0\n");
+    let canceled = prices
+        .gross_ranking_history_with_capital_returns(query(240), &canceled)
+        .unwrap();
+    assert_eq!(canceled[1].selected[0].listing.listing_id, "B");
+    assert!(prices
+        .gross_ranking_history_with_capital_returns(
+            UniverseReturnHistoryQuery {
+                net: true,
+                ..query(240)
+            },
+            capital
+        )
+        .is_err());
+
+    let config = CrossSectionConfig {
+        from_at: start + 120,
+        through_at: start + 240,
+        known_at: start + 240,
+        ..settings(start, 4)
+    };
+    let sources = CrossSectionTotalReturnSources {
+        calendar_csv: calendar,
+        currency: "USD",
+        splits_csv: Some(splits),
+        dividends_csv: Some(dividends),
+        lookback_sessions: 2,
+        net: false,
+    };
+    let without = prices
+        .cross_section_total_return_with_capital_returns(
+            &liquidity,
+            config,
+            sources,
+            CrossSectionTotalReturnActions::default(),
+            Some(capital),
+        )
+        .unwrap();
+    let with = prices
+        .cross_section_gross_rank_with_capital_returns(
+            &liquidity,
+            config,
+            sources,
+            CrossSectionTotalReturnActions::default(),
+            capital,
+        )
+        .unwrap();
+    assert_eq!(with.replay.decisions[0], without.replay.decisions[0]);
+    assert_eq!(without.replay.decisions[1].selected, ["B"]);
+    assert_eq!(with.replay.decisions[1].selected, ["A"]);
+    assert!(without.replay.positions.is_empty());
+    assert_eq!(with.replay.positions[0].shares, 4);
+    assert!(with.replay.capital_return_postings.is_empty());
+}
+
+#[test]
 fn split_rankings_agree_on_capital_returns_at_the_ex_boundary_and_after_late_reports() {
     use marketweft_core::{CrossSectionTotalReturnActions, CrossSectionTotalReturnSources};
     let universe = parse_universe(MEMBERSHIP).unwrap();

@@ -1466,6 +1466,29 @@ pub extern "C" fn mw_universe_total_return_history(
     top_listings: usize,
     net: u32,
 ) -> u32 {
+    mw_universe_total_return_history_with_capital_returns(
+        membership_bytes,
+        price_bytes,
+        calendar_bytes,
+        split_bytes,
+        0,
+        lookback_sessions,
+        top_listings,
+        net,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_universe_total_return_history_with_capital_returns(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    capital_return_bytes: usize,
+    lookback_sessions: usize,
+    top_listings: usize,
+    net: u32,
+) -> u32 {
     process(|input| {
         use std::fmt::Write;
         let basis = match net {
@@ -1477,6 +1500,13 @@ pub extern "C" fn mw_universe_total_return_history(
         let (currency, csvs) = csvs
             .split_once('\n')
             .ok_or("Supply the quote currency and universe CSVs.")?;
+        let capital_start = csvs
+            .len()
+            .checked_sub(capital_return_bytes)
+            .ok_or("Invalid capital return report boundary.")?;
+        let (csvs, capital_returns) = csvs
+            .split_at_checked(capital_start)
+            .ok_or("Invalid capital return report boundary.")?;
         let (membership, prices, query) = crate::universe_total_return::screen_sources(
             csvs,
             [membership_bytes, price_bytes, calendar_bytes, split_bytes],
@@ -1485,7 +1515,7 @@ pub extern "C" fn mw_universe_total_return_history(
         )?;
         let universe = parse_universe(membership)?;
         let prices = PriceBook::parse(&universe, prices)?;
-        let decisions = prices.total_return_ranking_history(crate::UniverseReturnHistoryQuery {
+        let history = crate::UniverseReturnHistoryQuery {
             calendar_csv: query.calendar_csv,
             currency,
             from_at: times[0],
@@ -1496,7 +1526,12 @@ pub extern "C" fn mw_universe_total_return_history(
             lookback_sessions,
             top_listings,
             net: net == 1,
-        })?;
+        };
+        let decisions = if capital_returns.is_empty() {
+            prices.total_return_ranking_history(history)?
+        } else {
+            prices.gross_ranking_history_with_capital_returns(history, capital_returns)?
+        };
         let mut output = String::new();
         for decision in decisions {
             writeln!(
@@ -2176,9 +2211,43 @@ pub extern "C" fn mw_cross_section_total_return_with_capital_returns(
     lookback_sessions: usize,
     net: u32,
 ) -> u32 {
+    mw_cross_section_total_return_rank_capital_returns(
+        membership_bytes,
+        price_bytes,
+        calendar_bytes,
+        split_bytes,
+        dividend_bytes,
+        settlement_bytes,
+        delisting_bytes,
+        successor_bytes,
+        capital_return_bytes,
+        lookback_sessions,
+        net,
+        0,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn mw_cross_section_total_return_rank_capital_returns(
+    membership_bytes: usize,
+    price_bytes: usize,
+    calendar_bytes: usize,
+    split_bytes: usize,
+    dividend_bytes: usize,
+    settlement_bytes: usize,
+    delisting_bytes: usize,
+    successor_bytes: usize,
+    capital_return_bytes: usize,
+    lookback_sessions: usize,
+    net: u32,
+    rank_capital_returns: u32,
+) -> u32 {
     process(|input| {
         if net > 1 {
             return Err("Choose gross or reported-net total returns.".into());
+        }
+        if rank_capital_returns > 1 || (rank_capital_returns == 1 && capital_return_bytes == 0) {
+            return Err("Supply capital return reports for the gross ranking signal.".into());
         }
         cross_section_input(
             input,
@@ -2197,6 +2266,7 @@ pub extern "C" fn mw_cross_section_total_return_with_capital_returns(
                 ],
                 lookback_sessions,
                 net: net == 1,
+                rank_capital_returns: rank_capital_returns == 1,
             },
         )
     })
@@ -2242,6 +2312,7 @@ enum CrossSectionOutput {
         lengths: [usize; 7],
         lookback_sessions: usize,
         net: bool,
+        rank_capital_returns: bool,
     },
     Splits(usize),
     SplitCash(usize, usize, usize),
@@ -2321,6 +2392,7 @@ fn cross_section_input(
         lengths: [calendar, splits, dividends, settlements, delistings, successors, capital_returns],
         lookback_sessions,
         net,
+        rank_capital_returns,
     } = mode
     {
         use std::fmt::Write;
@@ -2346,24 +2418,36 @@ fn cross_section_input(
             .split_at_checked(capital_returns)
             .ok_or("Invalid capital return report boundary.")?;
         let tape = crate::LiquidityTape::parse(&universe, liquidity)?;
-        let result = book.cross_section_total_return_with_capital_returns(
-            &tape,
-            query,
-            crate::CrossSectionTotalReturnSources {
-                calendar_csv,
-                currency,
-                lookback_sessions,
-                net,
-                splits_csv: (!splits.is_empty()).then_some(splits),
-                dividends_csv: (!dividends.is_empty()).then_some(dividends),
-            },
-            crate::CrossSectionTotalReturnActions {
-                settlements_csv: (!settlements.is_empty()).then_some(settlements),
-                delistings_csv: (!delistings.is_empty()).then_some(delistings),
-                successor_shares_csv: (!successors.is_empty()).then_some(successors),
-            },
-            (!capital_returns.is_empty()).then_some(capital_returns),
-        )?;
+        let sources = crate::CrossSectionTotalReturnSources {
+            calendar_csv,
+            currency,
+            lookback_sessions,
+            net,
+            splits_csv: (!splits.is_empty()).then_some(splits),
+            dividends_csv: (!dividends.is_empty()).then_some(dividends),
+        };
+        let actions = crate::CrossSectionTotalReturnActions {
+            settlements_csv: (!settlements.is_empty()).then_some(settlements),
+            delistings_csv: (!delistings.is_empty()).then_some(delistings),
+            successor_shares_csv: (!successors.is_empty()).then_some(successors),
+        };
+        let result = if rank_capital_returns {
+            book.cross_section_gross_rank_with_capital_returns(
+                &tape,
+                query,
+                sources,
+                actions,
+                capital_returns,
+            )?
+        } else {
+            book.cross_section_total_return_with_capital_returns(
+                &tape,
+                query,
+                sources,
+                actions,
+                (!capital_returns.is_empty()).then_some(capital_returns),
+            )?
+        };
         let basis = if net {
             ReturnCashBasis::ReportedNet
         } else {

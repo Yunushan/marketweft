@@ -103,6 +103,44 @@ impl<'a> PriceBook<'a> {
         actions: CrossSectionTotalReturnActions<'_>,
         capital_returns: Option<&str>,
     ) -> Result<CrossSectionTotalReturnReport<'a>, String> {
+        self.cross_section_total_return_with_rank_inputs(
+            liquidity,
+            config,
+            sources,
+            actions,
+            capital_returns,
+            false,
+        )
+    }
+
+    /// Reinvest capital returns in the ranking signal and replay payments in the paper ledger.
+    pub fn cross_section_gross_rank_with_capital_returns(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        sources: CrossSectionTotalReturnSources<'_>,
+        actions: CrossSectionTotalReturnActions<'_>,
+        capital_returns: &str,
+    ) -> Result<CrossSectionTotalReturnReport<'a>, String> {
+        self.cross_section_total_return_with_rank_inputs(
+            liquidity,
+            config,
+            sources,
+            actions,
+            Some(capital_returns),
+            true,
+        )
+    }
+
+    fn cross_section_total_return_with_rank_inputs(
+        &self,
+        liquidity: &LiquidityTape,
+        config: CrossSectionConfig,
+        sources: CrossSectionTotalReturnSources<'_>,
+        actions: CrossSectionTotalReturnActions<'_>,
+        capital_returns: Option<&str>,
+        rank_capital_returns: bool,
+    ) -> Result<CrossSectionTotalReturnReport<'a>, String> {
         let CrossSectionTotalReturnActions {
             settlements_csv: settlements,
             delistings_csv: delistings,
@@ -112,18 +150,25 @@ impl<'a> PriceBook<'a> {
             return Err("Supply split reports when providing cash-in-lieu reports.".into());
         }
         config.validate_order_settings()?;
-        let decisions = self.total_return_ranking_history(UniverseReturnHistoryQuery {
-            calendar_csv: sources.calendar_csv,
-            currency: sources.currency,
-            from_at: config.from_at,
-            through_at: config.through_at,
-            known_at: config.known_at,
-            splits_csv: sources.splits_csv,
-            dividends_csv: sources.dividends_csv,
-            lookback_sessions: sources.lookback_sessions,
-            top_listings: config.top_listings,
-            net: sources.net,
-        })?;
+        let capital_returns = capital_returns
+            .map(|csv| parse_capital_return_reports(self.universe, csv))
+            .transpose()?;
+        let rank_returns = capital_returns.as_ref().filter(|_| rank_capital_returns);
+        let decisions = self.ranking_history_with_capital_reports(
+            UniverseReturnHistoryQuery {
+                calendar_csv: sources.calendar_csv,
+                currency: sources.currency,
+                from_at: config.from_at,
+                through_at: config.through_at,
+                known_at: config.known_at,
+                splits_csv: sources.splits_csv,
+                dividends_csv: sources.dividends_csv,
+                lookback_sessions: sources.lookback_sessions,
+                top_listings: config.top_listings,
+                net: sources.net,
+            },
+            rank_returns,
+        )?;
         let splits = sources
             .splits_csv
             .map(|csv| {
@@ -153,9 +198,7 @@ impl<'a> PriceBook<'a> {
             };
             Ok::<_, String>(CorporateReports {
                 income,
-                capital_returns: capital_returns
-                    .map(|csv| parse_capital_return_reports(self.universe, csv))
-                    .transpose()?,
+                capital_returns,
                 delistings,
                 successors: successors
                     .map(|csv| parse_successor_terms(self.universe, csv))

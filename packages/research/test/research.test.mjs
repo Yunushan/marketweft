@@ -2255,3 +2255,46 @@ test('split-aware capital returns preserve paid receipts and record currency cha
     assert.deepEqual(run('06:29'), paid)
   }
 })
+
+test('gross capital-return ranking freezes earlier decisions and reports separate cash evidence', async () => {
+  const fixture = name => readFile(new URL('../../../crates/core/tests/fixtures/synthetic-gross-capital-ranks-' + name + '.csv', import.meta.url), 'utf8')
+  const [membership, prices, calendarCsv, splitsCsv, dividendsCsv, capitalReturnsCsv, liquidity] = await Promise.all([
+    'membership', 'prices', 'calendar', 'splits', 'dividends', 'capital-returns', 'liquidity',
+  ].map(fixture))
+  const engine = await createResearchEngine(wasm)
+  const at = time => '2025-06-02T14:' + time + 'Z'
+  const query = {
+    currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, fromAt: at('02:00'), throughAt: at('04:00'),
+    knownAt: at('04:00'), lookbackSessions: 2, topListings: 5, net: false,
+  }
+  const early = engine.universeTotalReturnHistory(membership, prices, { ...query, knownAt: at('02:29'), capitalReturnsCsv })
+  const baseline = engine.universeTotalReturnHistory(membership, prices, query)
+  const ranked = engine.universeTotalReturnHistory(membership, prices, { ...query, capitalReturnsCsv })
+  assert.deepEqual(early, ranked.slice(0, 1))
+  assert.equal(early[0].unranked, 1)
+  assert.equal(baseline[1].selected[0].listingId, 'B')
+  assert.deepEqual(ranked[1].selected.map(row => row.listingId), ['A', 'B', 'C'])
+  const [a] = ranked[1].selected
+  assert.equal(a.window.percentTicks, 4_000_000n)
+  assert.equal(a.window.dividendCount, 1)
+  assert.equal(a.window.capitalReturnCount, 1)
+  assert.equal(a.window.capitalReturnReportAt, Date.parse(at('02:30')) / 1000)
+  assert.deepEqual(ranked[2].selected.map(row => row.listingId), ['C'])
+  assert.equal(ranked[2].unranked, 1)
+  assert.throws(() => engine.universeTotalReturnHistory(membership, prices, {
+    ...query, capitalReturnsCsv, net: true,
+  }), /Use gross return rankings/)
+  const config = {
+    paper: { startingCash: '1000', positionLimit: '10', exposureLimit: '1000', feePerShare: '0.1', feePerOrder: '0.5' },
+    topListings: '1', targetShares: '4', limitBuffer: '1000', participation: '10000',
+  }
+  const run = rankCapitalReturns => engine.crossSectionTotalReturnReplay(
+    membership, prices, liquidity, query.fromAt, query.throughAt, query.knownAt, config,
+    { currency: 'USD', calendarCsv, splitsCsv, dividendsCsv, capitalReturnsCsv, rankCapitalReturns, net: false, lookbackSessions: 2 },
+  )
+  assert.deepEqual(run(false).positions, [])
+  assert.deepEqual(run(true).decisions[1].selected, ['A'])
+  assert.equal(run(true).returnSelections[1].row.window.capitalReturnCount, 1)
+  assert.equal(run(true).positions[0].shares, 4n)
+  assert.deepEqual(run(true).capitalReturnPostings, [])
+})
