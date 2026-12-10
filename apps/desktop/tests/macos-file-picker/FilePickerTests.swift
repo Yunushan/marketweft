@@ -19,10 +19,10 @@ final class FilePickerTests: XCTestCase {
         try importFixture(app, csvPath: csvPath)
         let web = app.webViews.firstMatch
         verifyQuote(web)
-        let indicators = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "Indicators", "Indicators")).firstMatch
+        let indicators = web.buttons.matching(NSPredicate(format: "title == %@", "Indicators 1")).firstMatch
         XCTAssertTrue(indicators.waitForExistence(timeout: 10), web.debugDescription)
         indicators.click()
-        let ema = web.checkBoxes.matching(NSPredicate(format: "label CONTAINS %@", "Exponential moving average")).firstMatch
+        let ema = web.checkBoxes.matching(NSPredicate(format: "title CONTAINS %@ OR label CONTAINS %@", "Exponential moving average", "Exponential moving average")).firstMatch
         XCTAssertTrue(ema.waitForExistence(timeout: 10), web.debugDescription)
         ema.click()
         web.buttons["Close dialog"].click()
