@@ -227,14 +227,52 @@ jobs:
           MARKETWEFT_ARCHITECTURE: ${{ matrix.os == 'macos-15-intel' && 'x64' || 'arm64' }}
         run: |
           architecture="$MARKETWEFT_ARCHITECTURE"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/desktop-target"
           cargo build --locked --release --manifest-path apps/desktop/Cargo.toml
-          binary=apps/desktop/target/release/marketweft-desktop
+          binary="$CARGO_TARGET_DIR/release/marketweft-desktop"
           python3 -B scripts/package_desktop_macos.py "$binary" --architecture "$architecture"
           python3 -B scripts/package_desktop_macos.py "$binary" --architecture "$architecture" --output "$RUNNER_TEMP/macos-reproduction"
           package="MarketWeft-desktop-0.9.0-macos-$architecture.zip"
           cmp "reports/$package" "$RUNNER_TEMP/macos-reproduction/$package"
           (cd reports && shasum -a 256 -c "$package.sha256")
           bash scripts/verify_desktop_macos_disk_image.sh "$architecture"
+      - name: Check out the macOS workspace upgrade baseline
+        if: runner.os == 'macOS'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 3e629746109e7d87d8cc4ad152e2053abe9682ea # 0.8.0
+          path: reports/macos-baseline
+          persist-credentials: false
+      - name: Check native file selection and workspace retention after replacing the macOS app
+        if: runner.os == 'macOS'
+        timeout-minutes: 20
+        env:
+          MARKETWEFT_ARCHITECTURE: ${{ matrix.os == 'macos-15-intel' && 'x64' || 'arm64' }}
+        run: |
+          architecture="$MARKETWEFT_ARCHITECTURE"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/desktop-target"
+          baseline="$RUNNER_TEMP/macos-baseline-package"
+          (
+            cd reports/macos-baseline
+            mkdir -p apps/desktop/notices
+            cp ../../apps/desktop/notices/* apps/desktop/notices/
+            cp ../../scripts/{package_desktop_macos,native_desktop_notices}.py scripts/
+            npm ci
+            npm run build
+            cargo build --locked --release --manifest-path apps/desktop/Cargo.toml
+            python3 -B scripts/package_desktop_macos.py "$CARGO_TARGET_DIR/release/marketweft-desktop" --architecture "$architecture" --output "$baseline"
+          )
+          bash scripts/verify_macos_workspace_upgrade.sh "$(uname -m)" \
+            "$baseline/MarketWeft-desktop-0.8.0-macos-$architecture.zip" \
+            "reports/MarketWeft-desktop-0.9.0-macos-$architecture.dmg" \
+            "$RUNNER_TEMP/macos-workspace-$architecture.xcresult"
+      - name: Preserve macOS workspace UI test diagnostics
+        if: runner.os == 'macOS' && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-workspace-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/macos-workspace-*.xcresult/
+          if-no-files-found: ignore
       - name: Upload the verified macOS test disk image
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
