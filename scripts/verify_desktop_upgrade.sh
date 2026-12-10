@@ -1,12 +1,28 @@
 #!/bin/sh
-# Use an isolated Ubuntu verification runner. The arguments are the previous and candidate packages.
+# Use an isolated Ubuntu verification runner.
 set -eu
-if [ "$#" -ne 2 ]; then
-    echo 'Usage: verify_desktop_upgrade.sh PREVIOUS.deb CANDIDATE.deb' >&2
-    exit 2
-fi
+case $# in
+    2|3) ;;
+    *) echo 'Usage: verify_desktop_upgrade.sh PREVIOUS.deb CANDIDATE.deb [PUBLISHER_KEYRING.gpg]' >&2; exit 2 ;;
+esac
 previous=$(realpath "$1")
 candidate=$(realpath "$2")
+workspace=$(mktemp -d)
+trap 'rm -rf -- "$workspace"' EXIT
+trap 'exit 1' HUP INT TERM
+
+if [ "$#" -eq 3 ]; then
+    keyring=$(realpath "$3")
+    mkdir -m 700 "$workspace/keyring"
+    gpgv --homedir "$workspace/keyring" --keyring "$keyring" \
+        "$candidate.sha256.sig" "$candidate.sha256"
+    if ! (cd "$(dirname "$candidate")" && sha256sum -- "$(basename "$candidate")") |
+        cmp -s - "$candidate.sha256"; then
+        echo 'The signed checksum must name and match the candidate package exactly.' >&2
+        exit 1
+    fi
+fi
+
 host=$(dpkg --print-architecture)
 for package in "$previous" "$candidate"; do
     (cd "$(dirname "$package")" && sha256sum --check "$(basename "$package").sha256")
@@ -21,9 +37,6 @@ if dpkg-query -W -f='${db:Status-Status}' marketweft-desktop 2>/dev/null | grep 
     exit 1
 fi
 
-workspace=$(mktemp -d)
-trap 'rm -rf -- "$workspace"' EXIT
-trap 'exit 1' HUP INT TERM
 apt_install() {
     sudo apt-get install -y --no-install-recommends "$1"
     test "$(dpkg-query -W -f='${Version}' marketweft-desktop)" = "$2"
