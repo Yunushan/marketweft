@@ -22,7 +22,7 @@
     <string>$(MARKETWEFT_APPLICATION_PATH)</string>
     <key>MarketWeftCSVPath</key>
     <string>$(MARKETWEFT_CSV_PATH)</string>
-    <key>MarketWeftCandidatePath</key>
-    <string>$(MARKETWEFT_CANDIDATE_PATH)</string>
+    <key>MarketWeftWorkspacePhase</key>
+    <string>$(MARKETWEFT_WORKSPACE_PHASE)</string>
 </dict>
 </plist>

@@ -8,40 +8,31 @@ final class FilePickerTests: XCTestCase {
         let testBundle = Bundle(for: Self.self)
         let appPath = try XCTUnwrap(testBundle.object(forInfoDictionaryKey: "MarketWeftApplicationPath") as? String)
         let csvPath = try XCTUnwrap(testBundle.object(forInfoDictionaryKey: "MarketWeftCSVPath") as? String)
-        let candidatePath = try XCTUnwrap(testBundle.object(forInfoDictionaryKey: "MarketWeftCandidatePath") as? String)
+        let phase = try XCTUnwrap(testBundle.object(forInfoDictionaryKey: "MarketWeftWorkspacePhase") as? String)
+        XCTAssertTrue(["seed", "reopen"].contains(phase))
         XCTAssertTrue(FileManager.default.isReadableFile(atPath: csvPath))
 
         let installed = URL(fileURLWithPath: appPath, isDirectory: true)
-        let candidate = URL(fileURLWithPath: candidatePath, isDirectory: true)
         let app = XCUIApplication(url: installed)
         app.launch()
         defer { app.terminate() }
-        try importFixture(app, csvPath: csvPath)
-        let web = app.webViews.firstMatch
-        verifyQuote(web)
-        let indicators = web.buttons.matching(NSPredicate(format: "title == %@", "Indicators 1")).firstMatch
-        XCTAssertTrue(indicators.waitForExistence(timeout: 10), web.debugDescription)
-        indicators.click()
-        let ema = web.checkBoxes.matching(NSPredicate(format: "title CONTAINS %@ OR label CONTAINS %@", "Exponential moving average", "Exponential moving average")).firstMatch
-        XCTAssertTrue(ema.waitForExistence(timeout: 10), web.debugDescription)
-        ema.click()
-        web.buttons["Close dialog"].click()
+        if phase == "seed" {
+            try importFixture(app, csvPath: csvPath)
+            let web = app.webViews.firstMatch
+            verifyQuote(web)
+            let indicators = web.buttons.matching(NSPredicate(format: "title == %@", "Indicators 1")).firstMatch
+            XCTAssertTrue(indicators.waitForExistence(timeout: 10), web.debugDescription)
+            indicators.click()
+            let ema = web.checkBoxes.matching(NSPredicate(format: "title CONTAINS %@ OR label CONTAINS %@", "Exponential moving average", "Exponential moving average")).firstMatch
+            XCTAssertTrue(ema.waitForExistence(timeout: 10), web.debugDescription)
+            ema.click()
+            web.buttons["Close dialog"].click()
+            verifyWorkspace(app)
+            app.terminate()
+            app.launch()
+        }
         verifyWorkspace(app)
-
-        app.terminate()
-        app.launch()
-        verifyWorkspace(app)
-        app.terminate()
-
-        // Move aside the previous bundle without touching the user's profile or its sibling files.
-        let previous = installed.deletingLastPathComponent().appendingPathComponent("Previous.app")
-        try FileManager.default.moveItem(at: installed, to: previous)
-        try FileManager.default.moveItem(at: candidate, to: installed)
-        let upgraded = XCUIApplication(url: installed)
-        upgraded.launch()
-        defer { upgraded.terminate() }
-        verifyWorkspace(upgraded)
-        print("Verified native macOS file selection and retained workspace after bundle replacement.")
+        print("Verified native macOS workspace phase \(phase).")
     }
 
     @MainActor

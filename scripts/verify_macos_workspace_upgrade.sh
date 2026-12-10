@@ -4,7 +4,7 @@ set -euo pipefail
 machine=$1
 baseline=$(realpath "$2")
 candidate=$(realpath "$3")
-result=$4
+result_prefix=${4%.xcresult}
 work=$(mktemp -d)
 mountpoint="$work/image"
 mounted=false
@@ -41,13 +41,21 @@ time,open,high,low,close,volume
 2025-06-03,27,30,26,29,800
 CSV
 
-xcodebuild -project apps/desktop/tests/macos-file-picker/FilePicker.xcodeproj -scheme FilePicker \
-    -destination "platform=macOS,arch=$machine" -derivedDataPath "$work/build" \
-    -resultBundlePath "$result" -parallel-testing-enabled NO -testLanguage en -testRegion US \
-    "MARKETWEFT_APPLICATION_PATH=$installed" "MARKETWEFT_CANDIDATE_PATH=$next" \
-    "MARKETWEFT_CSV_PATH=$work/native-verification.csv" test
-xcrun xcresulttool get test-results summary --path "$result" |
-    jq -e '.totalTestCount == 1 and .passedTests == 1' >/dev/null
+test_workspace() {
+    local phase=$1
+    local result="$result_prefix-$phase.xcresult"
+    xcodebuild -project apps/desktop/tests/macos-file-picker/FilePicker.xcodeproj -scheme FilePicker \
+        -destination "platform=macOS,arch=$machine" -derivedDataPath "$work/build" \
+        -resultBundlePath "$result" -parallel-testing-enabled NO -testLanguage en -testRegion US \
+        "MARKETWEFT_APPLICATION_PATH=$installed" "MARKETWEFT_WORKSPACE_PHASE=$phase" \
+        "MARKETWEFT_CSV_PATH=$work/native-verification.csv" test
+    xcrun xcresulttool get test-results summary --path "$result" |
+        jq -e '.totalTestCount == 1 and .passedTests == 1' >/dev/null
+}
+test_workspace seed
+mv "$installed" "$work/Previous.app"
+mv "$next" "$installed"
 test "$(cat "$work/Applications/user-created.txt")" = 'preserve this file across app upgrades'
 test "$(cat "$installed/Contents/Resources/source-revision.txt")" = "$(git rev-parse HEAD)"
 codesign --verify --deep --strict "$installed"
+test_workspace reopen
