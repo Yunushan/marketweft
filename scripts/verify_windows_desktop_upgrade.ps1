@@ -1,12 +1,22 @@
 param(
     [Parameter(Mandatory)][string]$Baseline,
     [Parameter(Mandatory)][string]$Candidate,
-    [Parameter(Mandatory)][string]$CandidateBinary,
+    [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$CandidateBinarySha256,
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$CandidateRevision,
     [Parameter(Mandatory)][string]$Driver,
-    [Parameter(Mandatory)][string]$WorkRoot
+    [Parameter(Mandatory)][string]$WorkRoot,
+    [switch]$RequireClient
 )
 
 $ErrorActionPreference = 'Stop'
+if ($RequireClient) {
+    $system = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    if ($system.InstallationType -cne 'Client' -or [int]$system.CurrentBuild -lt 22000 -or
+        [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [System.Runtime.InteropServices.Architecture]::X64) {
+        throw 'This check requires a Windows 11 x64 client.'
+    }
+    Write-Output "Testing Windows 11 x64 client build $($system.CurrentBuild).$($system.UBR)."
+}
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MarketWeft'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'MarketWeft.lnk'
 if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $shortcut)) {
@@ -43,12 +53,11 @@ try {
     Verify-Workspace reopen
     Set-Content -LiteralPath $sentinel -Value 'preserve this user file'
     Install-Package $Candidate '0.9.0'
-    if ((Get-FileHash -LiteralPath $binary).Hash -ne (Get-FileHash -LiteralPath $CandidateBinary).Hash) {
+    if ((Get-FileHash -LiteralPath $binary).Hash -ne $CandidateBinarySha256) {
         throw 'The installed executable differs from the candidate build.'
     }
-    $revision = git rev-parse HEAD
-    if ($LASTEXITCODE -ne 0 -or (Get-Content -LiteralPath (Join-Path $directory 'source-revision.txt')) -cne $revision) {
-        throw 'The installed source revision differs from the candidate checkout.'
+    if ((Get-Content -LiteralPath (Join-Path $directory 'source-revision.txt')) -cne $CandidateRevision) {
+        throw 'The installed source revision differs from the expected candidate.'
     }
     Verify-Workspace reopen
 } finally {

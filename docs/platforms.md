@@ -22,6 +22,21 @@ Export a workspace backup, then serve the complete replacement `dist/` at the sa
 
 [Workspace backup and recovery](workspace-backup.md) · [Release readiness](verification.md#090-release-readiness)
 
+## Verify a Windows 11 x64 client upgrade
+
+Use a disposable Windows 11 x64 account with WebView2, Python 3.11 or later, PowerShell 7 and no installed MarketWeft. Download the `windows-desktop-x64-attempt-*` artifact from a run that includes `windows-client-verification.json` and extract it. From the repository root, set `$PackageDirectory` to the extracted directory and run the fixture. It installs and removes the test packages in that account.
+
+```powershell
+$receipt = Get-Content (Join-Path $PackageDirectory 'windows-client-verification.json') -Raw | ConvertFrom-Json
+$driver = & scripts/stage_edge_webdriver.ps1 -Architecture x64 -OutputDirectory (Join-Path $env:TEMP 'marketweft-edge-driver')
+& scripts/verify_windows_desktop_upgrade.ps1 `
+  -Baseline (Join-Path $PackageDirectory $receipt.baseline) `
+  -Candidate (Join-Path $PackageDirectory $receipt.candidate) `
+  -CandidateBinarySha256 $receipt.candidateBinarySha256 `
+  -CandidateRevision $receipt.candidateRevision `
+  -Driver $driver -WorkRoot $env:TEMP -RequireClient
+```
+
 ## Verify a tagged portable browser release
 
 Download the portable ZIP from the successful workflow run for the release tag. Verify the ZIP before extracting it. The example checks the 0.9.0 tag against its full commit and requires the MarketWeft workflow on a GitHub-hosted runner.
