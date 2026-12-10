@@ -1321,3 +1321,27 @@ pre {
     display: none;
   }
 }
+.market-sources {
+  margin-bottom: 1rem;
+}
+
+.market-sources summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+}
+
+.market-sources p {
+  margin: 0.5rem 0;
+}
+
+.market-sources nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.market-sources a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}

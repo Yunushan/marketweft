@@ -7,6 +7,18 @@ test.beforeEach(async ({ page }) => {
   ).toBeVisible()
 })
 
+test('offers Borsa İstanbul quote sources with the free TradingView delay labeled', async ({ page }) => {
+  const sources = page.getByRole('navigation', { name: 'Borsa İstanbul quote sources' })
+  await expect(sources).toBeHidden()
+  await page.getByText('Borsa İstanbul', { exact: true }).click()
+  await expect(page.getByText(/TradingView quotes are delayed by 15 minutes/)).toBeVisible()
+  await expect(sources.getByRole('link', { name: 'BIST 100', exact: true })).toHaveAttribute('href', /BIST-XU100/)
+  await expect(sources.getByRole('link', { name: 'BIST 30', exact: true })).toHaveAttribute('href', /BIST-XU030/)
+  await expect(sources.getByRole('link', { name: 'Borsa İstanbul index directory' })).toHaveAttribute('href', 'https://www.borsaistanbul.com/en/indices')
+  await expect(sources.getByRole('link', { name: 'All Turkish stocks on TradingView' })).toHaveAttribute('href', /market-movers-all-stocks/)
+  await expect(page.getByRole('link', { name: 'Broker-linked live quote setup' })).toBeVisible()
+})
+
 test('renders candles and crosshair, pans, zooms and resets the visible interval', async ({
   page,
 }) => {

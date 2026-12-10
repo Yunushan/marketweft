@@ -535,6 +535,30 @@ export function App({
             </button>
           </div>
         </div>
+        <details className="market-sources">
+          <summary>Borsa İstanbul</summary>
+          <p>Free TradingView quotes are delayed by 15 minutes. Links open in a new tab.</p>
+          <nav aria-label="Borsa İstanbul quote sources">
+            <a href="https://www.tradingview.com/symbols/BIST-XU100/" target="_blank" rel="noopener noreferrer">
+              BIST 100
+            </a>
+            <a href="https://www.tradingview.com/symbols/BIST-XU030/" target="_blank" rel="noopener noreferrer">
+              BIST 30
+            </a>
+            <a href="https://www.borsaistanbul.com/en/indices" target="_blank" rel="noopener noreferrer">
+              Borsa İstanbul index directory
+            </a>
+            <a href="https://www.tradingview.com/markets/stocks-turkey/market-movers-all-stocks/" target="_blank" rel="noopener noreferrer">
+              All Turkish stocks on TradingView
+            </a>
+          </nav>
+          <p>
+            Eligible broker clients can enable live quotes without volume on TradingView.{' '}
+            <a href="https://tr.tradingview.com/support/solutions/43000693755/" target="_blank" rel="noopener noreferrer">
+              Broker-linked live quote setup
+            </a>
+          </p>
+        </details>
         {(warning || saveError) && (
           <p className="warning" role="alert">
             {saveError || warning}
