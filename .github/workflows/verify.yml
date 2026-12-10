@@ -125,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-15, ubuntu-24.04]
+        os: [windows-2022, macos-15, macos-15-intel, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,6 +220,27 @@ jobs:
         with:
           name: windows-desktop-x64-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/windows-packages/MarketWeft-desktop-0.9.0-windows-x64-setup.exe*
+          if-no-files-found: error
+      - name: Verify the macOS disk image and installed bundle
+        if: runner.os == 'macOS'
+        env:
+          MARKETWEFT_ARCHITECTURE: ${{ matrix.os == 'macos-15-intel' && 'x64' || 'arm64' }}
+        run: |
+          architecture="$MARKETWEFT_ARCHITECTURE"
+          cargo build --locked --release --manifest-path apps/desktop/Cargo.toml
+          binary=apps/desktop/target/release/marketweft-desktop
+          python3 -B scripts/package_desktop_macos.py "$binary" --architecture "$architecture"
+          python3 -B scripts/package_desktop_macos.py "$binary" --architecture "$architecture" --output "$RUNNER_TEMP/macos-reproduction"
+          package="MarketWeft-desktop-0.9.0-macos-$architecture.zip"
+          cmp "reports/$package" "$RUNNER_TEMP/macos-reproduction/$package"
+          (cd reports && shasum -a 256 -c "$package.sha256")
+          bash scripts/verify_desktop_macos_disk_image.sh "$architecture"
+      - name: Upload the verified macOS test disk image
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-desktop-${{ matrix.os == 'macos-15-intel' && 'x64' || 'arm64' }}-attempt-${{ github.run_attempt }}
+          path: reports/MarketWeft-desktop-0.9.0-macos-*.dmg*
           if-no-files-found: error
 
   native-advisories:
