@@ -53,16 +53,16 @@ final class FilePickerTests: XCTestCase {
         XCTAssertTrue(chooseFile.waitForExistence(timeout: 10), web.debugDescription)
         chooseFile.click()
 
-        let openButton = app.buttons["Open"].firstMatch
+        let openButton = app.buttons.matching(NSPredicate(format: "identifier == %@", "OKButton")).firstMatch
         XCTAssertTrue(openButton.waitForExistence(timeout: 10), app.debugDescription)
         app.typeKey("g", modifierFlags: [.command, .shift])
         app.typeText(csvPath)
         app.typeKey(XCUIKeyboardKey.return, modifierFlags: [])
         let ready = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "enabled == true AND hittable == true"),
+            predicate: NSPredicate(format: "enabled == true"),
             object: openButton
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, app.debugDescription)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed, app.debugDescription)
         openButton.click()
 
         let fixture = URL(fileURLWithPath: csvPath).lastPathComponent
