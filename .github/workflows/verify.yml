@@ -28,6 +28,8 @@ jobs:
       - run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
       - run: cargo test --workspace --locked
       - run: node scripts/build-wasm.mjs
+      - name: Match checked-in WebAssembly to the locked source build
+        run: git diff --exit-code -- apps/terminal/public/marketweft_core.wasm
       - run: node --experimental-strip-types --test scripts/core-wasm.test.mjs
       - run: node --test scripts/serve-terminal.test.mjs
       - run: npm ci
@@ -36,13 +38,19 @@ jobs:
       - run: python3 -B scripts/test_supply_chain.py
       - run: python3 -B scripts/supply_chain.py --check
       - run: python3 -B scripts/check_readmes.py
-      - run: npx --no-install playwright install --with-deps chromium
+      - run: npx --no-install playwright install --with-deps chromium firefox webkit
       - run: npm run build
       - run: npm test
       - name: Match a release tag to the package version
         if: startsWith(github.ref, 'refs/tags/v')
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-      - run: python3 scripts/package_browser.py
+      - name: Verify browser ZIP reproducibility
+        run: |
+          package="MarketWeft-browser-$(node -p 'require("./package.json").version').zip"
+          python3 -B scripts/package_browser.py
+          cp "reports/$package" "$RUNNER_TEMP/$package"
+          python3 -B scripts/package_browser.py
+          cmp "reports/$package" "$RUNNER_TEMP/$package"
       - id: publish
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -68,6 +76,17 @@ jobs:
           printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --strict
           unzip -p "$archive" "$package" > "$RUNNER_TEMP/$package"
           cmp "reports/$package" "$RUNNER_TEMP/$package"
+      - name: Exercise the downloaded browser ZIP
+        run: |
+          package="MarketWeft-browser-$(node -p 'require("./package.json").version').zip"
+          unzip -q "$RUNNER_TEMP/$package" -d "$RUNNER_TEMP/portable"
+          export MARKETWEFT_PORTABLE_ROOT="$RUNNER_TEMP/portable"
+          npx --no-install playwright test \
+            -c apps/terminal/playwright.config.mjs terminal.spec.mjs catalog.spec.mjs
+          for browser in firefox webkit; do
+            npx --no-install playwright test \
+              -c apps/terminal/playwright.config.mjs --browser "$browser" terminal.spec.mjs
+          done
 
   attest-browser:
     needs: verify

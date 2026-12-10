@@ -2,8 +2,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createServer, resolveConfig } from 'vite'
+import { build, resolveConfig } from 'vite'
 import { test, expect } from '@playwright/test'
+import { startTerminal } from '../../../scripts/serve-terminal.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const bytesKey = 'VITE_MARKETWEFT_IMPORT_MAX_BYTES'
@@ -49,10 +50,11 @@ test('deployment limits apply to new CSVs while samples and larger saved histori
     const accepted = [header, rows[0], '', rows[1], ''].join('\r\n')
     const bytes = Buffer.byteLength(accepted)
     await writeFile(join(config.envDir, '.env.policy-test'), `${bytesKey}=${bytes}\n${barsKey}=2\n`)
-    const server = await createServer({...config, server:{host:'127.0.0.1', port:0}})
+    const outDir = join(config.envDir, 'dist')
+    await build({ ...config, build: { outDir } })
+    const server = await startTerminal(outDir, 0)
     try {
-      await server.listen()
-      const url = 'http://127.0.0.1:' + server.httpServer.address().port
+      const url = 'http://127.0.0.1:' + server.address().port
       await page.addInitScript(csv => {
         if (!localStorage.getItem('marketweft.workspace.v1')) {
           localStorage.setItem('marketweft.workspace.v1', JSON.stringify({
@@ -80,7 +82,10 @@ test('deployment limits apply to new CSVs while samples and larger saved histori
       await expect(page.getByRole('heading',{name:'PRIOR',exact:true})).toBeVisible()
       await expect(page.getByTestId('viewport')).toHaveText('1–3 of 3')
     } finally {
-      await server.close()
+      await new Promise((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve())
+        server.closeAllConnections()
+      })
     }
   })
 })

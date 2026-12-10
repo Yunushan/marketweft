@@ -30,6 +30,12 @@ The test reads a valid UTF-8 string array in both directions through the library
 
 The GTK3 bindings and this local backport remain a MarketWeft maintenance obligation. Recheck the parent dependency constraints and advisories with every native dependency update. When every GTK consumer can select a compatible upstream release carrying the correction, remove the vendored package and Cargo override, update the lockfile and supply-chain inventory, and rerun the optimized consumer test and native application smoke test.
 
+## Desktop JSON dependency
+
+The desktop lockfile pins `serde_json` to 1.0.157 for the Tauri runtime and build dependency paths. This version addresses all three RustSec records reported against 1.0.154. The dependency inventory records the refreshed crate checksum. The OSV check on December 10, 2026 found zero open advisories for the locked versions. [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html) · [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) · [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html)
+
+The assessment used `main` at `2587b13625c5476e8172c0170c55678f1a600b5d` and the updated local release candidate. The SHA-256 of `apps/desktop/Cargo.lock` changed from `15e6b049f3e2aa535bed7c883e7e903a0a1b96d44cf2fe71abeaf61fc5d57fd9` to `a570ab58428ad0dc17a0880991270ea26189663bae8d16017e6b07fd31bca828`. The updated `docs/dependencies.cdx.json` has SHA-256 `eb44a343a842c037708351a69907545523594f59184bb27d04df581c0e922818`.
+
 ## Other native maintenance notices
 
 | Dependency | Scope | Follow-up |

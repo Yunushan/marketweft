@@ -3,9 +3,6 @@ import { readImportPolicy } from './src/import-policy.ts'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const output = fileURLToPath(new URL('./dist/', import.meta.url))
 function listFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name)
@@ -27,7 +24,7 @@ export default defineConfig({
     {
       name: 'marketweft-offline',
       apply: 'build',
-      closeBundle() {
+      writeBundle({ dir: output }) {
         if (!existsSync(join(output, 'marketweft_core.wasm'))) {
           throw new Error(
             'Missing Rust engine. Run node scripts/build-wasm.mjs from the repository root.',
@@ -37,10 +34,11 @@ export default defineConfig({
           .filter((path) => path !== join(output, 'sw.js'))
           .sort()
         const digest = createHash('sha256')
-        const urls = files.map((path) => {
+        const assets = files.map((path) => {
           const url = './' + relative(output, path).split(sep).join('/')
-          digest.update(url).update(readFileSync(path))
-          return url
+          const hash = createHash('sha256').update(readFileSync(path)).digest('base64')
+          digest.update(url).update('\0').update(hash)
+          return [url, 'sha256-' + hash]
         })
         const template = readFileSync(
           new URL('./sw.template.js', import.meta.url),
@@ -48,7 +46,7 @@ export default defineConfig({
         )
         digest.update(template)
         const worker = template
-          .replace('__MARKETWEFT_BUILD_ASSETS__', () => JSON.stringify(urls))
+          .replace('__MARKETWEFT_BUILD_ASSETS__', () => JSON.stringify(assets))
           .replace('__DIGEST__', digest.digest('hex').slice(0, 20))
         writeFileSync(join(output, 'sw.js'), worker)
       },

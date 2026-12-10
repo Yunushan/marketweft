@@ -3,12 +3,10 @@ const prefix = 'marketweft/' + self.registration.scope + '/'
 const current = prefix + '__DIGEST__'
 const assets = __MARKETWEFT_BUILD_ASSETS__
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(current)
-      .then((cache) => cache.addAll(assets))
-      .then(() => self.skipWaiting()),
-  )
+  // Keep the previous worker in control until its last tab closes. Fetch a
+  // fresh copy of each asset, including stable URLs such as index.html and Wasm.
+  const requests = assets.map(([url, integrity]) => new Request(url, { cache: 'reload', integrity }))
+  event.waitUntil(caches.open(current).then((cache) => cache.addAll(requests)))
 })
 self.addEventListener('activate', (event) => {
   event.waitUntil(

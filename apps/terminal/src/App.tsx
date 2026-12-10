@@ -326,6 +326,7 @@ export function App({
   >(null)
   const [saveError, setSaveError] = useState(''),
     [offlineReady, setOfflineReady] = useState(false)
+  const [offlineUpdate, setOfflineUpdate] = useState(false)
   const [notice, setNotice] = useState('')
   const asset =
     assets.find((a) => a.id === ws.selected) ??
@@ -383,16 +384,40 @@ export function App({
       !['https:', 'http:'].includes(location.protocol)
     )
       return
+    const workers = navigator.serviceWorker
     let mounted = true
-    navigator.serviceWorker
+    let stopWatching = () => {}
+    workers
       .register('./sw.js')
-      .then(() => navigator.serviceWorker.ready)
+      .then((registration) => {
+        if (!mounted) return
+        let installing: ServiceWorker | null = null
+        const reportUpdate = () => {
+          setOfflineUpdate(Boolean(registration.waiting && workers.controller))
+        }
+        const watchInstall = () => {
+          installing?.removeEventListener('statechange', reportUpdate)
+          installing = registration.installing
+          installing?.addEventListener('statechange', reportUpdate)
+          reportUpdate()
+        }
+        registration.addEventListener('updatefound', watchInstall)
+        workers.addEventListener('controllerchange', reportUpdate)
+        watchInstall()
+        stopWatching = () => {
+          registration.removeEventListener('updatefound', watchInstall)
+          workers.removeEventListener('controllerchange', reportUpdate)
+          installing?.removeEventListener('statechange', reportUpdate)
+        }
+        return workers.ready
+      })
       .then(() => {
         if (mounted) setOfflineReady(true)
       })
       .catch(() => {})
     return () => {
       mounted = false
+      stopWatching()
     }
   }, [])
   async function commit(operation: () => Promise<CatalogSnapshot>) {
@@ -718,6 +743,11 @@ export function App({
               <dd>{descriptor.adjustmentPolicy}</dd>
             </div>
           </dl>
+        )}
+        {offlineUpdate && (
+          <p className="workspace-notice" role="status">
+            Update ready. Close all MarketWeft tabs and reopen this address.
+          </p>
         )}
         <footer>
           <span>

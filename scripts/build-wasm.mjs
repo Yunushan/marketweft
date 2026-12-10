@@ -7,7 +7,9 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const options = { cwd: root, encoding: 'utf8' };
 const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--no-deps', '--locked'], options));
 const target = 'wasm32-unknown-unknown';
-execFileSync('cargo', ['build', '--locked', '--release', '-p', 'marketweft-core', '--target', target], {
+// Use source file names in panic locations so Windows and Linux builds have the same bytes.
+execFileSync('cargo', ['rustc', '--locked', '--release', '--lib', '-p', 'marketweft-core', '--target', target,
+  '--', '--remap-path-prefix=crates/core/src='], {
   ...options, stdio: 'inherit',
 });
 const filename = 'marketweft_core.wasm';

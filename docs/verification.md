@@ -1,5 +1,24 @@
 # MarketWeft verification
 
+## 0.9.0 release readiness
+
+The 0.9.0 candidate for `main` has **80/100** on December 10, 2026. Each of the ten release checks below earns ten points when its acceptance evidence exists for the candidate. This assessment covers the local browser terminal, observation SDK and native desktop distribution scope on `main`.
+
+| Release check | Status | Evidence or exit condition |
+| --- | --- | --- |
+| Rebuild from locked source | Pass | Rust 1.99.1 on Windows x64 and Ubuntu 26.04 x64 under WSL produced identical checked-in Wasm, SHA-256 `df69f0bdc3be9d4f54d8f8b1a23ec0d0d97349358cfa2dab1eaeb087655e2989`. A clean npm install and production build passed. |
+| Financial and replay correctness | Pass | 29 native Rust fixture tests on Ubuntu x64 and ten compiled Wasm checks on Windows x64 passed. Formatting and native and Wasm Clippy passed. |
+| Browser terminal acceptance | Pass | 38 Chromium production tests passed on Windows x64. Playwright Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2 checked chart controls, import, offline reload and a 360-pixel viewport in the extracted ZIP. |
+| Workspace durability and recovery | Pass | The extracted ZIP passed clean-profile backup restoration, interrupted migration and replacement, quota denial and stale-write checks. |
+| Offline upgrade | Pass | Chromium rejected a new worker paired with stale HTML, kept existing tabs on the previous build and activated the repaired update after both tabs closed. The exact six-place imported close survived an offline reload. In a separate drill, the prior published 0.9.0 ZIP and the candidate's own launcher preserved an imported 15.00 close at the same origin and served the candidate Wasm offline. [Baseline artifact run](https://github.com/Yunushan/marketweft/actions/runs/46190462661) |
+| Portable package | Pass | Two packaging runs produced the same ZIP, SHA-256 `46ac49408d6b2270fc6523c1fec4d277b79194fa6170cbc4147d45caae7a29c5`. The extracted launcher passed 12 Chromium terminal and recovery tests and four terminal tests each in Firefox and WebKit. All four Node launcher tests passed on Node 22.12.0 and 26.8.2. |
+| Read-only account observation | Pass | Six SDK checks passed for endpoint observations, absent data, validation, redirects and timeouts. |
+| Dependency and documentation checks | Pass | License and SBOM checks passed for 509 locked components. npm and OSV found zero open advisories after the desktop lockfile update. The README checker verified all 21 editions. |
+| Hosted release provenance | Open | Run the updated verification workflow for the candidate and verify the published portable ZIP's attestation from a matching release tag. |
+| Native installer acceptance | Open | Sign the intended installers and verify installation, native import, upgrade and workspace retention on their target OS and architecture. Local Windows x64 Application Control blocks generated native executables. |
+
+[Hosted verification](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml) · [Platform support](platforms.md) · [Native advisories](native-advisories.md)
+
 ## 0.9.0 · Point-in-time financial statements
 
 | Check | Observed result |

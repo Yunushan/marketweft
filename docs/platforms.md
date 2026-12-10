@@ -4,7 +4,7 @@ A successful web test validates a specific browser, build and host. Producing a 
 
 | Target | Current route / available evidence | Required for official native or operational support |
 | --- | --- | --- |
-| Browser / installable PWA | Static React app with a Wasm core. Windows x64 Chromium-family automation, responsive viewport and offline reload. | Browser-engine and device matrix, install/update tests and storage lifecycle acceptance. |
+| Browser / installable PWA | Static React app with a Wasm core. On Windows x64, Playwright Chromium, Firefox and WebKit checked the extracted ZIP's terminal, CSV import, offline reload and responsive viewport. Chromium also ran workspace recovery and a multi-tab offline upgrade. | Physical-device PWA installation, upgrades and storage lifecycle acceptance. |
 | Windows x64 | Tested web path. Windows Server 2022 hosted Tauri build passed. Local native build was blocked by Windows Application Control while running dependency build scripts. | Native window, installer and upgrade acceptance on a supported client OS. |
 | Windows ARM64 | Browser route. Experimental native target. | ARM64 WebView2 runtime, native runner and package tests. |
 | macOS Apple Silicon / Intel | Browser route. macOS 15 hosted Tauri build passed. Intel remains unverified. | Per-architecture launch, import, sandbox, signing and notarization on actual hosts. |
@@ -15,4 +15,23 @@ A successful web test validates a specific browser, build and host. Producing a 
 | FreeBSD / OpenBSD / NetBSD / DragonFly BSD | The complete static browser build uses standard web APIs, with no wrapper or server OS dependency. A BSD user may serve the ZIP's dist/ from any static server or open it on an HTTPS host. | Each BSD/browser combination needs its own offline and import tests. No native BSD wrapper has a release claim. |
 | Headless servers | Serve the same dist/ using a static web server. The bundled Node launcher binds loopback. The Node observation package can run without a GUI. | Authenticated MarketWeft headless research service is planned. |
 | OCI / Kubernetes / enterprise | A static hosting target is possible. A disposable Linux container exercised the external observation adapter. | Supported images, manifests, configuration, monitoring and restore drills remain planned. |
+
+## Update a portable browser workspace
+
+Export a workspace backup, then serve the complete replacement `dist/` at the same origin. When the terminal reports that an update is ready, close all MarketWeft tabs and reopen the same address. If the previous build predates the notice or remains active after reopening, quit the browser completely before opening the terminal again. Confirm the saved instrument and preferences, then check an offline reload. The open tabs can use their previous cached build until the last tab closes. The update worker verifies the new assets before activating.
+
+[Workspace backup and recovery](workspace-backup.md) · [Release readiness](verification.md#090-release-readiness)
+
+## Verify a tagged portable browser release
+
+Download the portable ZIP from the successful workflow run for the release tag. Verify the ZIP before extracting it. The example checks the 0.9.0 tag against its full commit and requires the MarketWeft workflow on a GitHub-hosted runner.
+
+```sh
+gh attestation verify MarketWeft-browser-0.9.0.zip \
+  --repo Yunushan/marketweft \
+  --signer-workflow Yunushan/marketweft/.github/workflows/verify.yml \
+  --deny-self-hosted-runners \
+  --source-ref refs/tags/v0.9.0 \
+  --source-digest "$(git rev-list -n 1 v0.9.0)"
+```
 
