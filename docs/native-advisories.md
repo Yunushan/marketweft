@@ -4,7 +4,7 @@
 
 The desktop GTK3 dependency graph uses GLib 0.18 through GTK, WebKitGTK and their Rust bindings. RustSec identifies `>=0.20.0` as patched. GTK 0.18 and WebKitGTK 2.0.2 require the 0.18 API. The browser terminal and financial core resolve independently of these libraries. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2024-0429.html) · [Tauri migration tracking](https://github.com/tauri-apps/tauri/issues/12564)
 
-The desktop workspace selects `apps/desktop/vendor/glib-0.18.5` through `[patch.crates-io]`. This directory contains the complete published crate, including its original MIT license, contributor notices and source-revision metadata. Of the 121 files, the sole modification is in `src/variant_iter.rs`. The Rust binding now passes a mutable out-parameter to the GLib function. This matches the upstream correction merged on March 30, 2024 and Debian's 0.18.5-7 backport. [Original crate archive](https://static.crates.io/crates/glib/glib-0.18.5.crate) · [gtk-rs correction](https://github.com/gtk-rs/gtk-rs-core/commit/05dff0ee696f9bcd8617cd48c4b812d046d440cb) · [Debian patch 0007](https://sources.debian.org/patches/rust-glib-0.18/0.18.5-7/0007-glib-fix-UB-in-VariantStrIter-impl_get.patch/)
+The desktop workspace selects `apps/desktop/vendor/glib-0.18.5` through `[patch.crates-io]`. This directory contains the complete published crate, including its original MIT license, contributor notices and source-revision metadata. The vendored source carries the security fix in `src/variant_iter.rs` and the `Cargo.toml` compatibility update to thiserror 2. The Rust binding now passes a mutable out-parameter to the GLib function. This matches the upstream correction merged on March 30, 2024 and Debian's 0.18.5-7 backport. [Original crate archive](https://static.crates.io/crates/glib/glib-0.18.5.crate) · [gtk-rs correction](https://github.com/gtk-rs/gtk-rs-core/commit/05dff0ee696f9bcd8617cd48c4b812d046d440cb) · [Debian patch 0007](https://sources.debian.org/patches/rust-glib-0.18/0.18.5-7/0007-glib-fix-UB-in-VariantStrIter-impl_get.patch/)
 
 | Artifact | Identifier |
 | --- | --- |
@@ -12,7 +12,7 @@ The desktop workspace selects `apps/desktop/vendor/glib-0.18.5` through `[patch.
 | Original crate source commit | `42b9caf98e03ded086362d9653ca58fe94dc8658` |
 | Patched iterator file SHA-256 | `a0f5ee8acb8faa089bcdfbc9a57372609fce7654026ccef7d9a224d05a654ccc` |
 | Patched iterator Git blob, matching Debian | `e0997f651b103f7b198e528ee41137ad374e19b8` |
-| Full patched source tree SHA-256 as computed by `scripts/desktop_backport.py` | `e8dbbd51b181d6ffc6d5e002bc28334a94760799a200181dedbfc263382076b1` |
+| Full patched source tree SHA-256 as computed by `scripts/desktop_backport.py` | `2e63cfbe687304b17ec1b69f496d79dc6898c0b5c1f67a964e3069964eb90017` |
 | Initial desktop Cargo.lock SHA-256 | `44f2548eee161a3d866da78f4d1c6566dc27f744912f4360e140a2e06e94d17d` |
 | Desktop Cargo.lock SHA-256 after applying this backport | `c2a6625ca10c5efa4e9eabe8531ecd00e95f0f796e84cc07b8bff330125a06df` |
 

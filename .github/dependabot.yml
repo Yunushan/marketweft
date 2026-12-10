@@ -10,6 +10,9 @@ updates:
       interval: weekly
   - package-ecosystem: cargo
     directory: /apps/desktop
+    # Keep the reviewed GTK3 backport manifest under manual maintenance.
+    exclude-paths:
+      - 'vendor/glib-0.18.5/**'
     schedule:
       interval: weekly
   - package-ecosystem: github-actions
