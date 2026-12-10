@@ -83,13 +83,14 @@ def missing_crate_notices(package, packages):
     if key in OBJC2_NOTICE_REVISIONS and vcs_revision(package) == OBJC2_NOTICE_REVISIONS[key]:
         directory = ROOT / "apps/desktop/notices"
         return [directory / "objc2-LICENSE.md", directory / "objc2-MIT.txt"]
-    if key == ("libappindicator-sys", "0.9.0"):
-        parent = packages["libappindicator", "0.9.0"]
+    if key[0] == "libappindicator-sys" and key[1] in {"0.9.0", "0.10.0"}:
+        parent = packages["libappindicator", key[1]]
         if package["license"] == parent["license"] and vcs_revision(package) == vcs_revision(parent):
             return crate_files(parent)
-    if key == ("selectors", "0.38.0"):
+    cssparser_versions = {"0.38.0": "0.37.0", "0.41.0": "0.38.0"}
+    if key[0] == "selectors" and key[1] in cssparser_versions:
         # selectors declares MPL-2.0 in its source headers. cssparser ships the license text.
-        cssparser = packages["cssparser", "0.37.0"]
+        cssparser = packages["cssparser", cssparser_versions[key[1]]]
         if package["license"] == cssparser["license"] == "MPL-2.0":
             license_path = Path(cssparser["manifest_path"]).with_name("LICENSE")
             return [license_path]
