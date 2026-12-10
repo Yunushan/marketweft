@@ -39,6 +39,16 @@ $driver = & scripts/stage_edge_webdriver.ps1 -Architecture x64 -OutputDirectory 
 
 ## Verify publisher-signed native packages
 
+### Prepare packages for signing
+
+Use build artifacts from one successful hosted verification run and check out that run's exact commit. Keep the signing workspace separate from the downloaded artifacts.
+
+- **Windows.** Confirm that `marketweft-desktop.exe` matches `candidateBinarySha256` in `windows-client-verification.json`. Sign and timestamp a copy of the executable through the publisher's Authenticode service, then build the NSIS installer around the signed executable with `python -B scripts/package_desktop_windows.py <signed-executable> --compiler <makensis.exe> --output <output-directory>`. Sign and timestamp the setup executable, then regenerate its `.exe.sha256` sidecar using the SHA-256, two spaces and the setup filename. For the signed upgrade check, pass the signed executable's SHA-256 in place of the unsigned receipt hash.
+- **macOS.** On a Mac with the Developer ID Application signing identity in its keychain and a working `notarytool` Keychain profile, run `bash scripts/sign_desktop_macos.sh <candidate.zip> <output.dmg> <signing-identity> <notary-profile>` for each architecture. The script signs the app with hardened runtime, signs and notarizes the DMG, staples its ticket and hashes the final DMG. Use the matching 0.8.0 ZIP for the upgrade fixture. [Apple notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+- **Ubuntu.** Check the candidate `.deb` SHA-256 against the CI sidecar. Use the publisher's protected release key to sign the sidecar with `gpg --local-user <publisher-fingerprint> --detach-sign <candidate.deb.sha256>`. Verify with the public release key on a clean Ubuntu system before running the signed upgrade test.
+
+### Run acceptance on the signed packages
+
 Record the full source revision and SHA-256 of the final signed artifacts. Run installation, native CSV import, and upgrade using those bytes on the intended OS and CPU architecture. The desktop test packages currently exercise the install path before publisher signing.
 
 | Distribution | Evidence for acceptance |
