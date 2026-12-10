@@ -23,7 +23,7 @@
 
 ## Handoff for the next change
 
-The [0.9.0 release readiness assessment](docs/verification.md#090-release-readiness) records portable ZIP checks in Chromium, Firefox and WebKit on Windows x64. Hosted release provenance and native installer acceptance remain open on `main`.
+The [0.9.0 release readiness assessment](docs/verification.md#090-release-readiness) records verified hosted provenance for the tagged portable ZIP and an unsigned Ubuntu 24.04 x64 package upgrade. Signed native installer acceptance remains open.
 
 The next research milestone records dated macroeconomic calendars and releases. Verify that the known forecast can appear before release, the initial actual appears only at observation, and historical revisions remain reproducible with their lineage.
 

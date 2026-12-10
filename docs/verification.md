@@ -2,7 +2,7 @@
 
 ## 0.9.0 release readiness
 
-The 0.9.0 candidate for `main` has **80/100** on December 10, 2026. Each of the ten release checks below earns ten points when its acceptance evidence exists for the candidate. This assessment covers the local browser terminal, observation SDK and native desktop distribution scope on `main`.
+The 0.9.0 candidate for `main` has **90/100** on December 10, 2026. Each of the ten release checks below earns ten points when its acceptance evidence exists for the candidate. This assessment covers the local browser terminal, observation SDK and native desktop distribution scope on `main`.
 
 | Release check | Status | Evidence or exit condition |
 | --- | --- | --- |
@@ -14,8 +14,8 @@ The 0.9.0 candidate for `main` has **80/100** on December 10, 2026. Each of the 
 | Portable package | Pass | Two packaging runs produced the same ZIP, SHA-256 `46ac49408d6b2270fc6523c1fec4d277b79194fa6170cbc4147d45caae7a29c5`. The extracted launcher passed 12 Chromium terminal and recovery tests and four terminal tests each in Firefox and WebKit. All four Node launcher tests passed on Node 22.12.0 and 26.8.2. |
 | Read-only account observation | Pass | Six SDK checks passed for endpoint observations, absent data, validation, redirects and timeouts. |
 | Dependency and documentation checks | Pass | License and SBOM checks passed for 509 locked components. npm and OSV found zero open advisories after the desktop lockfile update. The README checker verified all 21 editions. |
-| Hosted release provenance | Open | Run the updated verification workflow for the candidate and verify the published portable ZIP's attestation from a matching release tag. |
-| Native installer acceptance | Open | Sign the intended installers and verify installation, native import, upgrade and workspace retention on their target OS and architecture. Local Windows x64 Application Control blocks generated native executables. |
+| Hosted release provenance | Pass | The `v0.9.0` workflow passed. `gh attestation verify` independently verified the downloaded ZIP against the GitHub-hosted workflow, full source commit `f9572ab05d847e58e3cf5878d11387d8be5977d4`, and release tag. The verified ZIP SHA-256 is `eaf22d9d31320904e16ec2b66eb81240c5efaef5916218a789d6960908b641ab`. [Tagged run](https://github.com/Yunushan/marketweft/actions/runs/48493310321) |
+| Native installer acceptance | Open | Ubuntu 24.04 x64 CI installed the unsigned 0.8.0 package, imported the synthetic OHLCV fixture through WebKit, and verified that an in-place 0.9.0 upgrade retained the exact OHLCV and EMA preference. Signed installer evidence remains pending. Local Windows x64 Application Control blocks generated native executables. [Ubuntu upgrade run](https://github.com/Yunushan/marketweft/actions/runs/48493120066/job/148968670331) |
 
 [Hosted verification](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml) · [Platform support](platforms.md) · [Native advisories](native-advisories.md)
 
