@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,4 +16,5 @@ const filename = 'marketweft_core.wasm';
 const asset = join(root, 'apps', 'terminal', 'public', filename);
 mkdirSync(dirname(asset), { recursive: true });
 copyFileSync(join(metadata.target_directory, target, 'release', filename), asset);
+chmodSync(asset, 0o644);
 console.log('Updated apps/terminal/public/' + filename);
