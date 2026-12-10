@@ -271,9 +271,18 @@ jobs:
             cargo build --locked --release --manifest-path apps/desktop/Cargo.toml
             python3 -B scripts/package_desktop_macos.py "$CARGO_TARGET_DIR/release/marketweft-desktop" --architecture "$architecture" --output "$baseline"
           )
+          baseline="$baseline/MarketWeft-desktop-0.8.0-macos-$architecture.zip"
+          candidate="reports/MarketWeft-desktop-0.9.0-macos-$architecture.dmg"
+          rejection="$RUNNER_TEMP/macos-publisher-rejection-$architecture.log"
+          if bash scripts/verify_macos_workspace_upgrade.sh "$(uname -m)" \
+            "$baseline" "$candidate" "$RUNNER_TEMP/macos-unsigned-$architecture.xcresult" AAAAAAAAAA >"$rejection" 2>&1; then
+            echo 'The publisher check unexpectedly accepted the unsigned disk image.' >&2
+            exit 1
+          fi
+          cat "$rejection"
+          grep -Fx 'The disk image must be signed by the expected Developer ID publisher.' "$rejection"
           bash scripts/verify_macos_workspace_upgrade.sh "$(uname -m)" \
-            "$baseline/MarketWeft-desktop-0.8.0-macos-$architecture.zip" \
-            "reports/MarketWeft-desktop-0.9.0-macos-$architecture.dmg" \
+            "$baseline" "$candidate" \
             "$RUNNER_TEMP/macos-workspace-$architecture.xcresult"
       - name: Preserve macOS workspace UI test diagnostics
         if: runner.os == 'macOS' && !cancelled()
