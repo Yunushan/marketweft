@@ -5,10 +5,21 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$CandidateRevision,
     [Parameter(Mandatory)][string]$Driver,
     [Parameter(Mandatory)][string]$WorkRoot,
+    [ValidatePattern('^[a-fA-F0-9]{40}$')][string]$PublisherThumbprint,
     [switch]$RequireClient
 )
 
 $ErrorActionPreference = 'Stop'
+function Assert-PublisherSignature([string]$File) {
+    $signature = Get-AuthenticodeSignature -LiteralPath (Resolve-Path -LiteralPath $File).Path
+    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+        $signature.SignerCertificate.Thumbprint -ne $PublisherThumbprint) {
+        throw 'Expected a trusted, timestamped Authenticode signature from the specified publisher.'
+    }
+}
+if ($PublisherThumbprint) {
+    Assert-PublisherSignature $Candidate
+}
 if ($RequireClient) {
     $system = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     if ($system.InstallationType -cne 'Client' -or [int]$system.CurrentBuild -lt 22000 -or
@@ -58,6 +69,9 @@ try {
     }
     if ((Get-Content -LiteralPath (Join-Path $directory 'source-revision.txt')) -cne $CandidateRevision) {
         throw 'The installed source revision differs from the expected candidate.'
+    }
+    if ($PublisherThumbprint) {
+        Assert-PublisherSignature $binary
     }
     Verify-Workspace reopen
 } finally {

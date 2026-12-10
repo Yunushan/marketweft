@@ -18,7 +18,10 @@ final class FilePickerTests: XCTestCase {
         defer { app.terminate() }
         try importFixture(app, csvPath: csvPath)
         let web = app.webViews.firstMatch
-        web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Indicators")).firstMatch.click()
+        verifyQuote(web)
+        let indicators = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "Indicators", "Indicators")).firstMatch
+        XCTAssertTrue(indicators.waitForExistence(timeout: 10), web.debugDescription)
+        indicators.click()
         let ema = web.checkBoxes.matching(NSPredicate(format: "label CONTAINS %@", "Exponential moving average")).firstMatch
         XCTAssertTrue(ema.waitForExistence(timeout: 10), web.debugDescription)
         ema.click()
@@ -83,8 +86,19 @@ final class FilePickerTests: XCTestCase {
     @MainActor
     private func verifyWorkspace(_ app: XCUIApplication) {
         let web = app.webViews.firstMatch
-        for value in ["MACPICKER", "27.00", "30.00", "26.00", "29.00", "800", "EMA 9"] {
-            XCTAssertTrue(web.staticTexts[value].firstMatch.waitForExistence(timeout: 15), web.debugDescription)
+        verifyQuote(web)
+        XCTAssertTrue(readout(web, "EMA 9").waitForExistence(timeout: 10), web.debugDescription)
+    }
+
+    @MainActor
+    private func verifyQuote(_ web: XCUIElement) {
+        for value in ["MACPICKER", "27.00", "30.00", "26.00", "29.00", "800"] {
+            XCTAssertTrue(readout(web, value).waitForExistence(timeout: 15), web.debugDescription)
         }
+    }
+
+    @MainActor
+    private func readout(_ web: XCUIElement, _ value: String) -> XCUIElement {
+        web.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR value == %@", value, value)).firstMatch
     }
 }

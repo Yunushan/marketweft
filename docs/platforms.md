@@ -37,6 +37,16 @@ $driver = & scripts/stage_edge_webdriver.ps1 -Architecture x64 -OutputDirectory 
   -Driver $driver -WorkRoot $env:TEMP -RequireClient
 ```
 
+## Verify publisher-signed native packages
+
+Record the full source revision and SHA-256 of the final signed artifacts. Run installation, native CSV import, and upgrade using those bytes on the intended OS and CPU architecture. The desktop test packages currently exercise the install path before publisher signing.
+
+| Distribution | Evidence for acceptance |
+| --- | --- |
+| Windows installer | Verify the installer and installed executable using the Default Authenticode Verification Policy. Run the client fixture with the signed package, signed executable hash and `-PublisherThumbprint` from the expected certificate. The fixture checks the publisher and timestamp before running the signed installer and again before opening the installed app. [SignTool verification](https://learn.microsoft.com/en-us/windows/win32/seccrypto/using-signtool-to-verify-a-file-signature) |
+| macOS disk image | Verify the installed app's Developer ID and expected Team ID. Validate the stapled notarization ticket where it is distributed and confirm Gatekeeper accepts the app copied from the disk image. Repeat the workspace upgrade on each distributed architecture. [Apple notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) |
+| Ubuntu package | Verify the package digest against signed distribution metadata using the release public key obtained independently. Open the installed package and repeat the matching-architecture upgrade drill. |
+
 ## Verify a tagged portable browser release
 
 Download the portable ZIP from the successful workflow run for the release tag. Verify the ZIP before extracting it. The example checks the 0.9.0 tag against its full commit and requires the MarketWeft workflow on a GitHub-hosted runner.
