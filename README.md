@@ -9,7 +9,7 @@
 **Local-first market research with reproducible historical replay**
 
 [![Verify MarketWeft on main](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml?query=branch%3Amain)
-[![Version 0.9.1](https://img.shields.io/badge/version-0.9.1-26735c)](https://github.com/Yunushan/marketweft/tree/v0.9.1)
+[![Version 0.10.0](https://img.shields.io/badge/version-0.10.0-26735c)](https://github.com/Yunushan/marketweft/releases/tag/v0.10.0)
 [![License 0BSD](https://img.shields.io/badge/license-0BSD-40546b)](LICENSE)
 
 [Quick start](#start-with-the-portable-terminal) · [Replay examples](#replay-the-nyse-example) · [Platform support](docs/platforms.md) · [Verification](docs/verification.md) · [Contribute](CONTRIBUTING.md)
@@ -37,7 +37,7 @@ MarketWeft 0.9.0 adds annual filing vintages and historical valuation. MarketWef
 <!-- section:02 -->
 ## Start with the portable terminal
 
-Open a successful GitHub verification run and download its browser-terminal-attempt-N artifact. Extract the enclosed MarketWeft-browser-0.9.1.zip, keep dist/ beside serve-terminal.mjs and run the following command in that directory. Open http://127.0.0.1:4173/ in a current browser with WebAssembly, Canvas, BigInt and IndexedDB. Node.js 22.12 or later runs the launcher. The portable package needs no npm installation. Wait for Offline ready before disconnecting.
+Download MarketWeft-browser-0.10.0.zip from the release linked by the version badge. Extract it, keep dist/ beside serve-terminal.mjs and run the following command in that directory. Open http://127.0.0.1:4173/ in a current browser with WebAssembly, Canvas, BigInt and IndexedDB. Node.js 22.12 or later runs the launcher. The portable package needs no npm installation. Wait for Offline ready before disconnecting.
 
 ```sh
 node serve-terminal.mjs
