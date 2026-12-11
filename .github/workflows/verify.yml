@@ -159,9 +159,6 @@ jobs:
           version=$(node -p 'require("./package.json").version')
           (
             cd reports/ubuntu-baseline
-            mkdir -p apps/desktop/notices
-            cp ../../apps/desktop/notices/*.txt apps/desktop/notices/
-            cp ../../scripts/{package_desktop_deb,native_desktop_notices}.py scripts/
             npm ci
             npm run build
             cargo build --locked --release --manifest-path apps/desktop/Cargo.toml
@@ -199,12 +196,6 @@ jobs:
           $env:CARGO_TARGET_DIR = Join-Path $env:RUNNER_TEMP 'desktop-target'
           $binary = Join-Path $env:CARGO_TARGET_DIR 'release/marketweft-desktop.exe'
           $baseline = (Resolve-Path -LiteralPath 'reports/windows-baseline').Path
-          foreach ($folder in @('notices', 'installer')) {
-              Copy-Item -LiteralPath "apps/desktop/$folder" -Destination (Join-Path $baseline 'apps/desktop') -Recurse
-          }
-          foreach ($script in @('package_desktop_windows.py', 'native_desktop_notices.py', 'verify_windows_arch.py')) {
-              Copy-Item -LiteralPath "scripts/$script" -Destination (Join-Path $baseline 'scripts')
-          }
           Push-Location -LiteralPath $baseline
           try {
               npm ci
@@ -268,9 +259,6 @@ jobs:
           baseline="$RUNNER_TEMP/macos-baseline-package"
           (
             cd reports/macos-baseline
-            mkdir -p apps/desktop/notices
-            cp ../../apps/desktop/notices/* apps/desktop/notices/
-            cp ../../scripts/{package_desktop_macos,native_desktop_notices}.py scripts/
             npm ci
             npm run build
             cargo build --locked --release --manifest-path apps/desktop/Cargo.toml
