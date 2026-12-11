@@ -1,14 +1,29 @@
 <!-- MarketWeft README · locale=en -->
 
+<div align="center">
+
+<img src="apps/terminal/public/icon-192.png" alt="" width="104" height="104">
+
 # MarketWeft
 
-**0.9.1 · 0BSD**
+**Local-first market research with reproducible historical replay**
 
-**Documentation languages**
+[![Verify MarketWeft on main](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/Yunushan/marketweft/actions/workflows/verify.yml?query=branch%3Amain)
+[![Version 0.9.1](https://img.shields.io/badge/version-0.9.1-26735c)](https://github.com/Yunushan/marketweft/tree/v0.9.1)
+[![License 0BSD](https://img.shields.io/badge/license-0BSD-40546b)](LICENSE)
+
+[Quick start](#start-with-the-portable-terminal) · [Replay examples](#replay-the-nyse-example) · [Platform support](docs/platforms.md) · [Verification](docs/verification.md) · [Contribute](CONTRIBUTING.md)
+
+</div>
+
+<details>
+<summary>Documentation languages</summary>
 
 **English** · [简体中文](docs/readme/README.zh-Hans.md) · [हिन्दी](docs/readme/README.hi.md) · [Español](docs/readme/README.es.md) · [العربية الفصحى](docs/readme/README.ar.md) · [Français](docs/readme/README.fr.md) · [বাংলা](docs/readme/README.bn.md)
 [Português](docs/readme/README.pt.md) · [Bahasa Indonesia](docs/readme/README.id.md) · [اردو](docs/readme/README.ur.md) · [Русский](docs/readme/README.ru.md) · [Deutsch](docs/readme/README.de.md) · [日本語](docs/readme/README.ja.md) · [Naijá](docs/readme/README.pcm.md)
 [العربي المصري](docs/readme/README.arz.md) · [मराठी](docs/readme/README.mr.md) · [Tiếng Việt](docs/readme/README.vi.md) · [తెలుగు](docs/readme/README.te.md) · [Kiswahili](docs/readme/README.sw.md) · [Hausa](docs/readme/README.ha.md) · [Türkçe](docs/readme/README.tr.md)
+
+</details>
 
 <!-- section:01 -->
 ## What MarketWeft does

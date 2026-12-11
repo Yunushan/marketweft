@@ -45,9 +45,24 @@ def main():
     for tag in LANGUAGES:
         path = path_for(tag)
         source = path.read_text(encoding="utf-8")
-        assert source.startswith(f"<!-- MarketWeft README · locale={tag} -->\n\n# MarketWeft\n")
-        assert f"**{version} · 0BSD**" in source, path.name
+        locale_marker = f"<!-- MarketWeft README · locale={tag} -->\n\n"
         front = source.split("<!-- section:01 -->", 1)[0]
+        if tag == "en":
+            hero, front = front.split("</div>\n", 1)
+            assert hero.startswith(locale_marker + '<div align="center">\n')
+            assert "\n# MarketWeft\n" in hero
+            assert f"[![Version {version}]" in hero and "[![License 0BSD]" in hero
+            logo, = re.findall(r'<img src="([^"]+)"', hero)
+            logo_path = (path.parent / logo).resolve()
+            assert logo_path.is_relative_to(ROOT) and logo_path.is_file(), f"Invalid README logo: {logo}"
+            anchors = {heading.lower().replace(" ", "-") for heading, _ in canonical}
+            for target in LINK.findall(hero):
+                if target.startswith("#"):
+                    assert target[1:] in anchors, f"Unknown README heading: {target}"
+            links(path, hero)
+        else:
+            assert source.startswith(locale_marker + "# MarketWeft\n")
+            assert f"**{version} · 0BSD**" in front, path.name
         assert set(links(path, front)) == {(p.relative_to(ROOT).as_posix()) for p in expected - {path}}, path.name
         for i, (heading, body) in enumerate(sections(source)):
             original_heading, original_body = canonical[i]
