@@ -28,7 +28,7 @@ test('screen ranks offline across additions, late prices, corrections and remova
   await next.click()
   expect(await results()).toEqual([['1', 'ALFA-001', '2%'], ['Unranked', 'BETA-001', '—']])
   const beta = table.getByRole('row', { name: /BETA-001/ })
-  await expect(beta.getByRole('cell').last()).toHaveText('Missing')
+  await expect(beta.getByRole('cell').nth(4)).toHaveText('Missing')
   const query = async (effective, known) => {
     await page.getByLabel('Effective time (UTC)').fill(utc(effective))
     await page.getByLabel('Known time (UTC)').fill(utc(known))

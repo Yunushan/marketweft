@@ -67,6 +67,7 @@ export interface UniverseListing {
 export interface ScreenPrice {
   ticks: bigint;
   observedAt: number;
+  volume?: bigint;
 }
 
 export interface ScreenRow {
@@ -141,7 +142,17 @@ export interface Valuation {
   priceEarnings: Multiple;
   priceSales: Multiple;
   priceBook: Multiple;
+  components?: Pick<Filing, 'sourceId' | 'fiscalStart' | 'fiscalEnd' | 'publishedAt' | 'observedAt'>[];
 }
+
+export const fiscalPeriods = ['Annual', 'Quarterly', 'Trailing twelve months'] as const;
+export type FiscalPeriod = typeof fiscalPeriods[number];
+export type EconomicRevision = {
+  id: string; observedAt: number; forecast: bigint | null; actual: bigint | null; previous: bigint | null;
+};
+export type EconomicEvent = {
+  id: string; country: string; name: string; unit: string; releaseAt: number; revisions: EconomicRevision[];
+};
 
 export interface MarketCore {
   instrument(venue: string, symbol: string): string;
@@ -161,7 +172,9 @@ export interface MarketCore {
   sectorHeatmap(membership: string, prices: string, sectors: string, baselineAt: string,
     effectiveAt: string, knownAt: string): Heatmap;
   financialIndex(filings: string, caps: string): FinancialIssuer[];
-  financialAsOf(filings: string, caps: string, issuer: string, at: string, known: string): Valuation;
+  financialAsOf(filings: string, caps: string, issuer: string, at: string, known: string, period?: FiscalPeriod): Valuation;
+  economicCalendar(csv: string, from: string, through: string, known: string): EconomicEvent[];
+  rebasedReturns(bars: readonly Bar[]): (bigint | null)[];
 }
 
 interface MarketExports extends WebAssembly.Exports {
@@ -184,7 +197,9 @@ interface MarketExports extends WebAssembly.Exports {
   mw_universe_screen(membershipBytes: number): number;
   mw_sector_heatmap(membershipBytes: number, priceBytes: number): number;
   mw_financial_index(filingBytes: number): number;
-  mw_financial_as_of(filingBytes: number): number;
+  mw_financial_period(filingBytes: number, period: number): number;
+  mw_economic_calendar(): number;
+  mw_rebased_returns(): number;
 }
 
 const SCALE = 1_000_000;
@@ -362,8 +377,9 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       if (!text) return [];
       const price = (field: string): ScreenPrice | null => {
         if (field === '') return null;
-        const [ticks, observedAt] = field.split(',');
-        return { ticks: BigInt(ticks), observedAt: Number(observedAt) };
+        const [ticks, observedAt, volume] = field.split(',');
+        return { ticks: BigInt(ticks), observedAt: Number(observedAt),
+          ...(volume ? { volume: BigInt(volume) } : {}) };
       };
       return text.slice(0, -1).split('\n').map(line => {
         const [listingId, instrument, rank, change, baseline, current] = line.split('\t');
@@ -412,16 +428,19 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         return { id, suggestedAt: Number(at) };
       });
     },
-    financialAsOf(filings, caps, issuer, at, known) {
+    financialAsOf(filings, caps, issuer, at, known, period = 'Annual') {
       if (!/^[A-Za-z0-9._-]{1,40}$/.test(issuer)) throw new Error('Select an issuer in the filing history.');
       if ([at, known].some(value => value.length !== 20 || /[\n\r]/.test(value))) {
         throw new Error('Use YYYY-MM-DDTHH:MM:SSZ UTC timestamps for valuation and knowledge.');
       }
       textInput([issuer, at, known, filings + caps].join('\n'));
-      const text = decoder.decode(output(api.mw_financial_as_of(encoder.encode(filings).length)));
+      const mode = fiscalPeriods.indexOf(period);
+      if (mode < 0) throw new Error('Unknown fiscal period.');
+      const text = decoder.decode(output(api.mw_financial_period(encoder.encode(filings).length, mode)));
       let filing: Filing | null = null;
       let marketCap: MarketCap | null = null;
       const multiples: Multiple[] = [];
+      const components: NonNullable<Valuation['components']> = [];
       const amount = (value: string) => value === '' ? null : BigInt(value);
       for (const line of text.slice(0, -1).split('\n')) {
         const [type, ...fields] = line.split('\t');
@@ -433,6 +452,10 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
         } else if (type === 'C') {
           const [sourceId, time, obs, currency, cap] = fields;
           marketCap = { sourceId, at: Number(time), observedAt: Number(obs), currency, ticks: BigInt(cap) };
+        } else if (type === 'S') {
+          const [sourceId, start, end, pub, obs] = fields;
+          components.push({ sourceId, fiscalStart: Number(start), fiscalEnd: Number(end),
+            publishedAt: Number(pub), observedAt: Number(obs) });
         } else if (type === 'R') {
           const [kind, value] = fields;
           switch (kind) {
@@ -448,7 +471,39 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
       }
       const [priceEarnings, priceSales, priceBook] = multiples;
       if (multiples.length !== 3) throw new Error('Incomplete valuation from the calculation engine.');
-      return { filing, marketCap, priceEarnings, priceSales, priceBook };
+      return { filing, marketCap, priceEarnings, priceSales, priceBook, ...(mode === 2 ? { components } : {}) };
+    },
+    economicCalendar(csv, from, through, known) {
+      screenInput([from, through, known], csv);
+      const text = decoder.decode(output(api.mw_economic_calendar()));
+      const events: EconomicEvent[] = [];
+      const value = (field: string) => field === '' ? null : BigInt(field);
+      for (const line of text.slice(0, -1).split('\n')) {
+        const [kind, id, ...fields] = line.split('\t');
+        if (kind === 'E') {
+          const [country, name, unit, time] = fields;
+          events.push({ id, country, name, unit, releaseAt: Number(time), revisions: [] });
+        } else if (kind === 'R') {
+          const [observed, forecast, actual, previous] = fields;
+          events.at(-1)!.revisions.push({ id, observedAt: Number(observed),
+            forecast: value(forecast), actual: value(actual), previous: value(previous) });
+        }
+      }
+      return events;
+    },
+    rebasedReturns(bars) {
+      if (bars.length > 100_000) throw new Error('Replay supports up to 100,000 bars.');
+      const dest = input(bars.length * 8);
+      bars.forEach(({ close }, i) => {
+        const ticks = Math.round(close * SCALE);
+        if (!Number.isSafeInteger(ticks) || close !== ticks / SCALE) throw new Error('Invalid fixed-point close.');
+        dest.setBigInt64(i * 8, BigInt(ticks), true);
+      });
+      const result = output(api.mw_rebased_returns());
+      return Array.from({ length: bars.length }, (_, i) => {
+        const value = (result.getBigInt64(i * 16 + 8, true) << 64n) | result.getBigUint64(i * 16, true);
+        return value === -(1n << 127n) ? null : value;
+      });
     },
     splitBook(instrument, csv) {
       textInput(instrument + '\n' + csv);

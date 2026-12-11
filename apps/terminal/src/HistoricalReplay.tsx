@@ -10,6 +10,9 @@ import {
 import { DividendLedger } from './DividendLedger'
 import { UniverseReplay } from './UniverseReplay'
 import { FundamentalReplay } from './FundamentalReplay'
+import { ComparisonReplay } from './ComparisonReplay'
+import { EconomicCalendar } from './EconomicCalendar'
+import type { ScreenPreferences } from './screen-filters'
 import type { Asset } from './workspace'
 import { Chart } from './Chart'
 import { Icon, Mark } from './Icons'
@@ -57,23 +60,27 @@ type ReplayRun = {
   dividends?: { events: DividendEvent[]; shares: number }
 }
 
-type ReplayView = 'universe' | 'fundamentals'
+type ReplayView = 'universe' | 'fundamentals' | 'comparison' | 'calendar'
 
 export function HistoricalReplay({
   core,
   assets,
   selected,
   close,
+  screen,
 }: {
   core: MarketCore
   assets: Asset[]
   selected: string
   close: () => void
+  screen: ScreenPreferences
 }) {
   const [active, setActive] = useState<ReplayRun | null>(null)
   const [view, setView] = useState<ReplayView | null>(null)
   const universeButton = useRef<HTMLButtonElement>(null)
   const fundamentalsButton = useRef<HTMLButtonElement>(null)
+  const comparisonButton = useRef<HTMLButtonElement>(null)
+  const calendarButton = useRef<HTMLButtonElement>(null)
   const returnFocus = useRef<ReplayView | null>(null)
   const [cursor, setCursor] = useState(-1)
   const [playing, setPlaying] = useState(false)
@@ -102,7 +109,10 @@ export function HistoricalReplay({
   }, [active])
   useEffect(() => {
     if (view === null && returnFocus.current) {
-      const button = returnFocus.current === 'universe' ? universeButton : fundamentalsButton
+      const button = {
+        universe: universeButton, fundamentals: fundamentalsButton,
+        comparison: comparisonButton, calendar: calendarButton,
+      }[returnFocus.current]
       returnFocus.current = null
       button.current?.focus()
     }
@@ -303,6 +313,7 @@ export function HistoricalReplay({
     return (
       <UniverseReplay
         core={core}
+        screen={screen}
         close={() => {
           setView(null)
         }}
@@ -310,6 +321,10 @@ export function HistoricalReplay({
     )
   if (view === 'fundamentals')
     return <FundamentalReplay core={core} close={() => setView(null)} />
+  if (view === 'comparison')
+    return <ComparisonReplay core={core} assets={assets} close={() => setView(null)} />
+  if (view === 'calendar')
+    return <EconomicCalendar core={core} close={() => setView(null)} />
 
   return (
     <>
@@ -386,7 +401,7 @@ export function HistoricalReplay({
               </section>
               <section className="side-card replay-panel">
                 <h2>Financial statements</h2>
-                <p>Compare annual filings, restatements and valuation at a historical cutoff.</p>
+                <p>Compare annual, quarterly and trailing results at a historical cutoff.</p>
                 <button ref={fundamentalsButton} className="primary" disabled={busy}
                   onClick={() => {
                     returnFocus.current = 'fundamentals'
@@ -394,6 +409,20 @@ export function HistoricalReplay({
                   }}>
                   Open financial statements
                 </button>
+              </section>
+              <section className="side-card replay-panel">
+                <h2>Multi-symbol replay</h2>
+                <button ref={comparisonButton} className="primary" disabled={busy} onClick={() => {
+                  returnFocus.current = 'comparison'
+                  setView('comparison')
+                }}>Open multi-symbol replay</button>
+              </section>
+              <section className="side-card replay-panel">
+                <h2>Economic calendar</h2>
+                <button ref={calendarButton} className="primary" disabled={busy} onClick={() => {
+                  returnFocus.current = 'calendar'
+                  setView('calendar')
+                }}>Open economic calendar</button>
               </section>
             </div>
             <form className="side-card replay-panel" onSubmit={submit}>

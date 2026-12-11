@@ -1,5 +1,18 @@
 # Session-aware historical replay
 
+Open **Historical replay → Open multi-symbol replay** for a synchronized two-instrument view. Start the synthetic demo or choose two imported histories, their individual bar intervals and their dated session CSVs. Step or scrub the shared UTC observation clock. Each chart reveals only the bars completed for that instrument by the current cutoff and reports price return from its first observed close. A zero opening reference leaves the return unavailable.
+
+## Economic calendar
+
+Open **Historical replay → Open economic calendar → Load demo calendar**. Filter by country and event name, or set the release date range and known time independently. In the synthetic example, the US consumer price forecast is already visible before 14:00 UTC on April 3, 2025. The initial actual appears at 14:01 and the revision at 14:20. Expand the event to inspect its observed revisions.
+
+**Economic releases CSV** accepts the following header and observation rows. Use exact UTC release and observation timestamps, a stable event ID, a distinct revision ID per event and a two-letter country code. Keep the event name, unit and scheduled time consistent for one ID. Each row is a full revision and blanks represent unavailable fields. Each file supports up to 10,000 reports and 1 MiB. [Synthetic calendar CSV](../crates/core/tests/fixtures/synthetic-economic-calendar.csv)
+
+```csv
+event_id,revision_id,country,event,unit,release_at,observed_at,forecast,actual,previous
+DEMO-US-CPI,CPI-SCHEDULE,US,Consumer prices,%,2025-04-03T14:00:00Z,2025-04-02T13:00:00Z,2.6,,2.4
+```
+
 ## Run the verified example
 
 Open **Historical replay → Start demo** in the terminal. Use **Next event** for single steps, **Play** and **Pause** for continuous playback, and **Previous event** or **Reset** to rewind. The chart begins empty. The visible candles, last close, volume and moving averages are derived from the revealed prefix. Leaving replay returns to the live workspace view of the saved local history. [Schedule CSV](../crates/core/tests/fixtures/nyse-2025-replay-sessions.csv) · [Synthetic OHLCV CSV](../crates/core/tests/fixtures/nyse-2025-replay-ohlcv.csv).

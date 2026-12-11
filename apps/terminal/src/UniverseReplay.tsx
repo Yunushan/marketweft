@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import type { MarketCore, UniverseListing } from './market-core'
 import { Mark } from './Icons'
 import { UniverseScreen } from './UniverseScreen'
+import type { ScreenPreferences } from './screen-filters'
 import { utc } from './workspace'
 import demo from '../../../crates/core/tests/fixtures/synthetic-universe.csv?raw'
 
@@ -28,9 +29,11 @@ function atCheckpoint(checkpoint: number): Cutoffs {
 export function UniverseReplay({
   core,
   close,
+  screen,
 }: {
   core: MarketCore
   close: () => void
+  screen: ScreenPreferences
 }) {
   const [dataset, setDataset] = useState<Dataset | null>(null)
   const [result, setResult] = useState<Result | null>(null)
@@ -335,6 +338,7 @@ export function UniverseReplay({
               )}
             </section>
             <UniverseScreen
+              {...screen}
               core={core}
               membership={dataset.csv}
               demo={dataset.demo}

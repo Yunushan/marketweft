@@ -694,6 +694,21 @@ h1 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.comparison-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.comparison-setup fieldset {
+  flex: 1 1 230px;
+  min-width: 0;
+  border: 1px solid var(--line);
+}
+.comparison-results {
+  gap: 12px;
+  margin-top: 12px;
+}
 .linked-charts .chart-pane + .chart-pane {
   border-left: 1px solid var(--line);
 }

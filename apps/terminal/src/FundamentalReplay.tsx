@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { FinancialIssuer, MarketCore, Multiple, Valuation } from './market-core'
+import { fiscalPeriods } from './market-core'
+import type { FinancialIssuer, FiscalPeriod, MarketCore, Multiple, Valuation } from './market-core'
 import { Mark } from './Icons'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import demoFilings from '../../../crates/core/tests/fixtures/synthetic-financial-filings.csv?raw'
 import demoCaps from '../../../crates/core/tests/fixtures/synthetic-financial-market-caps.csv?raw'
+import demoQuarters from '../../../crates/core/tests/fixtures/synthetic-financial-quarters.csv?raw'
 
 const capHeader = 'issuer_id,source_id,valuation_at,observed_at,currency,market_cap'
 const missing = {
@@ -23,7 +25,7 @@ type FinancialInputs = {
   issuers: FinancialIssuer[]
   demo: boolean
 }
-type Query = { issuer: string; at: string; known: string }
+type Query = { issuer: string; at: string; known: string; period: FiscalPeriod }
 
 function multiple(value: Multiple) {
   return value.kind === 'value' ? fixed(value.units, 6) + '×' : missing[value.kind]
@@ -45,14 +47,14 @@ export function FundamentalReplay({ core, close }: { core: MarketCore; close: ()
   const [filingsFile, setFilingsFile] = useState<File | null>(null)
   const [capsFile, setCapsFile] = useState<File | null>(null)
   const [inputs, setInputs] = useState<FinancialInputs | null>(null)
-  const [draft, setDraft] = useState<Query>({ issuer: '', at: '', known: '' })
+  const [draft, setDraft] = useState<Query>({ issuer: '', at: '', known: '', period: 'Annual' })
   const [result, setResult] = useState<{ query: Query; valuation: Valuation } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => { heading.current?.focus() }, [])
 
   function run(book: FinancialInputs, query: Query) {
-    const valuation = core.financialAsOf(book.filings, book.caps, query.issuer, query.at, query.known)
+    const valuation = core.financialAsOf(book.filings, book.caps, query.issuer, query.at, query.known, query.period)
     setDraft(query)
     setResult({ query, valuation })
   }
@@ -61,14 +63,20 @@ export function FundamentalReplay({ core, close }: { core: MarketCore; close: ()
     const issuers = core.financialIndex(filings, caps)
     const book = { filings, caps, source, issuers, demo }
     const at = utc(issuers[0].suggestedAt)
-    run(book, { issuer: issuers[0].id, at, known: at })
+    const initial = { issuer: issuers[0].id, at, known: at, period: 'Annual' as const }
+    const annual = core.financialAsOf(filings, caps, initial.issuer, at, at)
+    run(book, !annual.filing && core.financialAsOf(filings, caps, initial.issuer, at, at, 'Quarterly').filing
+      ? { ...initial, period: 'Quarterly' } : initial)
     setInputs(book)
   }
 
   function openDemo() {
     setError('')
     try {
-      start(demoFilings, demoCaps, 'Synthetic annual filings and market capitalizations', true)
+      const [head, ...annual] = demoFilings.trimEnd().split(/\r?\n/)
+      const quarters = demoQuarters.trimEnd().split(/\r?\n/).slice(1)
+      start([head + ',period', ...annual.map(line => line + ',annual'), ...quarters].join('\n'),
+        demoCaps, 'Synthetic annual and quarterly filings and market capitalizations', true)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not open the financial demo.')
     }
@@ -116,12 +124,12 @@ export function FundamentalReplay({ core, close }: { core: MarketCore; close: ()
           <div className="replay-setup">
             <section className="side-card replay-panel">
               <h2>Financial statements demo</h2>
-              <p>Follow annual results through a delayed restatement and compare valuation multiples.</p>
+              <p>Explore annual and quarterly statements, trailing results and a delayed restatement.</p>
               <button className="primary" disabled={busy} onClick={openDemo}>Start financial demo</button>
             </section>
             <form className="side-card replay-panel" onSubmit={load}>
               <h2>Open financial reports</h2>
-              <label>Annual filings CSV
+              <label>Filings CSV
                 <input type="file" accept=".csv,text/csv" required disabled={busy}
                   onChange={(event) => setFilingsFile(event.target.files?.[0] ?? null)} />
               </label>
@@ -153,9 +161,15 @@ export function FundamentalReplay({ core, close }: { core: MarketCore; close: ()
                 <label>Issuer
                   <select value={draft.issuer} onChange={(event) => {
                     const issuer = inputs.issuers.find((item) => item.id === event.target.value)
-                    if (issuer) setDraft({ issuer: issuer.id, at: utc(issuer.suggestedAt), known: draft.known })
+                    if (issuer) setDraft({ ...draft, issuer: issuer.id, at: utc(issuer.suggestedAt) })
                   }}>
                     {inputs.issuers.map((issuer) => <option key={issuer.id}>{issuer.id}</option>)}
+                  </select>
+                </label>
+                <label>Statement period
+                  <select value={draft.period} onChange={event =>
+                    setDraft({ ...draft, period: event.target.value as FiscalPeriod })}>
+                    {fiscalPeriods.map(period => <option key={period}>{period}</option>)}
                   </select>
                 </label>
                 <label>Valuation time (UTC)
@@ -176,7 +190,7 @@ export function FundamentalReplay({ core, close }: { core: MarketCore; close: ()
                     ['Revised capitalization', '14:35:00'],
                   ].map(([label, t]) => (
                     <button className="outline" key={t} onClick={() =>
-                      apply({ issuer: 'DEMO-ALFA', at: '2025-04-03T14:00:00Z', known: '2025-04-03T' + t + 'Z' })
+                      apply({ period: draft.period, issuer: 'DEMO-ALFA', at: '2025-04-03T14:00:00Z', known: '2025-04-03T' + t + 'Z' })
                     }>{label}</button>
                   ))}
                 </div>
@@ -190,7 +204,7 @@ export function FundamentalReplay({ core, close }: { core: MarketCore; close: ()
                 <div><dt>Price / sales</dt><dd>{multiple(result.valuation.priceSales)}</dd></div>
                 <div><dt>Price / book</dt><dd>{multiple(result.valuation.priceBook)}</dd></div>
               </dl>
-              <h3>Annual financial filing</h3>
+              <h3>{result.query.period === 'Annual' ? 'Annual financial filing' : result.query.period === 'Quarterly' ? 'Quarterly financial filing' : 'Trailing twelve months'}</h3>
               {filing ? (
                 <dl className="replay-times">
                   <div><dt>Source filing</dt><dd>{filing.sourceId}</dd></div>
@@ -203,7 +217,18 @@ export function FundamentalReplay({ core, close }: { core: MarketCore; close: ()
                   <div><dt>Common equity</dt><dd>{money(filing.commonEquity, filing.currency)}</dd></div>
                   <div><dt>Operating cash flow</dt><dd>{money(filing.operatingCashFlow, filing.currency)}</dd></div>
                 </dl>
-              ) : <p>No annual filing was available at these cutoffs.</p>}
+              ) : <p>{result.query.period === 'Trailing twelve months'
+                ? 'Trailing values require four contiguous known quarters in the same currency.'
+                : result.query.period === 'Annual' ? 'No annual filing was available at these cutoffs.'
+                  : 'No quarterly filing was available at these cutoffs.'}</p>}
+              {Boolean(result.valuation.components?.length) && (
+                <details>
+                  <summary>Quarterly filing sources</summary>
+                  <ul>{result.valuation.components?.map(f => (
+                    <li key={f.fiscalEnd}>{f.sourceId} · {utc(f.fiscalEnd).slice(0, 10)} · Published {utc(f.publishedAt)} · Observed {utc(f.observedAt)}</li>
+                  ))}</ul>
+                </details>
+              )}
               <h3>Market capitalization</h3>
               {cap ? (
                 <dl className="replay-times">

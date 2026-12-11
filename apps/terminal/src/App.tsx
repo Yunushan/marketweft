@@ -476,6 +476,8 @@ export function App({
     return (
       <HistoricalReplay
         core={core}
+        screen={{ saved: saved.preferences.screen, saving, saveError,
+          save: screen => update({ ...ws, screen }) }}
         assets={assets.filter((item) => item.source === 'import')}
         selected={ws.selected}
         close={() => {

@@ -1,5 +1,11 @@
 # MarketWeft verification
 
+## Historical research milestone
+
+Windows x64 Chromium fixtures verify synchronized replay with different bar durations, a missing interval and a UTC offset change. Both charts reveal completed bars on one observation clock. The screener fixture saves combined close, return, volume and sector criteria and reruns them after a reload. The filing fixture confirms a delayed restatement updates trailing flows while preserving the latest quarter's closing equity. The calendar fixture checks country filtering, forecasts before release, delayed actuals, revised figures and rewind. [Browser fixtures](../apps/terminal/tests/historical-research.spec.mjs)
+
+Native Rust fixtures cover prefix-invariant rebased returns, first-release and revision cutoffs, distinct annual and quarterly views, and incomplete or mixed-currency trailing inputs. Wasm fixtures cover quarterly lineage, calendar vintages, rebased returns and revised volume. [Native fixtures](../crates/core/tests/research.rs) · [Wasm fixtures](../scripts/core-wasm.test.mjs)
+
 ## Chart workspace milestone
 
 Main adds two independent chart panes with a linked UTC cursor, three editable drawings, custom minute/hour/day/week intervals, line and area views, and Heikin Ashi candles. Chart layout, session calendar, drawings and indicator periods use the same catalog and backup path as imported history. The Windows x64 Chromium fixtures check the two-pane cursor and chart types, move drawing handles and test zoom, reopen saved settings, and restore the workspace in a clean browser profile. A separate fixture imports session bars and confirms interval changes leave the original CSV intact. [Browser fixtures](../apps/terminal/tests/chart-workspace.spec.mjs)

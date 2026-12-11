@@ -14,7 +14,7 @@ A backup contains plain JSON, including the contents of imported CSV files. Keep
 | --- | --- |
 | `format`, `version` | The string `marketweft-workspace` and the integer `1`. |
 | `manifest.sampleSet` | The built-in sample version and SHA-256 digest of the ordered sample identities, names and OHLCV values. |
-| `manifest.preferences` | `selected`, `watchlist`, `sma`, `ema` and optional versioned `charts`. The chart settings include the comparison instrument, pane types, intervals and calendars, drawing endpoints in UTC seconds and six-place price ticks, and study periods. Watchlist entries must be unique catalog or sample IDs. The selection must be on the watchlist. |
+| `manifest.preferences` | `selected`, `watchlist`, `sma`, `ema`, optional versioned `charts`, and optional `screen` filters. Chart settings include the comparison instrument, pane types, intervals and calendars, drawing endpoints in UTC seconds and six-place price ticks, and study periods. Screen filters include close bounds, minimum return and volume, and sector. Watchlist entries must be unique catalog or sample IDs. The selection must be on the watchlist. |
 | `manifest.series` | Imported history records. A record contains `id`, `descriptor`, `csv`, `barCount` and `sha256`. Each ID must match its canonical `VENUE:SYMBOL` and be unique across imported and built-in instruments. |
 | `descriptor` | Version `1` plus the strings `venue`, `symbol`, `barInterval`, `source`, `usageGrant` and `adjustmentPolicy`. Older imports use their filename as source. Unknown legacy metadata is recorded as `unspecified`. |
 | `manifest.seriesCount`, `manifest.barCount` | Number of imported histories and total number of data rows parsed by the Rust financial core. |

@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { CSSProperties, FormEvent } from 'react'
-import type { MarketCore, SectorGroup } from './market-core'
+import type { Heatmap, SectorGroup } from './market-core'
 import { fixed } from './fixed-point'
 import { utc } from './workspace'
 import demoSectors from '../../../crates/core/tests/fixtures/synthetic-universe-sectors.csv?raw'
@@ -60,32 +60,15 @@ function SectorTiles({ group }: { group: SectorGroup }) {
   )
 }
 
-export function SectorHeatmap({ core, membership, prices, baseline, effective, known, demo }: {
-  core: MarketCore
-  membership: string
-  prices: string
-  baseline: string
-  effective: string
-  known: string
+export function SectorHeatmap({ source, result, attach, demo }: {
+  source?: string
+  result: { map?: Heatmap; error?: string } | null
+  attach: (csv: string, source: string) => void
   demo: boolean
 }) {
-  const [metadata, setMetadata] = useState<{ csv: string; source: string } | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const result = useMemo(() => {
-    if (!metadata) return null
-    try {
-      return { map: core.sectorHeatmap(membership, prices, metadata.csv, baseline, effective, known) }
-    } catch (cause) {
-      return { error: cause instanceof Error ? cause.message : 'Could not build the sector heatmap.' }
-    }
-  }, [core, membership, prices, metadata, baseline, effective, known])
-
-  function attach(csv: string, source: string) {
-    core.sectorHeatmap(membership, prices, csv, effective, effective, known)
-    setMetadata({ csv, source })
-  }
 
   function loadDemo() {
     setError('')
@@ -142,7 +125,7 @@ export function SectorHeatmap({ core, membership, prices, baseline, effective, k
             <span>Listings missing weight <strong>{missingWeights}</strong></span>
             <span>Observed contribution <strong>{percent(map.contribution, '—')}</strong></span>
           </p>
-          <p>{metadata?.source}</p>
+          <p>{source}</p>
           <p>Tile width follows known weight. Color shows return and stripes mark a missing return.</p>
           {map.groups.length === 0 && <p>No members at these cutoffs.</p>}
           {map.groups.map((group) => <SectorTiles key={group.sector ?? ''} group={group} />)}

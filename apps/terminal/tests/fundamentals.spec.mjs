@@ -71,7 +71,7 @@ test('filing-only import validates dates and keeps the workspace catalog intact'
     '../../../crates/core/tests/fixtures/synthetic-financial-filings.csv', import.meta.url,
   ), 'utf8')
   const load = async content => {
-    await page.getByLabel('Annual filings CSV').setInputFiles({
+    await page.getByLabel('Filings CSV').setInputFiles({
       name: 'filings.csv', mimeType: 'text/csv', buffer: Buffer.from(content),
     })
     await page.getByRole('button', { name: 'Load financial reports' }).click()

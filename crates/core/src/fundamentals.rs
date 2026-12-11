@@ -53,7 +53,23 @@ pub struct Valuation<'a> {
     pub price_book: Multiple,
 }
 
-type Filings = BTreeMap<i64, Vec<Filing>>;
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum FiscalPeriod {
+    Annual,
+    Quarterly,
+    Ttm,
+}
+
+pub struct PeriodValuation<'a> {
+    pub filing: Option<Filing>,
+    pub components: Vec<&'a Filing>,
+    pub market_cap: Option<&'a MarketCap>,
+    pub price_earnings: Multiple,
+    pub price_sales: Multiple,
+    pub price_book: Multiple,
+}
+
+type Filings = BTreeMap<(FiscalPeriod, i64), Vec<Filing>>;
 type Capitalizations = BTreeMap<i64, BTreeMap<i64, MarketCap>>;
 
 pub struct FinancialBook {
@@ -65,46 +81,97 @@ impl FinancialBook {
     pub fn parse(filings_csv: &str, caps_csv: &str) -> Result<Self, String> {
         let mut filings: BTreeMap<String, Filings> = BTreeMap::new();
         let mut filing_keys = BTreeMap::new();
-        for line in csv_rows(
-            filings_csv,
-            "issuer_id,filing_id,fiscal_start,fiscal_end,published_at,observed_at,currency,revenue,common_net_income,common_equity,operating_cash_flow",
-            "filing",
-        )? {
+        const HEADER: &str = "issuer_id,filing_id,fiscal_start,fiscal_end,published_at,observed_at,currency,revenue,common_net_income,common_equity,operating_cash_flow";
+        let extended = filings_csv
+            .trim_start_matches('\u{feff}')
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .is_some_and(|line| line.trim() == format!("{HEADER},period"));
+        let full_header = if extended {
+            format!("{HEADER},period")
+        } else {
+            HEADER.to_string()
+        };
+        for line in csv_rows(filings_csv, &full_header, "filing")? {
             let (line, fields) = line?;
             let error = |message: &str| format!("Filing line {line}: {message}");
-            let [issuer, source, fiscal_start, fiscal_end, published, observed, currency,
-                revenue, income, equity, cash_flow] = fields.as_slice() else {
-                return Err(error("Expected eleven fields."));
+            if fields.len() != 11 + usize::from(extended) {
+                return Err(error("Filing row width must match the header."));
+            }
+            let [issuer, source, fiscal_start, fiscal_end, published, observed, currency, revenue, income, equity, cash_flow] =
+                fields[..11]
+            else {
+                unreachable!()
+            };
+            let period = match fields.get(11).copied().unwrap_or("annual") {
+                "annual" => FiscalPeriod::Annual,
+                "quarterly" => FiscalPeriod::Quarterly,
+                _ => return Err(error("Period must be annual or quarterly.")),
             };
             if !valid_id(issuer) || !valid_id(source) {
-                return Err(error("Use stable issuer and filing identifiers with 1–40 ASCII characters."));
+                return Err(error(
+                    "Use stable issuer and filing identifiers with 1–40 ASCII characters.",
+                ));
             }
-            let fiscal_start = date(fiscal_start).ok_or_else(|| error("Use a YYYY-MM-DD fiscal start."))?;
-            let fiscal_end = date(fiscal_end).ok_or_else(|| error("Use a YYYY-MM-DD fiscal end."))?;
+            let fiscal_start =
+                date(fiscal_start).ok_or_else(|| error("Use a YYYY-MM-DD fiscal start."))?;
+            let fiscal_end =
+                date(fiscal_end).ok_or_else(|| error("Use a YYYY-MM-DD fiscal end."))?;
             if fiscal_start > fiscal_end {
                 return Err(error("Fiscal start must be at or before fiscal end."));
             }
-            let published_at = exact_utc(published).ok_or_else(|| error("Use an exact UTC publication timestamp."))?;
-            let observed_at = exact_utc(observed).ok_or_else(|| error("Use an exact UTC observation timestamp."))?;
-            if published_at < fiscal_end + NEXT_DAY || observed_at < published_at {
-                return Err(error("Publish after the fiscal end date and observe at or after publication."));
+            if period == FiscalPeriod::Quarterly
+                && !(70..=110).contains(&((fiscal_end - fiscal_start) / NEXT_DAY + 1))
+            {
+                return Err(error(
+                    "Supply discrete quarterly amounts for a 70–110 day fiscal period.",
+                ));
             }
-            let currency = currency_code(currency).ok_or_else(|| error("Use a three-letter uppercase currency code."))?;
+            let published_at = exact_utc(published)
+                .ok_or_else(|| error("Use an exact UTC publication timestamp."))?;
+            let observed_at = exact_utc(observed)
+                .ok_or_else(|| error("Use an exact UTC observation timestamp."))?;
+            if published_at < fiscal_end + NEXT_DAY || observed_at < published_at {
+                return Err(error(
+                    "Publish after the fiscal end date and observe at or after publication.",
+                ));
+            }
+            let currency = currency_code(currency)
+                .ok_or_else(|| error("Use a three-letter uppercase currency code."))?;
             let amount = |field: &str| {
-                if field.is_empty() { return Ok(None) }
-                bounded_amount(field).map(Some).ok_or_else(|| error("Use at most six decimals and an absolute amount no larger than 10^21."))
+                if field.is_empty() {
+                    return Ok(None);
+                }
+                bounded_amount(field).map(Some).ok_or_else(|| {
+                    error("Use at most six decimals and an absolute amount no larger than 10^21.")
+                })
             };
-            if filing_keys.insert((*issuer, *source), published_at).is_some_and(|prior| prior != published_at) {
+            if filing_keys
+                .insert((issuer, source), published_at)
+                .is_some_and(|prior| prior != published_at)
+            {
                 return Err(error("A filing ID must retain the same publication time."));
             }
-            filings.entry((*issuer).into()).or_default().entry(fiscal_end).or_default().push(Filing {
-                source_id: (*source).into(), fiscal_start, fiscal_end, published_at, observed_at,
-                currency, revenue: amount(revenue)?, common_net_income: amount(income)?,
-                common_equity: amount(equity)?, operating_cash_flow: amount(cash_flow)?,
-            });
+            filings
+                .entry(issuer.into())
+                .or_default()
+                .entry((period, fiscal_end))
+                .or_default()
+                .push(Filing {
+                    source_id: source.into(),
+                    fiscal_start,
+                    fiscal_end,
+                    published_at,
+                    observed_at,
+                    currency,
+                    revenue: amount(revenue)?,
+                    common_net_income: amount(income)?,
+                    common_equity: amount(equity)?,
+                    operating_cash_flow: amount(cash_flow)?,
+                });
         }
         if filings.is_empty() {
-            return Err("Supply at least one annual filing.".into());
+            return Err("Supply at least one filing.".into());
         }
         for periods in filings.values_mut() {
             for versions in periods.values_mut() {
@@ -198,48 +265,136 @@ impl FinancialBook {
         valuation_at: i64,
         known_at: i64,
     ) -> Result<Valuation<'_>, String> {
+        let filing = self
+            .visible_filings(issuer, valuation_at, known_at, FiscalPeriod::Annual)?
+            .next();
+        let market_cap = self.cap_at(issuer, valuation_at, known_at);
+        let [price_earnings, price_sales, price_book] = multiples(filing, market_cap);
+        Ok(Valuation {
+            filing,
+            market_cap,
+            price_earnings,
+            price_sales,
+            price_book,
+        })
+    }
+
+    fn visible_filings(
+        &self,
+        issuer: &str,
+        at: i64,
+        known: i64,
+        period: FiscalPeriod,
+    ) -> Result<impl Iterator<Item = &Filing>, String> {
         let filings = self
             .filings
             .get(issuer)
             .ok_or("Select an issuer in the filing history.")?;
-        let fiscal_cutoff = valuation_at.saturating_sub(NEXT_DAY);
-        let filing = filings
-            .range(..=fiscal_cutoff)
+        Ok(filings
+            .range((period, i64::MIN)..=(period, at.saturating_sub(NEXT_DAY)))
             .rev()
-            .find_map(|(_, vintages)| {
+            .filter_map(move |(_, vintages)| {
                 vintages
                     .iter()
                     .rev()
-                    .find(|filing| filing.observed_at <= known_at)
-            });
-        let market_cap = self
-            .capitalizations
-            .get(issuer)
-            .and_then(|series| series.get(&valuation_at))
-            .and_then(|versions| versions.range(..=known_at).next_back().map(|(_, cap)| cap));
-        let ratio = |denominator: fn(&Filing) -> Option<i128>| {
-            let (filing, cap) = match (filing, market_cap) {
-                (None, _) => return Multiple::MissingFiling,
-                (_, None) => return Multiple::MissingMarketCap,
-                (Some(filing), Some(cap)) => (filing, cap),
-            };
-            if filing.currency != cap.currency {
-                return Multiple::CurrencyMismatch;
-            }
-            match denominator(filing) {
-                None => Multiple::MissingDenominator,
-                Some(amount) if amount <= 0 => Multiple::NonPositiveDenominator,
-                Some(amount) => Multiple::Value(rounded_div(cap.ticks * i128::from(SCALE), amount)),
-            }
+                    .find(|filing| filing.observed_at <= known)
+            }))
+    }
+
+    fn cap_at(&self, issuer: &str, at: i64, known: i64) -> Option<&MarketCap> {
+        self.capitalizations
+            .get(issuer)?
+            .get(&at)?
+            .range(..=known)
+            .next_back()
+            .map(|(_, cap)| cap)
+    }
+
+    pub fn period_as_of(
+        &self,
+        issuer: &str,
+        at: i64,
+        known: i64,
+        period: FiscalPeriod,
+    ) -> Result<PeriodValuation<'_>, String> {
+        let base = if period == FiscalPeriod::Ttm {
+            FiscalPeriod::Quarterly
+        } else {
+            period
         };
-        Ok(Valuation {
+        let components: Vec<_> = self
+            .visible_filings(issuer, at, known, base)?
+            .take(if period == FiscalPeriod::Ttm { 4 } else { 1 })
+            .collect();
+        let filing = if period == FiscalPeriod::Ttm {
+            trailing_statement(&components)
+        } else {
+            components.first().map(|filing| (*filing).clone())
+        };
+        let market_cap = self.cap_at(issuer, at, known);
+        let [price_earnings, price_sales, price_book] = multiples(filing.as_ref(), market_cap);
+        Ok(PeriodValuation {
             filing,
+            components,
             market_cap,
-            price_earnings: ratio(|f| f.common_net_income),
-            price_sales: ratio(|f| f.revenue),
-            price_book: ratio(|f| f.common_equity),
+            price_earnings,
+            price_sales,
+            price_book,
         })
     }
+}
+
+fn trailing_statement(quarters: &[&Filing]) -> Option<Filing> {
+    let [latest, _, _, earliest] = quarters else {
+        return None;
+    };
+    let fiscal_days = (latest.fiscal_end - earliest.fiscal_start) / NEXT_DAY + 1;
+    if !(350..=385).contains(&fiscal_days)
+        || quarters
+            .windows(2)
+            .any(|pair| pair[0].fiscal_start != pair[1].fiscal_end + NEXT_DAY)
+        || quarters
+            .iter()
+            .any(|filing| filing.currency != latest.currency)
+    {
+        return None;
+    }
+    let sum = |field: fn(&Filing) -> Option<i128>| quarters.iter().map(|f| field(f)).sum();
+    Some(Filing {
+        source_id: "TTM".into(),
+        fiscal_start: earliest.fiscal_start,
+        fiscal_end: latest.fiscal_end,
+        published_at: quarters.iter().map(|f| f.published_at).max().unwrap(),
+        observed_at: quarters.iter().map(|f| f.observed_at).max().unwrap(),
+        currency: latest.currency.clone(),
+        revenue: sum(|f| f.revenue),
+        common_net_income: sum(|f| f.common_net_income),
+        common_equity: latest.common_equity,
+        operating_cash_flow: sum(|f| f.operating_cash_flow),
+    })
+}
+
+fn multiples(filing: Option<&Filing>, market_cap: Option<&MarketCap>) -> [Multiple; 3] {
+    let ratio = |denominator: fn(&Filing) -> Option<i128>| {
+        let (filing, cap) = match (filing, market_cap) {
+            (None, _) => return Multiple::MissingFiling,
+            (_, None) => return Multiple::MissingMarketCap,
+            (Some(filing), Some(cap)) => (filing, cap),
+        };
+        if filing.currency != cap.currency {
+            return Multiple::CurrencyMismatch;
+        }
+        match denominator(filing) {
+            None => Multiple::MissingDenominator,
+            Some(amount) if amount <= 0 => Multiple::NonPositiveDenominator,
+            Some(amount) => Multiple::Value(rounded_div(cap.ticks * i128::from(SCALE), amount)),
+        }
+    };
+    [
+        ratio(|f| f.common_net_income),
+        ratio(|f| f.revenue),
+        ratio(|f| f.common_equity),
+    ]
 }
 
 fn date(text: &str) -> Option<i64> {
@@ -256,7 +411,7 @@ fn bounded_amount(value: &str) -> Option<i128> {
     decimal_ticks(value).filter(|ticks| ticks.abs() <= MAX_AMOUNT)
 }
 
-fn csv_rows<'a>(
+pub(crate) fn csv_rows<'a>(
     csv: &'a str,
     header: &str,
     name: &'a str,

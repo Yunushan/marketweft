@@ -11,13 +11,14 @@ const MAX_PRICE_BYTES: usize = 2 * 1024 * 1024;
 pub struct PriceObservation {
     pub observed_at: i64,
     pub ticks: i64,
+    pub volume: Option<i64>,
 }
 
 /// Close prices indexed by immutable listing identity, price time and observation time.
 #[derive(Clone, Debug)]
 pub struct PriceBook<'a> {
     pub(crate) universe: &'a UniverseBook,
-    prices: BTreeMap<String, BTreeMap<i64, BTreeMap<i64, i64>>>,
+    prices: BTreeMap<String, BTreeMap<i64, BTreeMap<i64, PriceObservation>>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -40,13 +41,11 @@ impl<'a> PriceBook<'a> {
             .lines()
             .enumerate()
             .filter(|(_, row)| !row.trim().is_empty());
-        if lines.next().map(|(_, row)| row.trim())
-            != Some("universe,listing_id,price_at,observed_at,close")
-        {
-            return Err(
-                "Expected price header universe,listing_id,price_at,observed_at,close.".into(),
-            );
-        }
+        let with_volume = match lines.next().map(|(_, row)| row.trim()) {
+            Some("universe,listing_id,price_at,observed_at,close") => false,
+            Some("universe,listing_id,price_at,observed_at,close,volume") => true,
+            _ => return Err("Expected price header universe,listing_id,price_at,observed_at,close, with optional volume.".into()),
+        };
 
         let listing_ids = universe.listing_ids();
         let mut book = Self {
@@ -59,10 +58,22 @@ impl<'a> PriceBook<'a> {
                 return Err(error("Supply at most 20,000 price reports."));
             }
             let fields: Vec<_> = row.split(',').map(str::trim).collect();
-            let [name, listing, at, observed, close] = fields.as_slice() else {
-                return Err(error("Expected exactly five fields."));
+            if fields.len() != 5 + usize::from(with_volume) {
+                return Err(error("Price row width must match the header."));
+            }
+            let [name, listing, at, observed, close] = fields[..5] else {
+                unreachable!()
             };
-            if *name != universe.name() {
+            let volume = fields
+                .get(5)
+                .filter(|value| !value.is_empty())
+                .map(|value| {
+                    decimal(value).filter(|ticks| *ticks >= 0).ok_or_else(|| {
+                        error("Use a nonnegative volume with at most six decimal places.")
+                    })
+                })
+                .transpose()?;
+            if name != universe.name() {
                 return Err(error("Price and membership universe IDs must match."));
             }
             if !listing_ids.contains(listing) {
@@ -81,11 +92,18 @@ impl<'a> PriceBook<'a> {
                 .ok_or_else(|| error("Use a positive close with at most six decimal places."))?;
             if book
                 .prices
-                .entry((*listing).into())
+                .entry(listing.into())
                 .or_default()
                 .entry(price_at)
                 .or_default()
-                .insert(observed_at, ticks)
+                .insert(
+                    observed_at,
+                    PriceObservation {
+                        observed_at,
+                        ticks,
+                        volume,
+                    },
+                )
                 .is_some()
             {
                 return Err(error(
@@ -114,8 +132,11 @@ impl<'a> PriceBook<'a> {
             }
             let series = self.prices.get(&listing.listing_id);
             let price = |at| {
-                let (&observed_at, &ticks) = series?.get(&at)?.range(..=known_at).next_back()?;
-                Some(PriceObservation { observed_at, ticks })
+                series?
+                    .get(&at)?
+                    .range(..=known_at)
+                    .next_back()
+                    .map(|(_, price)| *price)
             };
             rows.push(ScreenRow {
                 listing,

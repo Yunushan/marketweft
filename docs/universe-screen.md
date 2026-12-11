@@ -17,6 +17,8 @@ The example starts at 14:00 UTC on June 2, 2025. Use **Next cutoff** for the syn
 
 Restore an earlier known time to reconstruct the corresponding rank, prices and missing values.
 
+Combine close bounds, minimum return, minimum volume and sector in **Apply screen filters**. Load sector reports in the heatmap section to enable sector matching. **Save screen filters** stores one filter set in your workspace and its backup. Load the reports and set the same cutoffs to reproduce a screen with **Run saved screen**. Ranks refer to the complete as-of universe.
+
 ## Price input
 
 Load a [membership CSV](universe-membership.md) first, then choose **Universe prices CSV → Load prices**. Use the same universe ID and stable listing IDs in both files. The portable build includes `universe-membership.csv` and `universe-prices.csv`. [Generated price fixture](../crates/core/tests/fixtures/synthetic-universe-prices.csv).
@@ -28,6 +30,7 @@ DEMO-BASKET,BETA-001,2025-06-02T14:10:00Z,2025-06-02T14:12:00Z,56
 
 - Supply UTF-8 with exact `YYYY-MM-DDTHH:MM:SSZ` times, a positive close up to 2,000,000,000 and at most six decimal places. Reports may be unordered. The limit is 20,000 rows and 2 MiB. A header-only file represents no prices.
 - `price_at` identifies the close. `observed_at` is when that value was available and must be at or after `price_at`. Revise a close by adding a row for the same listing and price time with a later observation time. Duplicate listing, price and observation keys are errors.
+- Add `,volume` to the header to supply nonnegative volume with up to six decimals or a blank for unknown volume. Volume comes from the same known revision as the close. An active filter excludes rows where its required value is missing.
 - Use the same currency and price basis for both endpoints of a listing. Feed any point-in-time adjustments as input revisions. The screen calculates price return and has no dividend cash flows, FX conversion or delisting proceeds.
 
 ## Ranking contract

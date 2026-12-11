@@ -39,6 +39,7 @@ fn screen_tracks_membership_and_never_uses_a_close_before_observation() {
         ]
     );
     assert_eq!(now_known[0].current.unwrap().observed_at, start + 720);
+    assert_eq!(now_known[0].current.unwrap().volume, Some(600_000_000));
     let corrected = query(600, 960);
     assert_eq!(
         ranks(&corrected),
@@ -48,6 +49,7 @@ fn screen_tracks_membership_and_never_uses_a_close_before_observation() {
         ]
     );
     assert_eq!(corrected[1].current.unwrap().ticks, 50_500_000);
+    assert_eq!(corrected[1].current.unwrap().volume, Some(300_000_000));
     assert_eq!(
         ranks(&query(1200, 1499)),
         [

@@ -4,6 +4,8 @@ import type { MarketCore, ScreenPrice } from './market-core'
 import { utc } from './workspace'
 import { fixed } from './fixed-point'
 import { SectorHeatmap } from './SectorHeatmap'
+import { emptyScreen, numericFilters, screenThresholds } from './screen-filters'
+import type { ScreenFilters } from './screen-filters'
 import demoPrices from '../../../crates/core/tests/fixtures/synthetic-universe-prices.csv?raw'
 
 function PriceCell({ price }: { price: ScreenPrice | null }) {
@@ -17,7 +19,7 @@ function PriceCell({ price }: { price: ScreenPrice | null }) {
 }
 
 export function UniverseScreen({
-  core, membership, demo, firstCutoff, effective, known,
+  core, membership, demo, firstCutoff, effective, known, saved, saving, saveError, save,
 }: {
   core: MarketCore
   membership: string
@@ -25,6 +27,10 @@ export function UniverseScreen({
   firstCutoff: string
   effective: string
   known: string
+  saved?: ScreenFilters
+  saving: boolean
+  saveError: string
+  save: (filters: ScreenFilters) => void
 }) {
   const [prices, setPrices] = useState<{ csv: string; source: string } | null>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -32,6 +38,9 @@ export function UniverseScreen({
   const [baseline, setBaseline] = useState(firstCutoff)
   const [draft, setDraft] = useState(firstCutoff)
   const [error, setError] = useState('')
+  const [metadata, setMetadata] = useState<{ csv: string; source: string } | null>(null)
+  const [filterDraft, setFilterDraft] = useState(saved ?? emptyScreen)
+  const [applied, setApplied] = useState(saved ?? emptyScreen)
 
   const report = useMemo(() => {
     if (!prices) return null
@@ -41,6 +50,41 @@ export function UniverseScreen({
       return { error: cause instanceof Error ? cause.message : 'Could not rank this universe.' }
     }
   }, [core, prices, membership, baseline, effective, known])
+  const sectors = useMemo(() => {
+    if (!prices || !metadata) return null
+    try {
+      return { map: core.sectorHeatmap(membership, prices.csv, metadata.csv, baseline, effective, known) }
+    } catch (cause) {
+      return { error: cause instanceof Error ? cause.message : 'Could not build the sector heatmap.' }
+    }
+  }, [core, prices, metadata, membership, baseline, effective, known])
+  const classifications = new Map(sectors?.map?.groups.flatMap(group =>
+    group.listings.map(listing => [listing.listingId, group.sector] as const)))
+  const sectorChoices = Array.from(new Set([...classifications.values(), filterDraft.sector]))
+    .filter((sector): sector is string => Boolean(sector)).sort()
+  const thresholds = screenThresholds(applied)
+  const rows = report?.rows?.filter(row => {
+    const close = row.current?.ticks
+    const volume = row.current?.volume
+    return (thresholds.min === null || close !== undefined && close >= thresholds.min) &&
+      (thresholds.max === null || close !== undefined && close <= thresholds.max) &&
+      (thresholds.change === null || row.returnUnits !== null && row.returnUnits >= thresholds.change) &&
+      (thresholds.volume === null || volume !== undefined && volume >= thresholds.volume) &&
+      (!applied.sector || classifications.get(row.listingId) === applied.sector)
+  })
+
+  function applyFilters(remember: boolean) {
+    try {
+      const next = { ...filterDraft }
+      for (const [key] of numericFilters) next[key] = next[key].trim()
+      screenThresholds(next)
+      setApplied(next)
+      setError('')
+      if (remember) save(next)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not apply the screen.')
+    }
+  }
 
   function attach(csv: string, source: string) {
     // Validate the complete file even if the current view has no members or a later baseline.
@@ -86,7 +130,6 @@ export function UniverseScreen({
     }
   }
 
-  const rows = report?.rows
   const ranked = rows?.filter((row) => row.rank !== null).length
   return (
     <section className="side-card replay-panel replay-results" aria-labelledby="universe-screen">
@@ -117,11 +160,39 @@ export function UniverseScreen({
             </label>
             <button className="outline">Set baseline</button>
           </form>
+          <form className="universe-query" onSubmit={event => {
+            event.preventDefault()
+            applyFilters(false)
+          }}>
+            {numericFilters.map(([key, label]) => (
+              <label key={key}>{label}
+                <input inputMode="decimal" maxLength={26} value={filterDraft[key]}
+                  onChange={event => setFilterDraft({ ...filterDraft, [key]: event.target.value })} />
+              </label>
+            ))}
+            <label>Screen sector
+              <select value={filterDraft.sector}
+                onChange={event => setFilterDraft({ ...filterDraft, sector: event.target.value })}>
+                <option value="">All sectors</option>
+                {sectorChoices.map(sector => <option key={sector}>{sector}</option>)}
+              </select>
+            </label>
+            <button className="outline">Apply screen filters</button>
+            <button className="outline" type="button" disabled={saving} onClick={() => applyFilters(true)}>Save screen filters</button>
+            <button className="outline" type="button" disabled={!saved || saving} onClick={() => {
+              if (!saved) return
+              setFilterDraft(saved)
+              setApplied(saved)
+              setError('')
+            }}>Run saved screen</button>
+          </form>
+          {applied.sector && !metadata && <p>Load sector reports to match the saved sector filter.</p>}
+          {saving && <p role="status">Saving screen…</p>}
           {rows && (
             <>
               <p role="status">{ranked} ranked · {rows.length - (ranked ?? 0)} unranked</p>
               <p>{prices.source} · Baseline {baseline}</p>
-              {rows.length === 0 ? <p>No members at these cutoffs.</p> : (
+              {rows.length === 0 ? <p>{report?.rows?.length ? 'No listings match the screen filters.' : 'No members at these cutoffs.'}</p> : (
                 <div className="replay-table-scroll">
                   <table aria-label="Universe price rankings" className="universe-table">
                     <thead>
@@ -132,6 +203,8 @@ export function UniverseScreen({
                         <th scope="col">Price return</th>
                         <th scope="col">Baseline close</th>
                         <th scope="col">Target close</th>
+                        <th scope="col">Volume</th>
+                        <th scope="col">Sector</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -143,6 +216,8 @@ export function UniverseScreen({
                           <td>{row.returnUnits === null ? '—' : fixed(row.returnUnits, 4) + '%'}</td>
                           <td><PriceCell price={row.baseline} /></td>
                           <td><PriceCell price={row.current} /></td>
+                          <td>{row.current?.volume === undefined ? '—' : fixed(row.current.volume, 6)}</td>
+                          <td>{classifications.get(row.listingId) ?? '—'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -153,11 +228,13 @@ export function UniverseScreen({
           )}
         </>
       )}
-      {(report?.error || error) && (
-        <p className="warning" role="alert">{report?.error || error}</p>
+      {(report?.error || error || saveError) && (
+        <p className="warning" role="alert">{report?.error || error || saveError}</p>
       )}
-      {prices && <SectorHeatmap core={core} membership={membership} prices={prices.csv}
-        baseline={baseline} effective={effective} known={known} demo={demo} />}
+      {prices && <SectorHeatmap source={metadata?.source} result={sectors} demo={demo} attach={(csv, source) => {
+        core.sectorHeatmap(membership, prices.csv, csv, effective, effective, known)
+        setMetadata({ csv, source })
+      }} />}
     </section>
   )
 }

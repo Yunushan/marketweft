@@ -15,7 +15,7 @@ Use **Original filing** to return to the earlier view. The annual statement disp
 
 ## Local input
 
-Upload **Annual filings CSV**. Supply **Capitalization CSV** to calculate multiples. These inputs use a stable issuer ID and an immutable source filing or observation ID. The portable build includes both synthetic files. [Annual filing fixture](../crates/core/tests/fixtures/synthetic-financial-filings.csv) · [Capitalization fixture](../crates/core/tests/fixtures/synthetic-financial-market-caps.csv).
+Upload **Filings CSV**. Supply **Capitalization CSV** to calculate multiples. These inputs use a stable issuer ID and an immutable source filing or observation ID. [Annual filing fixture](../crates/core/tests/fixtures/synthetic-financial-filings.csv) · [Quarterly fixture](../crates/core/tests/fixtures/synthetic-financial-quarters.csv) · [Capitalization fixture](../crates/core/tests/fixtures/synthetic-financial-market-caps.csv)
 
 ```csv
 issuer_id,filing_id,fiscal_start,fiscal_end,published_at,observed_at,currency,revenue,common_net_income,common_equity,operating_cash_flow
@@ -27,8 +27,8 @@ issuer_id,source_id,valuation_at,observed_at,currency,market_cap
 DEMO-ALFA,ALFA-CAP,2025-04-03T14:00:00Z,2025-04-03T14:01:00Z,USD,12000000000
 ```
 
-- Use annual filings, source-level publication and observation times, chronological fiscal dates, exact UTC timestamps and the source currency's three uppercase letters. Monetary values are in currency units with up to six decimals and an absolute limit of 10²¹. Blank fields are missing, and zero stays distinct. Market capitalization must be positive.
-- Each filing row is a full vintage for one issuer and annual period. A restatement can explicitly leave a prior value absent. A filing ID has one publication time and can cover more than one fiscal period. The same issuer and fiscal end require a consistent start and distinct publication and observation pairs. Each file allows up to 10,000 data rows and 1 MiB.
+- The original header treats every filing as annual. An optional final `period` column takes `annual` or `quarterly` for every row. Supply discrete quarterly amounts with source publication and observation times, fiscal dates, exact UTC timestamps and uppercase currency codes. Monetary values use up to six decimals with an absolute limit of 10²¹. Blank fields are missing, and zero stays distinct. Market capitalization must be positive.
+- Each row is a full vintage for one issuer, cadence and fiscal period. A restatement can leave a prior value absent. A filing ID has one publication time and can cover more than one period. Within the same issuer, cadence and fiscal end, use a consistent fiscal start and distinct publication and observation pairs. Each file allows up to 10,000 data rows and 1 MiB.
 - A provider adapter must retain original filed values, filing identity and when its vintages became available. The application reads local files supplied by the user. A public source such as EDGAR exposes submission history and XBRL facts separately. [SEC EDGAR data APIs](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) · [SEC filing identifiers](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data).
 
 ## Selection and multiples
@@ -37,4 +37,4 @@ DEMO-ALFA,ALFA-CAP,2025-04-03T14:00:00Z,2025-04-03T14:01:00Z,USD,12000000000
 2. Choose capitalization at the exact valuation time from the latest report observed by the same known cutoff. When the knowledge cutoff exceeds valuation time, the query reconstructs a historical valuation with the later information that is explicitly requested.
 3. Divide common-equity market value by common net income for P/E, by reported revenue for P/S, or by common book equity for P/B. The caller supplies comparable issuer-level amounts and one currency for both reports. The app reports a reason whenever the filing, exact capitalization, matching currency, or positive denominator is unavailable. It displays exact fixed-point multiples rounded to six decimal places. [Definitions of valuation multiples](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/definitions.html).
 
-The current local module handles one displayed annual vintage per query. Trailing-twelve-month aggregation, FX, automated filing ingestion and provider entitlement enforcement remain separate work. [Architecture decision](adr/0009-financial-vintages.md).
+Use **Statement period** to choose annual, quarterly or trailing twelve months. Trailing values require four contiguous known quarterly vintages in the same currency, spanning 350–385 days to allow for fiscal calendars. Revenue, common net income and operating cash flow sum the four quarters when all four amounts are known. Common equity comes from the most recent quarter. **Quarterly filing sources** shows which reports contributed and when they became known. FX, automated filing ingestion and provider entitlements are open. [Architecture decision](adr/0009-financial-vintages.md)

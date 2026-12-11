@@ -3,6 +3,26 @@ use crate::{history::timestamp, MAX_BARS};
 const MAX_SESSIONS: usize = 10_000;
 const MAX_EVENTS: usize = 200_000;
 
+/// Rebase closes to the first close in ten-thousandths of a percentage point.
+pub fn rebased_returns(closes: &[i64]) -> Result<Vec<Option<i128>>, String> {
+    use crate::{screen::rounded_div, MAX_TICKS};
+    if closes.len() > MAX_BARS || closes.iter().any(|c| !(-MAX_TICKS..=MAX_TICKS).contains(c)) {
+        return Err("Invalid close series for rebasing.".into());
+    }
+    let first = closes.first().copied().unwrap_or_default();
+    Ok(closes
+        .iter()
+        .map(|close| {
+            (first != 0).then(|| {
+                rounded_div(
+                    (i128::from(*close) - i128::from(first)) * 1_000_000,
+                    i128::from(first.abs()),
+                )
+            })
+        })
+        .collect())
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Session {
     pub open: i64,

@@ -1,6 +1,7 @@
 //! Fixed-point, bar-close calculations shared by native consumers and WebAssembly.
 
 mod actions;
+mod calendar;
 mod chart;
 mod dividend;
 mod fundamentals;
@@ -14,14 +15,17 @@ mod universe;
 mod wasm;
 
 pub use actions::{parse_splits, Split, SplitBook, MAX_SPLIT_ROWS};
+pub use calendar::{EconomicCalendar, EconomicEvent, EconomicRevision};
 pub use chart::{aggregate_bars, chart_study, heikin_ashi, ChartInterval, Study};
 pub use dividend::{
     parse_dividends, Dividend, DividendBook, DividendEvent, DividendKind, DividendMovement,
 };
-pub use fundamentals::{Filing, FinancialBook, MarketCap, Multiple, Valuation};
+pub use fundamentals::{
+    Filing, FinancialBook, FiscalPeriod, MarketCap, Multiple, PeriodValuation, Valuation,
+};
 pub use history::{parse_csv, Bar};
 pub use indicator::{indicator, Average};
-pub use replay::{parse_sessions, replay, EventKind, ReplayEvent, Session};
+pub use replay::{parse_sessions, rebased_returns, replay, EventKind, ReplayEvent, Session};
 pub use screen::{PriceBook, PriceObservation, ScreenRow};
 pub use sector::{Classification, Heatmap, HeatmapListing, SectorGroup};
 pub use universe::{parse_universe, UniverseAction, UniverseBook, UniverseChange};

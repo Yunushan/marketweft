@@ -9,6 +9,23 @@ const [wasm, csv] = await Promise.all([
 ]);
 const core = await instantiateMarketCore(Uint8Array.from(wasm).buffer);
 
+test('research Wasm bridge preserves point-in-time quarterly sources and calendar revisions', async () => {
+  const fixture = name => readFile(new URL('../crates/core/tests/fixtures/' + name + '.csv', import.meta.url), 'utf8');
+  const [quarters, caps, events] = await Promise.all([
+    fixture('synthetic-financial-quarters'), fixture('synthetic-financial-market-caps'),
+    fixture('synthetic-economic-calendar'),
+  ]);
+  const at = '2025-04-03T14:00:00Z';
+  const known = '2025-04-03T14:20:00Z';
+  const alfaCaps = caps.split(/\r?\n/).filter(line => /^(DEMO-ALFA|issuer_id),/.test(line)).join('\n');
+  const valuation = core.financialAsOf(quarters, alfaCaps, 'DEMO-ALFA', at, known, 'Trailing twelve months');
+  assert.equal(valuation.filing.revenue, 5500000000000000n);
+  assert.deepEqual(valuation.components.map(filing => filing.sourceId), ['ALFA-Q1', 'ALFA-Q2-A1', 'ALFA-Q3', 'ALFA-Q4']);
+  assert.equal(core.economicCalendar(events, at, at, '2025-04-03T14:00:59Z')[0].revisions[0].actual, null);
+  assert.deepEqual(core.economicCalendar(events, at, at, known)[0].revisions.map(item => item.actual), [null, 2800000n, 2700000n]);
+  assert.deepEqual(core.rebasedReturns([{ close: 10 }, { close: 12 }, { close: 15 }]), [0n, 200000n, 500000n]);
+});
+
 test('chart analytics return OHLCV, warm-up gaps and study vectors through Wasm', () => {
   const bars = core.parseCsv([
     'time,open,high,low,close,volume',
@@ -88,8 +105,8 @@ test('screen Wasm bridge retains missing ends, revisions and precise rank units'
   ]);
   assert.deepEqual(rows('14:10:00', '14:12:00')[0], {
     listingId: 'BETA-001', instrument: 'DEMO:BETA', rank: 1, returnUnits: 120000n,
-    baseline: { ticks: 50000000n, observedAt: Date.parse(iso('14:00:00')) / 1000 },
-    current: { ticks: 56000000n, observedAt: Date.parse(iso('14:12:00')) / 1000 },
+    baseline: { ticks: 50000000n, observedAt: Date.parse(iso('14:00:00')) / 1000, volume: 250000000n },
+    current: { ticks: 56000000n, observedAt: Date.parse(iso('14:12:00')) / 1000, volume: 600000000n },
   });
   assert.equal(rows('14:10:00', '14:16:00')[0].listingId, 'ALFA-001');
   assert.equal(rows('14:20:00', '14:25:00').length, 1);

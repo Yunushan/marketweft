@@ -1,6 +1,7 @@
 import type { MarketCore } from './market-core'
 import type { Asset, SavedImport } from './workspace'
 import { chartSettings, type ChartSettings } from './chart-settings'
+import { validateScreenFilters, type ScreenFilters } from './screen-filters'
 
 export type Preferences = {
   selected: string
@@ -8,6 +9,7 @@ export type Preferences = {
   sma: boolean
   ema: boolean
   charts?: ChartSettings
+  screen?: ScreenFilters
 }
 
 export type SeriesDescriptor = {
@@ -61,8 +63,9 @@ function requiredText(value: unknown, name: string): string {
 export function preferences(value: unknown, ids: Set<string>): Preferences {
   const keys = ['selected', 'watchlist', 'sma', 'ema']
   if (value && typeof value === 'object' && Object.hasOwn(value, 'charts')) keys.push('charts')
+  if (value && typeof value === 'object' && Object.hasOwn(value, 'screen')) keys.push('screen')
   fields(value, keys, 'workspace preference')
-  const { selected, watchlist, sma, ema, charts } = value
+  const { selected, watchlist, sma, ema, charts, screen } = value
   if (
     typeof selected !== 'string' ||
     !Array.isArray(watchlist) ||
@@ -76,7 +79,8 @@ export function preferences(value: unknown, ids: Set<string>): Preferences {
       'Invalid selection, watchlist or indicator settings in the workspace.',
     )
   return { selected, watchlist: [...watchlist], sma, ema,
-    ...(keys.includes('charts') ? { charts: chartSettings(charts, ids) } : {}) }
+    ...(keys.includes('charts') ? { charts: chartSettings(charts, ids) } : {}),
+    ...(keys.includes('screen') ? { screen: validateScreenFilters(screen) } : {}) }
 }
 
 function descriptor(value: unknown, core: MarketCore): SeriesDescriptor {

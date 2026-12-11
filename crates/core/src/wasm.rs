@@ -2,7 +2,7 @@
 //! reads output before its next call. No Rust allocation is owned by JavaScript.
 use crate::{
     aggregate_bars, chart_study, heikin_ashi, history::exact_utc, parse_universe, ChartInterval,
-    FinancialBook, Multiple, PriceBook, Study,
+    EconomicCalendar, FinancialBook, FiscalPeriod, Multiple, PriceBook, Study,
 };
 use crate::{
     indicator, parse_csv, parse_dividends, parse_sessions, parse_splits, replay, Average, Bar,
@@ -172,7 +172,14 @@ pub extern "C" fn mw_universe_screen(membership_bytes: usize) -> u32 {
             for price in [row.baseline, row.current] {
                 text.push('\t');
                 if let Some(price) = price {
-                    write!(&mut text, "{},{}", price.ticks, price.observed_at).unwrap();
+                    write!(
+                        &mut text,
+                        "{},{},{}",
+                        price.ticks,
+                        price.observed_at,
+                        optional_number(price.volume.map(i128::from))
+                    )
+                    .unwrap();
                 }
             }
             text.push('\n');
@@ -283,8 +290,19 @@ pub extern "C" fn mw_financial_index(filing_bytes: usize) -> u32 {
 
 #[no_mangle]
 pub extern "C" fn mw_financial_as_of(filing_bytes: usize) -> u32 {
+    mw_financial_period(filing_bytes, 0)
+}
+
+#[no_mangle]
+pub extern "C" fn mw_financial_period(filing_bytes: usize, period: u32) -> u32 {
     use std::fmt::Write;
     process(|input| {
+        let period = match period {
+            0 => FiscalPeriod::Annual,
+            1 => FiscalPeriod::Quarterly,
+            2 => FiscalPeriod::Ttm,
+            _ => return Err("Unknown fiscal period.".into()),
+        };
         let mut parts = utf8(input)?.splitn(4, '\n');
         let issuer = parts.next().ok_or("Select an issuer.")?;
         let mut cutoff = || {
@@ -299,7 +317,7 @@ pub extern "C" fn mw_financial_as_of(filing_bytes: usize) -> u32 {
             parts.next().ok_or("Supply financial reports.")?,
             filing_bytes,
         )?;
-        let valuation = book.as_of(issuer, at, known)?;
+        let valuation = book.period_as_of(issuer, at, known, period)?;
         let mut text = String::new();
         if let Some(f) = valuation.filing {
             writeln!(
@@ -326,6 +344,16 @@ pub extern "C" fn mw_financial_as_of(filing_bytes: usize) -> u32 {
             )
             .unwrap();
         }
+        if period == FiscalPeriod::Ttm {
+            for f in valuation.components.into_iter().rev() {
+                writeln!(
+                    &mut text,
+                    "S\t{}\t{}\t{}\t{}\t{}",
+                    f.source_id, f.fiscal_start, f.fiscal_end, f.published_at, f.observed_at
+                )
+                .unwrap();
+            }
+        }
         for multiple in [
             valuation.price_earnings,
             valuation.price_sales,
@@ -345,6 +373,52 @@ pub extern "C" fn mw_financial_as_of(filing_bytes: usize) -> u32 {
             writeln!(&mut text, "R\t{code}").unwrap();
         }
         Ok(text.into_bytes())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_economic_calendar() -> u32 {
+    use std::fmt::Write;
+    process(|input| {
+        let ([from, through, known], csv) = screen_inputs(input)?;
+        let calendar = EconomicCalendar::parse(csv)?;
+        let mut text = String::new();
+        for (event, revisions) in calendar.visible(from, through, known)? {
+            writeln!(
+                &mut text,
+                "E\t{}\t{}\t{}\t{}\t{}",
+                event.id, event.country, event.name, event.unit, event.release_at
+            )
+            .unwrap();
+            for revision in revisions {
+                writeln!(
+                    &mut text,
+                    "R\t{}\t{}\t{}\t{}\t{}",
+                    revision.id,
+                    revision.observed_at,
+                    optional_number(revision.forecast.map(i128::from)),
+                    optional_number(revision.actual.map(i128::from)),
+                    optional_number(revision.previous.map(i128::from))
+                )
+                .unwrap();
+            }
+        }
+        Ok(text.into_bytes())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_rebased_returns() -> u32 {
+    process(|input| {
+        let (closes, trailing) = input.as_chunks::<8>();
+        if !trailing.is_empty() || closes.len() > MAX_BARS {
+            return Err("Invalid close series length.".into());
+        }
+        let closes: Vec<_> = closes.iter().copied().map(i64::from_le_bytes).collect();
+        Ok(crate::rebased_returns(&closes)?
+            .into_iter()
+            .flat_map(|value| value.unwrap_or(i128::MIN).to_le_bytes())
+            .collect())
     })
 }
 
