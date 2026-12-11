@@ -1,11 +1,13 @@
 import type { MarketCore } from './market-core'
 import type { Asset, SavedImport } from './workspace'
+import { chartSettings, type ChartSettings } from './chart-settings'
 
 export type Preferences = {
   selected: string
   watchlist: string[]
   sma: boolean
   ema: boolean
+  charts?: ChartSettings
 }
 
 export type SeriesDescriptor = {
@@ -57,8 +59,10 @@ function requiredText(value: unknown, name: string): string {
 }
 
 export function preferences(value: unknown, ids: Set<string>): Preferences {
-  fields(value, ['selected', 'watchlist', 'sma', 'ema'], 'workspace preference')
-  const { selected, watchlist, sma, ema } = value
+  const keys = ['selected', 'watchlist', 'sma', 'ema']
+  if (value && typeof value === 'object' && Object.hasOwn(value, 'charts')) keys.push('charts')
+  fields(value, keys, 'workspace preference')
+  const { selected, watchlist, sma, ema, charts } = value
   if (
     typeof selected !== 'string' ||
     !Array.isArray(watchlist) ||
@@ -71,7 +75,8 @@ export function preferences(value: unknown, ids: Set<string>): Preferences {
     throw Error(
       'Invalid selection, watchlist or indicator settings in the workspace.',
     )
-  return { selected, watchlist: [...watchlist], sma, ema }
+  return { selected, watchlist: [...watchlist], sma, ema,
+    ...(keys.includes('charts') ? { charts: chartSettings(charts, ids) } : {}) }
 }
 
 function descriptor(value: unknown, core: MarketCore): SeriesDescriptor {

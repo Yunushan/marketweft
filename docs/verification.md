@@ -1,5 +1,11 @@
 # MarketWeft verification
 
+## Chart workspace milestone
+
+Main adds two independent chart panes with a linked UTC cursor, three editable drawings, custom minute/hour/day/week intervals, line and area views, and Heikin Ashi candles. Chart layout, session calendar, drawings and indicator periods use the same catalog and backup path as imported history. The Windows x64 Chromium fixtures check the two-pane cursor and chart types, move drawing handles and test zoom, reopen saved settings, and restore the workspace in a clean browser profile. A separate fixture imports session bars and confirms interval changes leave the original CSV intact. [Browser fixtures](../apps/terminal/tests/chart-workspace.spec.mjs)
+
+The dated session fixture crosses a change in UTC offset, omits an hourly bucket, and includes an early close. Native Rust and the shipped Wasm check aggregate OHLCV, Heikin Ashi and representative RSI, MACD, ATR, Bollinger Bands and session VWAP values. The period settings apply to real OHLCV, including when Heikin Ashi is displayed. VWAP uses the volume-weighted typical price of the original source bars and resets on each supplied session open or at UTC midnight without a calendar. Aggregation groups source bar starts and leaves empty buckets absent. [Native fixtures](../crates/core/tests/chart.rs) · [Wasm fixtures](../scripts/core-wasm.test.mjs)
+
 ## 0.9.1 release readiness
 
 MarketWeft 0.9.1 has **90/100** as of December 11, 2026, using the ten release checks in the 0.9.0 assessment below. The open check is publisher signing and acceptance of the signed native packages.

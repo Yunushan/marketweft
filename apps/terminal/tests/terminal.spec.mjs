@@ -98,7 +98,7 @@ test('rejects invalid bars and imports persisted observations offline', async ({
   const head = 'time,open,high,low,close,volume\n'
   await page.getByRole('button', { name: 'Import CSV' }).click()
   await page.getByRole('textbox', { name: 'Symbol' }).fill('TEST')
-  const upload = page.locator('input[type=file]')
+  const upload = page.getByRole('dialog').locator('input[type=file]')
   await upload.setInputFiles({
     name: 'owned.csv',
     mimeType: 'text/csv',

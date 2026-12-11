@@ -8,7 +8,9 @@ import {
 } from 'react'
 import type { ReactNode, FormEvent } from 'react'
 import type { MarketCore } from './market-core'
-import { Chart, Spark } from './Chart'
+import { Spark } from './Chart'
+import { ChartWorkspace, StudySettings } from './ChartWorkspace'
+import { defaultCharts } from './chart-settings'
 import { Icon, Mark } from './Icons'
 import { changeString, dateLabel, movement, price, volume } from './workspace'
 import type { Asset, SavedImport } from './workspace'
@@ -335,14 +337,6 @@ export function App({
     last = bars.at(-1)!,
     move = movement(bars)
   const color = move.delta === null ? 'muted' : move.delta < 0 ? 'down' : 'up'
-  const sma = useMemo(
-    () => (ws.sma ? core.indicator('sma', 20, bars) : []),
-    [core, ws.sma, bars],
-  )
-  const ema = useMemo(
-    () => (ws.ema ? core.indicator('ema', 9, bars) : []),
-    [core, ws.ema, bars],
-  )
   const source = asset.source === 'sample' ? 'Synthetic sample' : 'Imported CSV'
   const descriptor = saved.series.find(
     (item) => item.id === asset.id,
@@ -595,16 +589,14 @@ export function App({
             <div className="plot-toolbar">
               <div className="chart-kind">
                 <Icon name="chart" />
-                <b>Candles</b>
-                <i />
-                {asset.source === 'sample' ? 'Daily bars' : 'Source bars'}
+                <b>Charts</b>
               </div>
               <button
                 className="indicator-btn"
                 onClick={() => setDialog('indicators')}
               >
                 <Icon name="sliders" />
-                Indicators <b>{Number(ws.sma) + Number(ws.ema)}</b>
+                Indicators <b>{Number(ws.sma) + Number(ws.ema) + Object.keys(ws.charts?.studies ?? {}).length}</b>
               </button>
             </div>
             <div className="legend" aria-label="Chart legend">
@@ -625,14 +617,8 @@ export function App({
                 </span>
               )}
             </div>
-            {/* A restore can replace a series under its existing ID. Reset the
-                chart's bar-indexed viewport and crosshair when its length changes. */}
-            <Chart
-              key={`${asset.id}:${bars.length}`}
-              asset={asset}
-              sma={sma}
-              ema={ema}
-            />
+            <ChartWorkspace core={core} asset={asset} assets={assets} prefs={ws}
+              saving={saving} save={charts => update({ ...ws, charts })} />
           </article>
           <aside>
             <section className="side-card watchlist">
@@ -835,6 +821,8 @@ export function App({
                   />
                 </label>
               ))}
+              <StudySettings active={ws.charts?.studies ?? {}} saving={saving}
+                save={studies => update({ ...ws, charts: { ...(ws.charts ?? defaultCharts), studies } })} />
             </>
           )}
           {(dialog === 'list' || dialog === 'indicators') && (

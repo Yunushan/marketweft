@@ -9,6 +9,30 @@ const [wasm, csv] = await Promise.all([
 ]);
 const core = await instantiateMarketCore(Uint8Array.from(wasm).buffer);
 
+test('chart analytics return OHLCV, warm-up gaps and study vectors through Wasm', () => {
+  const bars = core.parseCsv([
+    'time,open,high,low,close,volume',
+    '2025-03-07T14:30:00Z,8,14,8,10,1',
+    '2025-03-07T15:00:00Z,10,14,9,12,2',
+    '2025-03-10T13:30:00Z,13,15,11,14,3',
+    '2025-03-10T14:00:00Z,14,15,11,12,4',
+  ].join('\n'));
+  const calendar = [
+    'date,open_utc,close_utc,utc_offset_minutes,kind',
+    '2025-03-07,2025-03-07T14:30:00Z,2025-03-07T21:00:00Z,-300,regular',
+    '2025-03-10,2025-03-10T13:30:00Z,2025-03-10T20:00:00Z,-240,regular',
+  ].join('\n');
+  assert.deepEqual(core.aggregate(bars, 'hours', 1, calendar), [
+    { ...bars[0], close: 12, volume: 3 }, { ...bars[2], close: 12, volume: 7 },
+  ]);
+  assert.deepEqual(core.heikinAshi(bars).slice(0, 2).map(b => [b.open, b.close]), [[9, 10], [9.5, 11.25]]);
+  assert.deepEqual(core.study('rsi', [2, 1, 1], bars)[0], [null, null, 100, 50]);
+  assert.equal(core.study('atr', [2, 1, 1], bars)[0].at(-1), 4.375);
+  assert.deepEqual(core.study('macd', [1, 2, 1], bars).map(line => line[2]), [1, 1, 0]);
+  assert.deepEqual(core.study('bollinger', [2, 1, 1], bars).map(line => line[1]), [11, 13, 9]);
+  assert.equal(core.study('vwap', [1, 1, 1], bars, calendar)[0].at(-1), 272 / 21);
+});
+
 test('financial Wasm bridge returns exact balances and revision-specific multiples', async () => {
   const fixture = name => readFile(new URL('../crates/core/tests/fixtures/synthetic-financial-' + name + '.csv', import.meta.url), 'utf8');
   const [filings, caps] = await Promise.all([fixture('filings'), fixture('market-caps')]);

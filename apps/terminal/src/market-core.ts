@@ -8,6 +8,12 @@ export interface Bar {
   volume: number;
 }
 
+export const intervalUnits = ['minutes', 'hours', 'days', 'weeks'] as const;
+export type IntervalUnit = typeof intervalUnits[number];
+export const studyKinds = ['rsi', 'macd', 'atr', 'bollinger', 'vwap'] as const;
+export type StudyKind = typeof studyKinds[number];
+export type StudyPeriods = [number, number, number];
+
 const replayKinds = ['open', 'bar', 'missing', 'close'] as const;
 export interface ReplayEvent {
   kind: typeof replayKinds[number];
@@ -141,6 +147,9 @@ export interface MarketCore {
   instrument(venue: string, symbol: string): string;
   parseCsv(csv: string): Bar[];
   indicator(kind: 'sma' | 'ema', period: number, bars: readonly Bar[]): (number | null)[];
+  aggregate(bars: readonly Bar[], unit: IntervalUnit, count: number, calendar: string): Bar[];
+  heikinAshi(bars: readonly Bar[]): Bar[];
+  study(kind: StudyKind, periods: StudyPeriods, bars: readonly Bar[], calendar?: string): (number | null)[][];
   replay(calendar: string, intervalSeconds: number, bars: readonly Bar[]): ReplayEvent[];
   splitBook(instrument: string, csv: string): Split[];
   adjustSplits(bars: readonly Bar[], splits: readonly Split[], asOf: number): Bar[];
@@ -164,6 +173,8 @@ interface MarketExports extends WebAssembly.Exports {
   mw_instrument(): number;
   mw_parse(): number;
   mw_indicator(kind: number, period: number): number;
+  mw_chart_bars(mode: number, count: number, calendarBytes: number): number;
+  mw_chart_study(kind: number, period: number, slow: number, signal: number, calendarBytes: number): number;
   mw_replay(calendarBytes: number, intervalSeconds: number): number;
   mw_split_book(): number;
   mw_adjust_splits(records: number): number;
@@ -224,6 +235,26 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     return bars;
   }
 
+  function chartInput(bars: readonly Bar[], calendar: string): number {
+    const prefix = encoder.encode(calendar);
+    if (prefix.length > 1024 * 1024 || bars.length > 100_000) throw new Error('Chart data exceeds its limits.');
+    const dest = input(prefix.length + bars.length * 48);
+    new Uint8Array(dest.buffer, dest.byteOffset, prefix.length).set(prefix);
+    bars.forEach(({time, open, high, low, close, volume}, i) => {
+      const offset = prefix.length + i * 48;
+      if (!Number.isSafeInteger(time)) throw new Error('Bar times must be integer UTC seconds.');
+      dest.setBigInt64(offset, BigInt(time), true);
+      [open, high, low, close, volume].forEach((value, j) => {
+        const ticks = Math.round(value * SCALE);
+        if (!Number.isSafeInteger(ticks) || value !== ticks / SCALE || Math.abs(value) > 2_000_000_000) {
+          throw new Error('Chart values must be within the six-place fixed-point range.');
+        }
+        dest.setBigInt64(offset + (j + 1) * 8, BigInt(ticks), true);
+      });
+    });
+    return prefix.length;
+  }
+
   return {
     instrument(venue, symbol) {
       textInput(venue + '\n' + symbol);
@@ -232,6 +263,27 @@ export async function instantiateMarketCore(bytes: ArrayBuffer): Promise<MarketC
     parseCsv(csv) {
       textInput(csv);
       return decodeBars(output(api.mw_parse()));
+    },
+    aggregate(bars, unit, count, calendar) {
+      const mode = intervalUnits.indexOf(unit);
+      if (mode < 0 || !Number.isInteger(count) || count < 1 || count > 365) throw new Error('Invalid chart interval.');
+      return decodeBars(output(api.mw_chart_bars(mode, count, chartInput(bars, calendar))));
+    },
+    heikinAshi(bars) {
+      return decodeBars(output(api.mw_chart_bars(4, 1, chartInput(bars, ''))));
+    },
+    study(kind, periods, bars, calendar = '') {
+      const mode = studyKinds.indexOf(kind);
+      if (mode < 0 || periods.some(n => !Number.isInteger(n) || n < 1 || n > 365)) {
+        throw new Error('Invalid chart study.');
+      }
+      const out = output(api.mw_chart_study(mode, ...periods, chartInput(bars, calendar)));
+      return Array.from({ length: 3 }, (_, line) =>
+        Array.from({ length: bars.length }, (_, i) => {
+          const value = out.getFloat64((i * 3 + line) * 8, true);
+          return Number.isNaN(value) ? null : value;
+        }),
+      );
     },
     indicator(kind, period, bars) {
       if (kind !== 'sma' && kind !== 'ema') throw new Error('Unknown indicator.');

@@ -48,7 +48,7 @@ export async function catalogContents(page) {
 export async function openImport(page, symbol, csv, filename = 'history.csv') {
   await page.getByRole('button', { name: 'Import CSV', exact: true }).click()
   await page.getByLabel('Symbol', { exact: true }).fill(symbol)
-  await page.locator('input[type=file]').setInputFiles({
+  await page.getByRole('dialog').locator('input[type=file]').setInputFiles({
     name: filename,
     mimeType: 'text/csv',
     buffer: Buffer.from(csv),

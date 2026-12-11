@@ -1,6 +1,9 @@
 //! Single-threaded, synchronous ABI. The host copies input after mw_input and
 //! reads output before its next call. No Rust allocation is owned by JavaScript.
-use crate::{history::exact_utc, parse_universe, FinancialBook, Multiple, PriceBook};
+use crate::{
+    aggregate_bars, chart_study, heikin_ashi, history::exact_utc, parse_universe, ChartInterval,
+    FinancialBook, Multiple, PriceBook, Study,
+};
 use crate::{
     indicator, parse_csv, parse_dividends, parse_sessions, parse_splits, replay, Average, Bar,
     Instrument, Split, SplitBook, MAX_BARS, MAX_INPUT_BYTES, MAX_SPLIT_ROWS,
@@ -441,6 +444,82 @@ pub extern "C" fn mw_adjust_splits(records: usize) -> u32 {
             .collect();
         Ok(encode_bars(book.adjust(&bars, i64::from_le_bytes(*clock))?))
     })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_chart_bars(mode: u32, count: u32, calendar_bytes: usize) -> u32 {
+    process(|input| {
+        let (sessions, bars) = chart_input(input, calendar_bytes)?;
+        let interval = match mode {
+            0 => ChartInterval::Minutes(count),
+            1 => ChartInterval::Hours(count),
+            2 => ChartInterval::Days(count),
+            3 => ChartInterval::Weeks(count),
+            4 => return Ok(encode_bars(heikin_ashi(&bars)?)),
+            _ => return Err("Unknown chart interval.".into()),
+        };
+        Ok(encode_bars(aggregate_bars(&bars, &sessions, interval)?))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn mw_chart_study(
+    kind: u32,
+    period: usize,
+    slow: usize,
+    signal: usize,
+    calendar_bytes: usize,
+) -> u32 {
+    process(|input| {
+        let (sessions, bars) = chart_input(input, calendar_bytes)?;
+        let kind = match kind {
+            0 => Study::Rsi,
+            1 => Study::Macd,
+            2 => Study::Atr,
+            3 => Study::Bollinger,
+            4 => Study::Vwap,
+            _ => return Err("Unknown chart study.".into()),
+        };
+        Ok(chart_study(kind, [period, slow, signal], &bars, &sessions)?
+            .into_iter()
+            .flatten()
+            .flat_map(|value| value.unwrap_or(f64::NAN).to_le_bytes())
+            .collect())
+    })
+}
+
+fn chart_input(
+    input: &[u8],
+    calendar_bytes: usize,
+) -> Result<(Vec<crate::Session>, Vec<Bar>), String> {
+    let (calendar, bytes) = input
+        .split_at_checked(calendar_bytes)
+        .ok_or("Invalid calendar length.")?;
+    let sessions = if calendar.is_empty() {
+        Vec::new()
+    } else {
+        parse_sessions(utf8(calendar)?)?
+    };
+    let (rows, trailing) = bytes.as_chunks::<48>();
+    if !trailing.is_empty() || rows.len() > MAX_BARS {
+        return Err("Invalid series length.".into());
+    }
+    let bars = rows
+        .iter()
+        .map(|row| {
+            let ticks =
+                |offset: usize| i64::from_le_bytes(row[offset..offset + 8].try_into().unwrap());
+            Bar {
+                time: ticks(0),
+                open: ticks(8),
+                high: ticks(16),
+                low: ticks(24),
+                close: ticks(32),
+                volume: ticks(40),
+            }
+        })
+        .collect();
+    Ok((sessions, bars))
 }
 
 #[no_mangle]

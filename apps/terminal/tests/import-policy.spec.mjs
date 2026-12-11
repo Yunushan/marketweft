@@ -66,7 +66,7 @@ test('deployment limits apply to new CSVs while samples and larger saved histori
       await page.goto(url)
       await expect(page.getByTestId('viewport')).toHaveText('121–180 of 180')
       const upload = async csv => {
-        await page.locator('input[type=file]').setInputFiles({name:'history.csv', mimeType:'text/csv', buffer:Buffer.from(csv)})
+        await page.getByRole('dialog').locator('input[type=file]').setInputFiles({name:'history.csv', mimeType:'text/csv', buffer:Buffer.from(csv)})
         await page.getByRole('button', {name:'Import to watchlist'}).click()
       }
       await page.getByRole('button',{name:'Import CSV'}).click()

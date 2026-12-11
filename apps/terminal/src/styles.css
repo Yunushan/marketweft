@@ -686,6 +686,101 @@ h1 {
   cursor: crosshair;
   touch-action: pan-y;
 }
+.chart-pane {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.linked-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.linked-charts .chart-pane + .chart-pane {
+  border-left: 1px solid var(--line);
+}
+.comparison-picker,
+.pane-heading,
+.chart-options,
+.drawing-tools,
+.study-values {
+  padding: 7px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  color: var(--soft);
+  font-size: 12px;
+}
+.pane-heading strong {
+  color: var(--text);
+}
+.linked-cursor {
+  font-variant-numeric: tabular-nums;
+}
+.chart-options label,
+.drawing-tools label,
+.study-setting label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.chart-options fieldset,
+.study-settings fieldset {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  min-width: 0;
+  margin: 0;
+}
+.chart-options fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 5px;
+}
+.chart-options select,
+.comparison-picker select,
+.drawing-tools select,
+.chart-options input,
+.study-setting input[type='number'] {
+  background: #171e22;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 5px;
+  max-width: 100%;
+}
+.chart-options input[type='number'],
+.study-setting input[type='number'] {
+  width: 5em;
+}
+.drawing-tools ul {
+  margin: 6px 0;
+  padding-left: 15px;
+}
+.drawing-tools li button {
+  margin-left: 5px;
+}
+.study-setting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 7px 0;
+}
+.study-values {
+  margin: 0;
+}
+.study-values dd {
+  margin: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 900px) {
+  .linked-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .linked-charts .chart-pane + .chart-pane {
+    border-left: 0;
+  }
+}
 .chart-foot {
   display: flex;
   align-items: center;

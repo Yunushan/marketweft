@@ -1,6 +1,7 @@
 //! Fixed-point, bar-close calculations shared by native consumers and WebAssembly.
 
 mod actions;
+mod chart;
 mod dividend;
 mod fundamentals;
 mod history;
@@ -13,6 +14,7 @@ mod universe;
 mod wasm;
 
 pub use actions::{parse_splits, Split, SplitBook, MAX_SPLIT_ROWS};
+pub use chart::{aggregate_bars, chart_study, heikin_ashi, ChartInterval, Study};
 pub use dividend::{
     parse_dividends, Dividend, DividendBook, DividendEvent, DividendKind, DividendMovement,
 };

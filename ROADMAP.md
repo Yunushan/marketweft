@@ -12,9 +12,10 @@ See the [TradingView feature comparison](#tradingview-feature-comparison) for th
 | Delivered · 0.7.0 | Point-in-time universe screen (MW-018) | Rank the known effective membership by exact close-to-close price return. Verify absent and late closes, revisions, membership changes and deterministic ties. [Screen contract](docs/universe-screen.md). |
 | Delivered · 0.8.0 | Point-in-time sector heatmap (MW-018) | Reconcile every tile to the historical screen and verify revised sectors, weight coverage, weighted returns and contributions. [Heatmap contract](docs/sector-heatmap.md). |
 | Delivered · 0.9.0 | Statement vintages and valuation (MW-023) | Reproduce annual statements and price multiples at publication and observation boundaries. Verify original and restated filing selection, late older reports, market cap revisions and unavailable ratios. [Financial statement contract](docs/financial-statements.md). |
+| Delivered · main | Chart workspace (MW-012, MW-013, MW-014) | Restore linked charts, drawings, selected intervals and chart types, and study parameters from a workspace backup. Verify aggregation and calculations through Rust and Wasm. [Chart workspace verification](docs/verification.md#chart-workspace-milestone). |
 | P0 | Native release prerequisites (MW-010, MW-011) | Maintain the GTK compatibility backport until its upstream replacement lands. Collect OS-specific install and upgrade evidence, validate import and sandbox boundaries and ship corresponding notices. Sign and verify an installer on a second machine. |
 | P1 | Market data provenance and broader corporate actions (MW-013, MW-017, MW-029) | Extend stock split identities for effective-time revisions and cancellation. Add delisting return data with explicit proceeds and missing-value treatment. Model per-distribution entitlement for trading and portfolio simulation. |
-| P1 | Interactive research workspace (MW-006, MW-012, MW-014) | Persist two chart panes with linked UTC crosshairs, one measured drawing in data coordinates, reusable indicator parameters and CSV export. Restore exact settings after a versioned migration. |
+| P1 | Chart workspace extensions (MW-006, MW-012, MW-014) | Add chart data export and expand chart types, tools and studies using behavior-specific fixtures. |
 | P1 | Simulation and research (MW-020, MW-021, MW-025) | Implement paper cash and fills with fees, reasoned rejections, idempotent event IDs and kill switch. Backtest against the same event contract. Check prefix invariance, delayed fills and out-of-sample splits. |
 | P2 | Strategy language and extension model (MW-015, MW-016, MW-028) | Publish an independent time-series language spec, bounded interpreter and isolated Wasm execution. Test determinism, quotas and schema compatibility across SDKs. Start MCP with read-only research queries. |
 | P2 | Fundamental and event-driven research (MW-023, MW-024, MW-026, MW-027) | Add macro releases, option-chain analytics and deduplicated notifications with fixtures per domain. Extend the verified annual filing workflow with quarterly/TTM aggregation and authorized source ingestion. |
@@ -23,23 +24,23 @@ See the [TradingView feature comparison](#tradingview-feature-comparison) for th
 
 ## TradingView feature comparison
 
-MarketWeft 0.9.1 meets **4 of 20 workflows (20%)** in this baseline. The target is **18 of 20 (90%)**. The denominator is a fixed set of research and trading workflows selected for MarketWeft, informed by TradingView's public product documentation. It measures defined tasks with MarketWeft acceptance criteria. TradingView plan limits, its global feed inventory, community and publishing features, and mobile apps are outside this scope. MarketWeft's [release-readiness score](docs/verification.md#091-release-readiness) uses a separate release checklist.
+MarketWeft meets **9 of 20 workflows (45%)** on main, up from **4 of 20 (20%)** in the tagged 0.9.1 baseline. The target is **18 of 20 (90%)**. The denominator is a fixed set of research and trading workflows selected for MarketWeft, informed by TradingView's public product documentation. It measures defined tasks with MarketWeft acceptance criteria. TradingView plan limits, its global feed inventory, community and publishing features, and mobile apps are outside this scope. MarketWeft's [release-readiness score](docs/verification.md#091-release-readiness) uses a separate release checklist.
 
 TradingView references include [plan features](https://www.tradingview.com/pricing/), [screeners](https://www.tradingview.com/support/solutions/43000718885-tradingview-screeners-walkthrough/), [calendar](https://www.tradingview.com/support/solutions/43000707391-tradingview-calendar-key-economic-and-corporate-events/), [strategy reports](https://www.tradingview.com/support/solutions/43000764138-tradingview-strategy-report-how-to-start/) and [paper trading](https://www.tradingview.com/support/solutions/43000516466-paper-trading-main-functionality/). MarketWeft evidence and requirement IDs are in the [coverage matrix](docs/coverage.md).
 
-Each row earns one point when the stated workflow ships and passes its acceptance test through the terminal. Partial implementations, mock feeds, and design documents earn zero points. Link the release and passing fixtures before marking a row verified. Changes to the baseline require a documented scope revision and a recalculated baseline.
+Each row earns one point when the stated workflow is available on main and passes its acceptance test through the terminal. Partial implementations, mock feeds, and design documents earn zero points. Link the verification evidence before marking a row verified. Changes to the benchmark require a documented scope revision and a recalculated baseline.
 
-| # | Reference workflow | MarketWeft 0.9.1 | Acceptance criterion |
+| # | Reference workflow | MarketWeft main | Acceptance criterion |
 | --- | --- | --- | --- |
 | 01 | Interactive candlestick chart | Verified · MW-006 | Show imported candles and volume, change the visible range, and inspect an exact OHLCV bar. |
 | 02 | Watchlist and saved workspace | Verified · MW-007, MW-008 | Import instruments, switch symbols, and reopen the same watchlist and overlays after reload. |
 | 03 | Single-chart bar replay | Verified · MW-013 | Step and rewind one historical series across real session boundaries without exposing later bars. |
 | 04 | Sector heatmap | Verified · MW-018 | Group imported equities by as-of sector and reconcile displayed returns, weights and contribution to the screen. |
-| 05 | Saved multi-chart layout | Missing · MW-012 | Restore at least two independent chart panes with synchronized UTC crosshairs after a reload. |
-| 06 | Drawing tools | Missing · MW-014 | Create, move and restore a trend line, horizontal level and measurement in chart coordinates across zoom and reload. |
-| 07 | Custom chart intervals | Missing · MW-013 | Aggregate authorized bars into user-selected minute, hour, day and week intervals with fixtures for gaps, early closes and DST. |
-| 08 | Alternate chart types | Missing · MW-012 | Switch to line, area and Heikin Ashi views and verify each against expected points or bars. |
-| 09 | Built-in technical studies | Partial · SMA and EMA verified (MW-003, MW-004, MW-014) | Add RSI, MACD, ATR, Bollinger Bands and session VWAP, with reusable parameters and Rust/Wasm golden vectors. |
+| 05 | Saved multi-chart layout | Verified · MW-012 | Restore at least two independent chart panes with synchronized UTC crosshairs after a reload. |
+| 06 | Drawing tools | Verified · MW-014 | Create, move and restore a trend line, horizontal level and measurement in chart coordinates across zoom and reload. |
+| 07 | Custom chart intervals | Verified · MW-013 | Aggregate authorized bars into user-selected minute, hour, day and week intervals with fixtures for gaps, early closes and DST. |
+| 08 | Alternate chart types | Verified · MW-012 | Switch to line, area and Heikin Ashi views and verify each against expected points or bars. |
+| 09 | Built-in technical studies | Verified · MW-003, MW-004, MW-014 | Add RSI, MACD, ATR, Bollinger Bands and session VWAP, with reusable parameters and Rust/Wasm golden vectors. |
 | 10 | Multi-symbol comparison and replay | Partial · single-series replay exists (MW-013, MW-017) | Compare rebased returns from at least two symbols and replay them on one observation clock despite different sessions or missing bars. |
 | 11 | Equity screener | Partial · historical return ranking exists (MW-018) | Save and rerun a screen with combined price, return, volume and sector filters and stable results for a fixed cutoff. |
 | 12 | Financial statements and valuation | Partial · annual statements and P/E, P/S and P/B exist (MW-023) | Browse annual, quarterly and trailing twelve-month values with filing provenance and restatement-aware calculations. |
@@ -56,7 +57,7 @@ Each row earns one point when the stated workflow ships and passes its acceptanc
 
 | Milestone | Workflows to complete | Cumulative target |
 | --- | --- | --- |
-| Chart workspace | Ship layouts, drawings, interval aggregation, alternate chart types and a core study set (05–09). Exercise saved-workspace recovery for each new setting. | 9/20 · 45% |
+| Chart workspace · delivered | Linked layouts, drawings, interval aggregation, alternate chart types and the core study set (05–09). [Acceptance evidence](docs/verification.md#chart-workspace-milestone) | 9/20 · 45% |
 | Historical research | Reuse session and aggregation rules for cross-symbol replay. Extend screens and fundamentals and ship the point-in-time economic calendar (10–13). The calendar can start immediately as the next research milestone. | 13/20 · 65% |
 | Studies, alerts and simulation | Ship bounded user studies and auditable alerts. Use a shared execution model for backtesting and paper trading, and keep account observation isolated (14–17). | 17/20 · 85% |
 | Live Borsa İstanbul | Start the provider and entitlement work in parallel with chart development. Validate symbol completeness and the live-session acceptance checks before counting the feed (18). | 18/20 · 90% |
