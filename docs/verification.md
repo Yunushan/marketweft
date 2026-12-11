@@ -1,12 +1,20 @@
 # MarketWeft verification
 
-## 0.9.1 release candidate
+## 0.9.1 release readiness
+
+MarketWeft 0.9.1 has **90/100** as of December 11, 2026, using the ten release checks in the 0.9.0 assessment below. The open check is publisher signing and acceptance of the signed native packages.
 
 On December 11, 2026, the Windows x64 browser build passed 39 Chromium terminal tests, six observation SDK tests, ten Wasm bridge tests and four portable launcher tests. The extracted 0.9.1 ZIP passed 13 Chromium, five Firefox and five WebKit tests. An offline Chromium upgrade from the attested 0.9.0 ZIP retained the imported 15.00 close and served the candidate Wasm. Two local builds of the 0.9.1 ZIP produced SHA-256 `2b65bdefeae62443d65b9cae1e78374638e8bffa91ce5c1a560c922448b524d7`.
 
 Rust 1.99.1 on Ubuntu 26.04 x64 under WSL passed 29 native core tests, Rust formatting, native Clippy and Wasm Clippy. A locked Windows x64 build reproduced the checked-in Wasm, SHA-256 `df69f0bdc3be9d4f54d8f8b1a23ec0d0d97349358cfa2dab1eaeb087655e2989`.
 
-The 0.9.1 candidate needs its own hosted release attestation and native acceptance evidence. The 0.9.0 assessment below records the earlier release.
+The tagged browser ZIP has SHA-256 `00a91220eb0a6d4361b69b1d435eaf3d8893d11790eea4d8bf00112e1615c11a`. Independent GitHub verification confirmed its attestation was issued by `verify.yml` on a hosted runner for `refs/tags/v0.9.1` and source commit `23fdd636c4d36a9847f34adaf619f2a1390dbfd1`. Those bytes matched the hosted browser ZIP that preserved the imported close in the offline upgrade. [Tagged workflow](https://github.com/Yunushan/marketweft/actions/runs/48731298869) · [Candidate workflow](https://github.com/Yunushan/marketweft/actions/runs/48729024928)
+
+The tag workflow passed the 0.9.0-to-0.9.1 desktop upgrades on Ubuntu 24.04 x64, Windows Server 2022 x64, and macOS 15 on Intel and Apple Silicon. The tag-built Windows installer, SHA-256 `fe2412db0bac865ac8436572a53f8bf5d103c37e8fdcc3d81cdd0f8da09327fb`, also passed native CSV import, workspace retention and uninstall on Windows 11 Enterprise Evaluation 26H2 x64 in VirtualBox, build `26300.9457`, using WebView2 `152.0.4191.66`. [Tagged native test packages](https://github.com/Yunushan/marketweft/actions/runs/48731298869)
+
+The tag-built Ubuntu package, SHA-256 `fea9cfddb34d369b563e5de5e3e22d563f1e1211c8fd238d248c4dc64dbbe333`, also passed the unsigned upgrade fixture in a disposable Ubuntu 24.04 x64 WSL guest. The fixture preserved the exact imported OHLCV and saved EMA preference across the upgrade.
+
+The remaining acceptance work requires the publisher-signed Ubuntu checksum, the timestamped Windows Authenticode installer and executable, and the Developer ID-signed and notarized macOS disk images. Run the native upgrade fixtures on those exact signed artifacts. [Signed package acceptance](platforms.md#verify-publisher-signed-native-packages)
 
 ## 0.9.0 release readiness
 
