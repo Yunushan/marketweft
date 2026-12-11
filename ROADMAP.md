@@ -1,6 +1,6 @@
 # Prioritized implementation backlog
 
-0.9.0 adds publication-time financial statements and point-in-time valuation. See [coverage](docs/coverage.md) for the full requirement register and [verification](docs/verification.md) for what ran. Feature budgets such as 600 indicators, 150 tools and 35 chart types are long-term coverage targets. A new name or parameter preset does not count as a new implementation.
+See the [TradingView feature comparison](#tradingview-feature-comparison) for the 90% research-workflow target and the [reference comparison table](docs/references.md) for what's implemented and missing across the full product and project inventory. The [coverage matrix](docs/coverage.md) defines requirements and [verification](docs/verification.md) records release evidence. The long-term budgets of 600 indicators, 150 tools and 35 chart types are tracked separately. A parameter preset adds no new implementation to those counts.
 
 | Priority | Milestone / requirements | Deliverable and exit condition |
 | --- | --- | --- |
@@ -21,11 +21,51 @@
 | P2 | Order flow and specialized visualization (MW-012, MW-019) | Add authorized trade and depth streams, sequence recovery, trade-side classification and profiles. Benchmark Canvas against WebGL/wgpu with identical traces before adopting another renderer. |
 | P3 | Enterprise and authorized live execution (MW-022, MW-028, MW-030) | Introduce a headless Rust service, SQLite/DuckDB persistence, authenticated APIs and audited operations. Add external stores/queues only after load tests justify them. Prove quota enforcement and disaster recovery before a hosted rollout. Require explicit authorization and deterministic pre-trade risk for any live route. |
 
+## TradingView feature comparison
+
+MarketWeft 0.9.1 meets **4 of 20 workflows (20%)** in this baseline. The target is **18 of 20 (90%)**. The denominator is a fixed set of research and trading workflows selected for MarketWeft, informed by TradingView's public product documentation. It measures defined tasks with MarketWeft acceptance criteria. TradingView plan limits, its global feed inventory, community and publishing features, and mobile apps are outside this scope. MarketWeft's [release-readiness score](docs/verification.md#091-release-readiness) uses a separate release checklist.
+
+TradingView references include [plan features](https://www.tradingview.com/pricing/), [screeners](https://www.tradingview.com/support/solutions/43000718885-tradingview-screeners-walkthrough/), [calendar](https://www.tradingview.com/support/solutions/43000707391-tradingview-calendar-key-economic-and-corporate-events/), [strategy reports](https://www.tradingview.com/support/solutions/43000764138-tradingview-strategy-report-how-to-start/) and [paper trading](https://www.tradingview.com/support/solutions/43000516466-paper-trading-main-functionality/). MarketWeft evidence and requirement IDs are in the [coverage matrix](docs/coverage.md).
+
+Each row earns one point when the stated workflow ships and passes its acceptance test through the terminal. Partial implementations, mock feeds, and design documents earn zero points. Link the release and passing fixtures before marking a row verified. Changes to the baseline require a documented scope revision and a recalculated baseline.
+
+| # | Reference workflow | MarketWeft 0.9.1 | Acceptance criterion |
+| --- | --- | --- | --- |
+| 01 | Interactive candlestick chart | Verified · MW-006 | Show imported candles and volume, change the visible range, and inspect an exact OHLCV bar. |
+| 02 | Watchlist and saved workspace | Verified · MW-007, MW-008 | Import instruments, switch symbols, and reopen the same watchlist and overlays after reload. |
+| 03 | Single-chart bar replay | Verified · MW-013 | Step and rewind one historical series across real session boundaries without exposing later bars. |
+| 04 | Sector heatmap | Verified · MW-018 | Group imported equities by as-of sector and reconcile displayed returns, weights and contribution to the screen. |
+| 05 | Saved multi-chart layout | Missing · MW-012 | Restore at least two independent chart panes with synchronized UTC crosshairs after a reload. |
+| 06 | Drawing tools | Missing · MW-014 | Create, move and restore a trend line, horizontal level and measurement in chart coordinates across zoom and reload. |
+| 07 | Custom chart intervals | Missing · MW-013 | Aggregate authorized bars into user-selected minute, hour, day and week intervals with fixtures for gaps, early closes and DST. |
+| 08 | Alternate chart types | Missing · MW-012 | Switch to line, area and Heikin Ashi views and verify each against expected points or bars. |
+| 09 | Built-in technical studies | Partial · SMA and EMA verified (MW-003, MW-004, MW-014) | Add RSI, MACD, ATR, Bollinger Bands and session VWAP, with reusable parameters and Rust/Wasm golden vectors. |
+| 10 | Multi-symbol comparison and replay | Partial · single-series replay exists (MW-013, MW-017) | Compare rebased returns from at least two symbols and replay them on one observation clock despite different sessions or missing bars. |
+| 11 | Equity screener | Partial · historical return ranking exists (MW-018) | Save and rerun a screen with combined price, return, volume and sector filters and stable results for a fixed cutoff. |
+| 12 | Financial statements and valuation | Partial · annual statements and P/E, P/S and P/B exist (MW-023) | Browse annual, quarterly and trailing twelve-month values with filing provenance and restatement-aware calculations. |
+| 13 | Economic calendar | Missing · MW-024 | Filter dated events and show forecasts, actuals and revisions only from their observation times. |
+| 14 | User-defined chart studies | Missing · MW-015, MW-016 | Write, save and run an independent MarketWeft study on a chart with deterministic outputs and enforced execution limits. |
+| 15 | Price and indicator alerts | Missing · MW-027 | Trigger price and indicator crossings while a workspace is active, persist an audit history, and deduplicate notifications after reconnect or replay. |
+| 16 | Strategy backtest and report | Missing · MW-020, MW-025 | Run a deterministic strategy and show fills, fees, slippage, equity and drawdown. Verify that an order cannot fill on the bar that generated it. |
+| 17 | Paper trading | Missing · MW-021 | Place and cancel simulated market and limit orders on replay or an authorized live stream, with cash and position reconciliation and duplicate-event tests. |
+| 18 | Live market quotes and chart updates | Missing · Borsa İstanbul source links exist (MW-029) | From a rights-cleared feed available to MarketWeft users, reconcile the symbol directory against the official BIST equity and index lists, including BIST 30 and BIST 100. In a live session, check advancing source timestamps and chart updates against the authorized reference for active stocks and both indices. Test feed latency, gaps, reconnects, and delayed or stale labels. |
+| 19 | Depth and order-flow charts | Missing · MW-019 | Recover an authorized depth stream from a sequence gap and reconcile a footprint and volume profile against its trades. |
+| 20 | Live broker trading | Missing · SDK observes accounts only (MW-009, MW-022) | With an authorized broker, submit, cancel and reconcile orders through an isolated execution adapter and verify pre-trade controls. |
+
+### Milestones to 90%
+
+| Milestone | Workflows to complete | Cumulative target |
+| --- | --- | --- |
+| Chart workspace | Ship layouts, drawings, interval aggregation, alternate chart types and a core study set (05–09). Exercise saved-workspace recovery for each new setting. | 9/20 · 45% |
+| Historical research | Reuse session and aggregation rules for cross-symbol replay. Extend screens and fundamentals and ship the point-in-time economic calendar (10–13). The calendar can start immediately as the next research milestone. | 13/20 · 65% |
+| Studies, alerts and simulation | Ship bounded user studies and auditable alerts. Use a shared execution model for backtesting and paper trading, and keep account observation isolated (14–17). | 17/20 · 85% |
+| Live Borsa İstanbul | Start the provider and entitlement work in parallel with chart development. Validate symbol completeness and the live-session acceptance checks before counting the feed (18). | 18/20 · 90% |
+
+The live Borsa İstanbul milestone depends on a provider agreement that covers the intended display, storage and distribution to MarketWeft users. Use fixtures for development and keep live coverage pending until the licensed feed passes acceptance. At 90%, depth and order flow (19) and broker execution (20) remain on the backlog.
+
 ## Handoff for the next change
 
-The [0.9.0 release readiness assessment](docs/verification.md#090-release-readiness) records verified provenance for the tagged portable ZIP and workspace upgrades on Ubuntu x64, Windows 11 and Windows Server x64, and macOS on Apple Silicon and Intel. Publisher signing and acceptance of the signed packages remain open.
-
-0.9.1 carries the merged release preparation and the Borsa İstanbul market-data source links. Before release, verify the 0.9.0-to-0.9.1 upgrade, publisher signatures and the browser ZIP attestation for the 0.9.1 tag.
+The [0.9.1 release readiness assessment](docs/verification.md#091-release-readiness) records the tagged browser ZIP attestation and desktop workspace upgrades. Publisher signing and acceptance of the signed packages remain open.
 
 The next research milestone records dated macroeconomic calendars and releases. Verify that the known forecast can appear before release, the initial actual appears only at observation, and historical revisions remain reproducible with their lineage.
 
