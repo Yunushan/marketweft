@@ -59,8 +59,9 @@ if [[ -n $publisher_requirement ]]; then
     codesign --verify -R "=$publisher_requirement and identifier \"$identifier\"" "$next"
     spctl --assess --type execute --verbose "$next"
 fi
-test "$(plutil -extract CFBundleShortVersionString raw -o - "$installed/Contents/Info.plist")" = 0.8.0
-test "$(plutil -extract CFBundleShortVersionString raw -o - "$next/Contents/Info.plist")" = 0.9.0
+version=$(node -p 'require("./package.json").version')
+test "$(plutil -extract CFBundleShortVersionString raw -o - "$installed/Contents/Info.plist")" = 0.9.0
+test "$(plutil -extract CFBundleShortVersionString raw -o - "$next/Contents/Info.plist")" = "$version"
 test "$(cat "$next/Contents/Resources/source-revision.txt")" = "$(git rev-parse HEAD)"
 printf '%s\n' 'preserve this file across app upgrades' > "$work/Applications/user-created.txt"
 cat > "$work/native-verification.csv" <<'CSV'

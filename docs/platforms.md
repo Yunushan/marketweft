@@ -1,6 +1,8 @@
-# Platform support · MarketWeft 0.9.0
+# MarketWeft platform support
 
 A successful web test validates a specific browser, build and host. Producing a native artifact and validating installation, launch, upgrades and normal operation on its target are separate release gates. No signed native distribution is part of this milestone.
+
+The table records 0.9.0 evidence. The 0.9.1 workflow uses the source from the published `v0.9.0` tag as its installer upgrade baseline.
 
 | Target | Current route / available evidence | Required for official native or operational support |
 | --- | --- | --- |
@@ -54,7 +56,7 @@ Record the full source revision and SHA-256 of the final signed artifacts. Run i
 | Distribution | Evidence for acceptance |
 | --- | --- |
 | Windows installer | Verify the installer and installed executable using the Default Authenticode Verification Policy. Run the client fixture with the signed package, signed executable hash and `-PublisherThumbprint` from the expected certificate. The fixture checks the publisher and timestamp before running the signed installer and again before opening the installed app. [SignTool verification](https://learn.microsoft.com/en-us/windows/win32/seccrypto/using-signtool-to-verify-a-file-signature) |
-| macOS disk image | Use macOS 15, Xcode, Node.js and `jq` on each distributed architecture. Check out the candidate source revision and obtain the expected publisher Team ID independently. Provide the 0.8.0 baseline ZIP, the signed and stapled 0.9.0 disk image and their `.sha256` sidecars. Run `bash scripts/verify_macos_workspace_upgrade.sh "$(uname -m)" <baseline.zip> <candidate.dmg> <result.xcresult> <publisher-team-id>`. The fixture checks the Developer ID signer on the image and app, validates the image's notarization ticket, assesses both with Gatekeeper and tests the workspace upgrade. [Apple notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) · [Apple signing requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) |
+| macOS disk image | Use macOS 15, Xcode, Node.js and `jq` on each distributed architecture. Check out the candidate source revision and obtain the expected publisher Team ID independently. Provide the 0.9.0 baseline ZIP, the signed and stapled 0.9.1 disk image and their `.sha256` sidecars. Run `bash scripts/verify_macos_workspace_upgrade.sh "$(uname -m)" <baseline.zip> <candidate.dmg> <result.xcresult> <publisher-team-id>`. The fixture checks the Developer ID signer on the image and app, validates the image's notarization ticket, assesses both with Gatekeeper and tests the workspace upgrade. [Apple notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) · [Apple signing requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) |
 | Ubuntu package | Obtain a dedicated binary GnuPG keyring containing the trusted publisher release key through an independent channel. Place the publisher's detached signature at `<candidate>.deb.sha256.sig` alongside the candidate and its `.deb.sha256` file. Run `sh scripts/verify_desktop_upgrade.sh <baseline.deb> <candidate.deb> <publisher-keyring.gpg>` on a disposable matching-architecture Ubuntu host. The fixture verifies the signed checksum and candidate bytes before installation and repeats the workspace upgrade on those bytes. |
 
 ## Verify a tagged portable browser release

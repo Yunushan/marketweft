@@ -1,5 +1,11 @@
 # MarketWeft verification
 
+## 0.9.1 release candidate
+
+On December 11, 2026, the Windows x64 browser build passed 39 Chromium terminal tests, six observation SDK tests, ten Wasm bridge tests and four portable launcher tests. The extracted 0.9.1 ZIP passed 13 Chromium, five Firefox and five WebKit tests. An offline Chromium upgrade from the attested 0.9.0 ZIP retained the imported 15.00 close and served the candidate Wasm. Two local builds of the 0.9.1 ZIP produced SHA-256 `2b65bdefeae62443d65b9cae1e78374638e8bffa91ce5c1a560c922448b524d7`.
+
+The 0.9.1 candidate needs its own hosted release attestation and native acceptance evidence. The 0.9.0 assessment below records the earlier release.
+
 ## 0.9.0 release readiness
 
 The 0.9.0 candidate for `main` has **90/100** on December 10, 2026. Each of the ten release checks below earns ten points when its acceptance evidence exists for the candidate. This assessment covers the local browser terminal, observation SDK and native desktop distribution scope on `main`.

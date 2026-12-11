@@ -5,11 +5,19 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$CandidateRevision,
     [Parameter(Mandatory)][string]$Driver,
     [Parameter(Mandatory)][string]$WorkRoot,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$BaselineVersion,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$CandidateVersion,
     [ValidatePattern('^[a-fA-F0-9]{40}$')][string]$PublisherThumbprint,
     [switch]$RequireClient
 )
 
 $ErrorActionPreference = 'Stop'
+if (!$BaselineVersion) { $BaselineVersion = (Get-Item -LiteralPath $Baseline).VersionInfo.ProductVersion }
+if (!$CandidateVersion) { $CandidateVersion = (Get-Item -LiteralPath $Candidate).VersionInfo.ProductVersion }
+if ($BaselineVersion -notmatch '^\d+\.\d+\.\d+$' -or $CandidateVersion -notmatch '^\d+\.\d+\.\d+$' -or
+    [version]$BaselineVersion -ge [version]$CandidateVersion) {
+    throw 'Expected explicit or embedded installer versions in increasing order.'
+}
 function Assert-PublisherSignature([string]$File) {
     $signature = Get-AuthenticodeSignature -LiteralPath (Resolve-Path -LiteralPath $File).Path
     if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
@@ -59,11 +67,11 @@ function Verify-Workspace([string]$Phase) {
 }
 
 try {
-    Install-Package $Baseline '0.8.0'
+    Install-Package $Baseline $BaselineVersion
     Verify-Workspace seed
     Verify-Workspace reopen
     Set-Content -LiteralPath $sentinel -Value 'preserve this user file'
-    Install-Package $Candidate '0.9.0'
+    Install-Package $Candidate $CandidateVersion
     if ((Get-FileHash -LiteralPath $binary).Hash -ne $CandidateBinarySha256) {
         throw 'The installed executable differs from the candidate build.'
     }
@@ -87,4 +95,4 @@ if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $shortcut) -or (Te
     (Get-Content -LiteralPath $sentinel) -cne 'preserve this user file') {
     throw 'Uninstall did not remove the application registration and executable or preserve the user file.'
 }
-Write-Output 'Verified Windows x64 installation, 0.8.0 to 0.9.0 upgrade, saved workspace and uninstall.'
+Write-Output "Verified Windows x64 installation, $BaselineVersion to $CandidateVersion upgrade, saved workspace and uninstall."

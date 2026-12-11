@@ -25,5 +25,7 @@
 
 The [0.9.0 release readiness assessment](docs/verification.md#090-release-readiness) records verified provenance for the tagged portable ZIP and workspace upgrades on Ubuntu x64, Windows 11 and Windows Server x64, and macOS on Apple Silicon and Intel. Publisher signing and acceptance of the signed packages remain open.
 
+0.9.1 carries the merged release preparation and the Borsa İstanbul market-data source links. Before release, verify the 0.9.0-to-0.9.1 upgrade, publisher signatures and the browser ZIP attestation for the 0.9.1 tag.
+
 The next research milestone records dated macroeconomic calendars and releases. Verify that the known forecast can appear before release, the initial actual appears only at observation, and historical revisions remain reproducible with their lineage.
 
