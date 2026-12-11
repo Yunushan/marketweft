@@ -4,6 +4,8 @@
 
 On December 11, 2026, the Windows x64 browser build passed 39 Chromium terminal tests, six observation SDK tests, ten Wasm bridge tests and four portable launcher tests. The extracted 0.9.1 ZIP passed 13 Chromium, five Firefox and five WebKit tests. An offline Chromium upgrade from the attested 0.9.0 ZIP retained the imported 15.00 close and served the candidate Wasm. Two local builds of the 0.9.1 ZIP produced SHA-256 `2b65bdefeae62443d65b9cae1e78374638e8bffa91ce5c1a560c922448b524d7`.
 
+Rust 1.99.1 on Ubuntu 26.04 x64 under WSL passed 29 native core tests, Rust formatting, native Clippy and Wasm Clippy. A locked Windows x64 build reproduced the checked-in Wasm, SHA-256 `df69f0bdc3be9d4f54d8f8b1a23ec0d0d97349358cfa2dab1eaeb087655e2989`.
+
 The 0.9.1 candidate needs its own hosted release attestation and native acceptance evidence. The 0.9.0 assessment below records the earlier release.
 
 ## 0.9.0 release readiness
