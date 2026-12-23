@@ -18,5 +18,5 @@
     "test:upstream": "tsc -p tsconfig.json && node test/upstream-smoke.mjs",
     "prepack": "npm run build"
   },
-  "devDependencies": { "typescript": "7.0.2" }
+  "devDependencies": { "typescript": "7.1.2" }
 }
